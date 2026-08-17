@@ -69,7 +69,7 @@ static void test_normal_operation_is_silent(void)
 
 static void test_realistic_heatup_does_not_trip(void)
 {
-    /* 850 W into ~644 J/K is about 1.3 C/s, so ~0.33 C per 250 ms sample.
+    /* MEASURED: 0.63 C/s at full duty, so ~0.16 C per 250 ms sample.
      * Nowhere near the 50 C jump limit — but worth proving, because a jump
      * threshold set too tight would fault every warm-up. */
     safety_state_t s; safety_reset(&s);
@@ -79,9 +79,9 @@ static void test_realistic_heatup_does_not_trip(void)
         in.brew_c = temp;
         in.steam_c = temp + 3.0f;
         CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
-        temp += 0.33f;
+        temp += 0.16f;
     }
-    CHECK(temp > 90.0f);   /* we really did simulate a full heat-up */
+    CHECK(temp > 50.0f);   /* we really did simulate a sustained ramp */
 }
 
 static void test_setpoints_are_below_cutoffs(void)
@@ -309,18 +309,34 @@ static void test_steam_ceiling_is_mode_independent(void)
     CHECK_FAULT(safety_check(&st, &in, &LIM), "overtemp_steam");
 }
 
-static void test_test_limits_are_much_tighter(void)
+static void test_a_tighter_limit_trips_earlier(void)
 {
-    /* Commissioning values, so cutoffs can be proven on a barely-warm boiler. */
-    const safety_limits_t test_lim = SAFETY_LIMITS_TEST;
+    /* Tests the MECHANISM, not a specific commissioning number. The values in
+     * SAFETY_LIMITS_TEST legitimately move around during bring-up (they were
+     * 40, then 35, then 70 while isolating different cutoffs), so pinning them
+     * here would make this test fail for an uninteresting reason every time. */
+    const safety_limits_t tight = { .brew_max_c = 40.0f,
+                                    .brew_max_steam_c = 40.0f,
+                                    .steam_max_c = 50.0f };
     safety_state_t st; safety_reset(&st);
     safety_input_t in = healthy(1000);
     in.brew_c = 45.0f;
-    CHECK_FAULT(safety_check(&st, &in, &test_lim), "overtemp_brew");
 
-    /* ...and the same reading is perfectly fine in production. */
+    CHECK_FAULT(safety_check(&st, &in, &tight), "overtemp_brew");
+
+    /* ...and the same reading is perfectly fine against production limits. */
     safety_reset(&st);
     CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+}
+
+static void test_commissioning_limits_are_below_production(void)
+{
+    /* Whatever the commissioning values currently are, they must be tighter
+     * than production — otherwise "test cutoffs" would be a false comfort. */
+    const safety_limits_t t = SAFETY_LIMITS_TEST;
+    const safety_limits_t p = SAFETY_LIMITS_DEFAULT;
+    CHECK(t.brew_max_c  <= p.brew_max_c);
+    CHECK(t.steam_max_c <= p.steam_max_c);
 }
 
 /* ---- runaway ------------------------------------------------------------ */
@@ -439,7 +455,8 @@ int main(void)
     test_brew_ceiling_relaxes_in_steam_mode();
     test_steam_mode_still_has_a_brew_ceiling();
     test_steam_ceiling_is_mode_independent();
-    test_test_limits_are_much_tighter();
+    test_a_tighter_limit_trips_earlier();
+    test_commissioning_limits_are_below_production();
     test_runaway_when_full_duty_produces_no_rise();
     test_no_runaway_while_actually_heating();
     test_runaway_window_resets_when_duty_drops();

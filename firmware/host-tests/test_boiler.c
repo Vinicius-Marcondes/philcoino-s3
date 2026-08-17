@@ -43,11 +43,13 @@ static void test_warms_under_power(void)
     sim_model_init(&s);
     run(&s, 60.0f, true, 0);
 
-    /* docs/01-hardware.md predicts ~56 s from 20 to 93 C at full power.
-     * Allow a generous band — this is checking the model is in the right
-     * ballpark, not asserting the arithmetic to three decimals. */
-    CHECK(s.t_boiler_c > 80.0f);
-    CHECK(s.t_boiler_c < 120.0f);
+    /* MEASURED on the real machine: 0.63 C/s at full duty, so 60 s from 20 C
+     * lands near 58 C once losses are counted. The earlier 644 J/K estimate
+     * predicted >80 C here and was half the truth — this assertion is what
+     * caught the simulator still carrying the wrong number. Generous band:
+     * checking the model is in the right ballpark, not the arithmetic. */
+    CHECK(s.t_boiler_c > 48.0f);
+    CHECK(s.t_boiler_c < 70.0f);
 }
 
 static void test_sensor_lags_the_metal(void)
