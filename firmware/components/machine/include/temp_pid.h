@@ -33,6 +33,20 @@ void pid_reset_state(void);
  * the pump) does not have to be discovered through error and cannot wind up. */
 float pid_step(float setpoint_c, float measured_c, float dt_s, float feed_forward);
 
+/* As pid_step(), but told the ceiling that will actually be applied.
+ *
+ * The steam override can cap duty well below 1.0 for minutes during a cold
+ * start. Plain pid_step() sees its own output sitting under 1.0, concludes it
+ * is not saturated, and integrates freely the whole time — while the duty the
+ * boiler actually receives is externally capped. Classic windup against an
+ * external limiter, and on the real machine it overshot to 98 C against a
+ * 100 C cutoff and then held 2.4 C above setpoint.
+ *
+ * Pass the same limit the caller is about to apply. Anti-windup then measures
+ * saturation against the REAL ceiling rather than an imaginary one. */
+float pid_step_limited(float setpoint_c, float measured_c, float dt_s,
+                       float feed_forward, float out_limit);
+
 /* OVERRIDE SELECTOR: how much duty the steam probe will permit.
  *
  * Measured on the real machine: at full duty the element-side probe runs up to

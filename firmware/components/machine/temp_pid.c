@@ -75,6 +75,12 @@ void pid_reset_state(void)
 
 float pid_step(float setpoint_c, float measured_c, float dt_s, float feed_forward)
 {
+    return pid_step_limited(setpoint_c, measured_c, dt_s, feed_forward, 1.0f);
+}
+
+float pid_step_limited(float setpoint_c, float measured_c, float dt_s,
+                       float feed_forward, float out_limit)
+{
     const pid_gains_t *g = &s_state.g;
 
     /* A missing or absurd dt means the caller lost track of time. Skipping the
@@ -111,7 +117,10 @@ float pid_step(float setpoint_c, float measured_c, float dt_s, float feed_forwar
      * over a minute; an unclamped integral would wind up enormously and then
      * hold the element on well past setpoint. Only integrate when doing so does
      * not drive further into saturation. */
-    const bool saturated_high = unsaturated >= 1.0f && error > 0.0f;
+    /* Against the REAL ceiling, which the steam override may have pulled well
+     * below 1.0. Comparing against 1.0 here is what let the integral wind up
+     * through an entire cold start. */
+    const bool saturated_high = unsaturated >= out_limit && error > 0.0f;
     const bool saturated_low  = unsaturated <= 0.0f && error < 0.0f;
     if (!saturated_high && !saturated_low) {
         s_state.integral += g->ki * error * dt_s;
@@ -120,7 +129,7 @@ float pid_step(float setpoint_c, float measured_c, float dt_s, float feed_forwar
         s_state.integral = clampf(s_state.integral, -1.0f, 1.0f);
     }
 
-    return clampf(p_term + s_state.integral + d_term + feed_forward, 0.0f, 1.0f);
+    return clampf(p_term + s_state.integral + d_term + feed_forward, 0.0f, out_limit);
 }
 
 float pid_steam_limit(float steam_c, float ceiling_c)
@@ -181,16 +190,17 @@ static float pid_update(temp_controller_t *self, const temp_input_t *in)
     config_store_get(&cfg);
     const float ff = cfg.pid_kff * ((float)in->pump_pct / 100.0f);
 
-    const float duty = pid_step(in->setpoint_c, measured, in->dt_s, ff);
-
     /* In steam mode the steam probe IS the controlled variable, so the PID
      * already governs it and an override would fight itself. In brew mode it
-     * is an unwatched constraint that the element races ahead into. */
-    if (in->steam_mode) {
-        return duty;
-    }
-    const float limit = pid_steam_limit(in->steam_c, SAFETY_MAX_STEAM_C);
-    return duty < limit ? duty : limit;
+     * is an unwatched constraint the element races ahead into. */
+    const float limit = in->steam_mode
+                            ? 1.0f
+                            : pid_steam_limit(in->steam_c, SAFETY_MAX_STEAM_C);
+
+    /* The limit goes INTO the controller, not around it, so anti-windup sees
+     * the ceiling that will actually be applied. */
+    const float duty = pid_step_limited(in->setpoint_c, measured, in->dt_s, ff, limit);
+    return duty;
 }
 
 static const temp_controller_api_t k_api = {

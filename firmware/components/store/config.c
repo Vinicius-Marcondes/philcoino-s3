@@ -53,7 +53,12 @@ void config_set_defaults(philcoino_config_t *cfg)
      * and sensor quantisation noise. Cold start peaks 94.3 C against a 100 C
      * cutoff and settles exactly on setpoint in about 2.5 minutes.
      *
-     *   kp  0.05   -> 20 C of error commands full duty
+     *   kp  0.05   -> 20 C of error commands full duty. Briefly tried 0.03
+     *                 to tame a cold-start overshoot; the model showed that
+     *                 made it WORSE (peak 105 vs 94), because a slower
+     *                 approach gives the integral longer to accumulate. The
+     *                 overshoot had a different cause — see anti-windup in
+     *                 temp_pid.c.
      *   ki  0.0004 -> deliberately small; 0.001 pushed the simulated peak past
      *                 the cutoff (100.6 C, a fault every warm-up). Raised from
      *                 0.0002 after the first real run settled 1.2 C high and

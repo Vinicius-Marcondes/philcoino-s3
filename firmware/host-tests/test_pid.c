@@ -268,6 +268,48 @@ static void test_selector_prevents_the_measured_failure(void)
     CHECK(reached);               /* and must still get there */
 }
 
+static void test_antiwindup_respects_an_external_limit(void)
+{
+    /* The bug this closes. The steam override can cap duty at ~0.6 for minutes
+     * during a cold start. Plain pid_step() sees its own output below 1.0,
+     * concludes it is not saturated, and integrates the whole time — while the
+     * boiler only ever receives the capped value. On the real machine that
+     * overshot to 98 C against a 100 C cutoff and then held 2.4 C high.
+     *
+     * With the limit passed in, the integral must stop growing once the output
+     * is against the REAL ceiling. */
+    pid_gains_t g = SHIPPED;
+    const float LIMIT = 0.6f;
+
+    /* Error must sit in the window where the PID's OWN output lands between the
+     * external limit and 1.0 — with kp 0.05 that is 12-20 C. Outside it, the
+     * proportional term alone exceeds both ceilings and integration is blocked
+     * either way, so the two cases are indistinguishable. On the real cold
+     * start this window was roughly brew 73-81 C, about 30 seconds. */
+    pid_set_gains(&g); pid_reset_state();
+    for (int i = 0; i < 800; i++) {          /* 200 s at a 15 C error */
+        const float d = pid_step_limited(93.0f, 78.0f, DT, 0.0f, LIMIT);
+        CHECK(d <= LIMIT + 1e-6f);           /* never exceeds the ceiling */
+    }
+    /* Let the derivative filter settle before reading the output, otherwise the
+     * 33 C measurement jump dominates and clamps both cases to zero — which
+     * would make this test pass or fail for reasons unrelated to the integral. */
+    for (int i = 0; i < 60; i++) pid_step_limited(93.0f, 92.0f, DT, 0.0f, LIMIT);
+    const float aware = pid_step_limited(93.0f, 92.0f, DT, 0.0f, LIMIT);
+
+    pid_set_gains(&g); pid_reset_state();
+    for (int i = 0; i < 800; i++) {
+        pid_step(93.0f, 78.0f, DT, 0.0f);    /* unaware of any ceiling */
+    }
+    for (int i = 0; i < 60; i++) pid_step(93.0f, 92.0f, DT, 0.0f);
+    const float unaware = pid_step(93.0f, 92.0f, DT, 0.0f);
+
+    printf("  1 C error after a capped approach: limit-aware %.3f, unaware %.3f\n",
+           (double)aware, (double)unaware);
+    CHECK(aware < unaware);      /* less wound up */
+    CHECK(aware <= LIMIT);
+}
+
 int main(void)
 {
     printf("PID against the measured plant (18 s dead time, 1350 J/K):\n");
@@ -279,6 +321,7 @@ int main(void)
     test_feed_forward_adds_outside_the_integral();
     test_output_always_bounded();
     test_reset_clears_the_integral();
+    test_antiwindup_respects_an_external_limit();
     test_steam_limit_shape();
     test_steam_limit_refuses_without_a_reading();
     test_selector_prevents_the_measured_failure();
