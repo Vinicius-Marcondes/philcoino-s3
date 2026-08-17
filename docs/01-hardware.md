@@ -32,6 +32,36 @@ electrician do the mains side and keep yourself to the low-voltage half.
 
 ---
 
+## Which USB-C port to use
+
+The dev board has two USB-C ports and they are **not** interchangeable:
+
+| Port | What it is | Use it for |
+| --- | --- | --- |
+| **UART bridge** | A separate bridge chip wired to UART0 (GPIO43/44) | **Flashing and monitoring — use this one** |
+| **Native USB** | The ESP32-S3's own USB peripheral on GPIO19/20 | Optional second log view |
+
+**Use the UART bridge port.** Its auto-reset transistors drive EN and GPIO0 correctly, so
+`idf.py flash` resets the chip cleanly every time.
+
+The native port cannot do this. Its CDC control lines are mapped *inside* the chip — DTR to
+GPIO0, RTS to EN — and macOS asserts DTR whenever any process opens a CDC port. GPIO0 therefore
+goes low, and **every host-initiated reset lands in ROM download mode** (`waiting for
+download`). Only the physical RESET button escapes it. This was diagnosed the hard way during
+M0 bring-up.
+
+The console is configured as UART0 primary with USB-Serial-JTAG as secondary output, so **logs
+appear on both ports**; only flashing really cares which one you use.
+
+Two related gotchas:
+
+- **Never unplug to reset — press the RESET/EN button.** On the native port the USB device is
+  inside the ESP32 itself, so unplugging destroys the endpoint and strands any attached monitor
+  on a dead file descriptor. It never reconnects, which looks exactly like a hung board.
+- Both ports enumerate as `usbmodem*` on macOS, so the name alone will not tell them apart. The
+  native one reports vendor `0x303A` / "USB JTAG_serial debug unit"; the bridge shows a longer
+  serial number. `idf.py monitor` without `-p` auto-detects.
+
 ## ⚡ Logic levels — 3.3 V only
 
 **The ESP32-S3 is not 5 V tolerant.** Absolute maximum on any GPIO is VDD + 0.3 V ≈ 3.6 V.

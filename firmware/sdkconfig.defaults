@@ -13,8 +13,18 @@ CONFIG_SPIRAM_MODE_OCT=y
 # 120M is documented as crash-prone with temperature swing; 80M is the safe choice.
 CONFIG_SPIRAM_SPEED_80M=y
 
-# --- console over native USB (GPIO19/20) ---
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# --- console ---
+# Primary is UART0, which comes out of the board's UART BRIDGE port. That port
+# drives EN/GPIO0 through real auto-reset transistors, so esptool can reset the
+# chip properly. The native USB port cannot: its CDC control lines are mapped
+# inside the chip (DTR->GPIO0), and macOS asserts DTR whenever a process opens
+# the port, so every host-initiated reset lands in download mode and needs the
+# physical RESET button.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_NUM=0
+# Mirror log output to the native USB port too, so either cable shows the logs.
+# Output only — console input works on the primary channel.
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
 
 # --- partition table ---
 CONFIG_PARTITION_TABLE_CUSTOM=y

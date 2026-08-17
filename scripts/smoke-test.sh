@@ -20,7 +20,7 @@ bad()  { echo "  FAIL  $1"; FAIL=$((FAIL + 1)); }
 expect() {
   local label="$1" want="$2"; shift 2
   local got
-  got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$@")
+  got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@")
   if [ "$got" = "$want" ]; then ok "$label ($got)"; else bad "$label — wanted $want, got $got"; fi
 }
 
@@ -31,10 +31,21 @@ if command -v dns-sd >/dev/null 2>&1; then
 fi
 
 echo "== reachable =="
-if curl -s --max-time 5 "${BASE}/api/state" >/dev/null; then
+# Retry: a .local name can take a few seconds to resolve on the first hit,
+# especially right after an mDNS browse, and a single short timeout reports a
+# healthy board as dead.
+reachable=0
+for attempt in 1 2 3 4 5; do
+  if curl -s --max-time 10 "${BASE}/api/state" >/dev/null 2>&1; then
+    reachable=1; break
+  fi
+  sleep 2
+done
+if [ "$reachable" = 1 ]; then
   ok "GET /api/state reachable"
 else
-  bad "cannot reach ${BASE} — is it flashed and on the network?"
+  bad "cannot reach ${BASE} after 5 attempts — flashed and on the network?"
+  echo "        if using a .local name, try the raw IP instead"
   exit 1
 fi
 

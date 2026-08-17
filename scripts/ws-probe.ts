@@ -6,9 +6,32 @@
  * with the right type. websocat is not installed here; Bun is.
  */
 
+import { lookup } from "node:dns/promises";
+
 const host = process.argv[2] ?? "philcoino.local";
-const url = `ws://${host}/ws`;
 const SECONDS = 5;
+
+/* Bun's WebSocket client does not resolve .local names — it uses its own
+ * resolver rather than the system one, so mDNS never gets consulted and the
+ * connection silently never opens. (curl works because it calls getaddrinfo.)
+ * dns.lookup() does go through getaddrinfo, so resolve here and connect by IP.
+ *
+ * This is a Bun limitation, not a device problem. iOS resolves .local natively
+ * via mDNSResponder, so the React Native app can use the hostname directly. */
+async function resolveHost(h: string): Promise<string> {
+  if (!h.endsWith(".local")) return h;
+  try {
+    const { address } = await lookup(h, { family: 4 });
+    console.log(`resolved ${h} -> ${address}`);
+    return address;
+  } catch {
+    console.error(`could not resolve ${h}; pass the IP directly`);
+    process.exit(1);
+  }
+}
+
+const target = await resolveHost(host);
+const url = `ws://${target}/ws`;
 
 /* Mirrors the telemetry frame in docs/03-api.md. */
 const SHAPE: Record<string, string> = {

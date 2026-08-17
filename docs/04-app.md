@@ -56,6 +56,17 @@ A raw IP address bypasses both the Local Network permission and ATS entirely, wh
 genuinely reliable fallback rather than a workaround. If `.local` misbehaves, typing
 `192.168.1.x` will work.
 
+> **Measured against the real device during M0:** `.local` resolution is resolver-specific, not
+> universal. `curl` and macOS resolve `philcoino.local` fine because they call `getaddrinfo`,
+> but **Bun's WebSocket client silently fails** on it — it uses its own resolver, never consults
+> mDNS, and the socket simply never opens with no error. `scripts/ws-probe.ts` works around this
+> by resolving with `dns.lookup()` first and connecting by IP.
+>
+> This should not affect the app: RN's iOS WebSocket is SocketRocket over CFNetwork, which uses
+> the system resolver and does consult mDNSResponder. But it is a concrete reminder that "the
+> hostname doesn't work" often means the *client's* resolver, not a broken device — try the IP
+> before suspecting the firmware.
+
 ## Screens
 
 Three tabs.
