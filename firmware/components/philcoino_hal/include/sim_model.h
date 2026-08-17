@@ -15,7 +15,12 @@
 #include <stdint.h>
 
 #define SIM_ELEMENT_W        850.0f
-#define SIM_THERMAL_MASS_J_K 644.0f   /* 0.1 kg water (419) + 0.25 kg alu (225) */
+/* MEASURED on the real machine (M2): 46.00 -> 72.25 C in 41.5 s at full duty
+ * = 0.63 C/s, so 850 W / 0.63 = ~1350 J/K. The original 644 J/K estimate
+ * (0.1 kg water + 0.25 kg aluminium) was half the truth — there is more mass
+ * in the boiler than the spec sheet suggested. Keeping the simulator honest
+ * matters: the app is developed against it. */
+#define SIM_THERMAL_MASS_J_K 1350.0f
 #define SIM_LOSS_W_K         0.55f    /* ~40 W standing loss at 73 K above ambient */
 #define SIM_AMBIENT_C        20.0f
 

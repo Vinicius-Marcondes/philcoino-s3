@@ -11,13 +11,22 @@
 #include "phal.h"
 
 #include "esp_log.h"
+#include "heater_ssr.h"
 #include "max6675.h"
 
 static const char *TAG = "hal_real";
 
 esp_err_t phal_init(void)
 {
-    ESP_LOGI(TAG, "real hardware: thermocouples only (heater/pump/scale land in M2-M4)");
+    /* The SSR first, before any other peripheral and before the network comes
+     * up. It is the only output that can boil a machine dry, so the window in
+     * which GPIO21 is undefined must be as short as software can make it. */
+    esp_err_t err = heater_ssr_init();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    ESP_LOGI(TAG, "real hardware: thermocouples + heater SSR (pump/scale land in M3-M4)");
     return max6675_init();
 }
 
@@ -49,7 +58,7 @@ esp_err_t phal_read_temps(float *brew_raw_c, float *steam_raw_c,
 
 void phal_heater_set(bool on)
 {
-    (void)on;   /* M2 */
+    heater_ssr_set(on);
 }
 
 void phal_pump_set_pct(uint8_t pct)

@@ -356,11 +356,14 @@ Rough figures, good enough to size the control loop:
 
 | Quantity | Estimate |
 | --- | --- |
-| Water thermal mass | 0.1 kg × 4186 = **419 J/K** |
-| Plus boiler metal (assumed ~250 g aluminium) | ~225 J/K |
-| Total | **~650 J/K** |
-| Heating rate at full power | 850 / 650 ≈ **1.3 °C/s** |
-| Cold start, 20 → 93 °C | ~73 × 650 / 850 ≈ **56 s** |
+| **Measured** heating rate at full power | **0.63 °C/s** (M2, 46.0 → 72.25 °C in 41.5 s) |
+| **Implied** total thermal mass | 850 / 0.63 ≈ **1350 J/K** |
+| Cold start, 20 → 93 °C | **~2 min** |
+| **Overshoot after cutting from full duty** | **~7 °C** — stored element energy |
+
+The estimate that originally sat here (419 J/K water + 225 J/K metal = ~650 J/K, 1.3 °C/s,
+56 s) was **half the real figure**. There is more mass in this boiler than the nominal 100 ml
+plus 250 g of aluminium suggests. The measured numbers above supersede it.
 
 **This is a small, fast boiler**, and two consequences follow:
 

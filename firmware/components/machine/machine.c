@@ -5,6 +5,7 @@
 #include "config_store.h"
 #include "sdkconfig.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -24,6 +25,11 @@ static const char *TAG = "machine";
 #define HEATER_MIN_ON_MS     20   /* ~2.4 mains half-cycles; below this a
                                      zero-cross SSR reproduces pulses badly */
 
+/* The heater task refuses to act on a duty older than this. Four control
+ * periods: long enough that a single missed tick is not a fault, short enough
+ * that a dead control task cannot leave the element on. */
+#define HEATER_DEADMAN_MS  1000
+
 #define CTRL_CORE             0
 #define CTRL_PRIO            10
 #define HEATER_PRIO           9
@@ -32,10 +38,17 @@ static const char *TAG = "machine";
 static portMUX_TYPE       s_lock = portMUX_INITIALIZER_UNLOCKED;
 static machine_snapshot_t s_snap;
 static float              s_heater_duty;      /* written by ctrl, read by heater */
+/* Stamped every time s_heater_duty is written. The heater task treats a stale
+ * stamp as proof the control task is gone and forces the element off. This is
+ * a deadman, not an interlock: interlocks live in ctrl_task and die with it. */
+static uint32_t           s_heater_duty_ms;
 static QueueHandle_t      s_cmds;
 static philcoino_config_t s_cfg;
 static temp_controller_t *s_ctrl;
 static safety_state_t     s_safety;
+/* Swap to SAFETY_LIMITS_TEST while commissioning, so every cutoff can be
+ * proven on a barely-warm boiler rather than by overheating one. */
+static const safety_limits_t s_limits = SAFETY_LIMITS_TEST;   /* COMMISSIONING */
 static volatile bool      s_cfg_dirty;
 
 const char *machine_mode_str(machine_mode_t mode)
@@ -147,15 +160,23 @@ static void ctrl_task(void *arg)
     machine_mode_t mode      = MACHINE_MODE_IDLE;
     uint8_t        pump_pct  = 0;
     float          last_weight = 0.0f;
+    float          duty      = 0.0f;   /* persists: safety inspects last pass's value */
     int64_t        last_us   = esp_timer_get_time();
     /* Latched: survives the condition clearing, so it must persist across
      * iterations rather than being recomputed each pass. Cleared only by
      * MACHINE_CMD_CLEAR_FAULT. */
     const char    *fault     = NULL;
 
+    /* Both core-0 tasks subscribe: if either hangs, the board resets, and a
+     * reset drives GPIO21 low. A hung control task with a live heater is the
+     * failure this exists to bound. */
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
+
     TickType_t wake = xTaskGetTickCount();
 
     for (;;) {
+        esp_task_wdt_reset();
+
         machine_cmd_t cmd;
         while (xQueueReceive(s_cmds, &cmd, 0) == pdTRUE) {
             apply_command(&cmd, &mode, &pump_pct, &fault);
@@ -198,17 +219,24 @@ static void ctrl_task(void *arg)
                 .brew_open  = brew_fault,
                 .steam_open = steam_fault,
                 .read_ok    = (rerr == ESP_OK),
+                .steam_mode = (mode == MACHINE_MODE_STEAM),
+                /* The duty we have BEEN applying, not the one about to be
+                 * computed — runaway asks "has the heat we already commanded
+                 * shown up at the probe?", which is a question about the past. */
+                .heating    = (duty > 0.0f),
+                .duty       = duty,
                 .now_ms     = (uint32_t)(now / 1000),
             };
-            fault = safety_check(&s_safety, &sin);
+            fault = safety_check(&s_safety, &sin, &s_limits);
             if (fault != NULL) {
                 mode = MACHINE_MODE_FAULT;
-                ESP_LOGE(TAG, "FAULT: %s  (brew=%.2f steam=%.2f)", fault, brew_c, steam_c);
+                ESP_LOGE(TAG, "FAULT: %s  (brew=%.2f steam=%.2f duty=%.2f)",
+                         fault, brew_c, steam_c, duty);
             }
         }
 
-        float duty = 0.0f;
         const float setpoint = active_setpoint(mode, &s_cfg);
+        duty = 0.0f;
 
         if (mode == MACHINE_MODE_BREW || mode == MACHINE_MODE_STEAM) {
             const temp_input_t in = {
@@ -228,12 +256,18 @@ static void ctrl_task(void *arg)
         if (mode == MACHINE_MODE_FAULT) {
             duty     = 0.0f;
             pump_pct = 0;
+            /* Actively re-assert OFF on every pass rather than trusting the
+             * duty to propagate. A fault handler that sets a flag and hopes
+             * leaves the element in whatever state the last PID output put it
+             * in — which, for a runaway, is exactly the wrong state. */
+            phal_heater_set(false);
         }
 
         phal_pump_set_pct(pump_pct);
 
         portENTER_CRITICAL(&s_lock);
         s_heater_duty         = duty;
+        s_heater_duty_ms      = (uint32_t)(now / 1000);
         s_snap.uptime_ms      = (uint32_t)(now / 1000);
         s_snap.mode           = mode;
         s_snap.fault          = fault;
@@ -272,13 +306,30 @@ static void heater_task(void *arg)
     uint32_t on_ms      = 0;
     float    credit_ms  = 0.0f;
 
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
+
     TickType_t wake = xTaskGetTickCount();
 
     for (;;) {
+        esp_task_wdt_reset();
         if (elapsed_ms == 0) {
             portENTER_CRITICAL(&s_lock);
-            const float duty = s_heater_duty;
+            float          duty     = s_heater_duty;
+            const uint32_t stamp_ms = s_heater_duty_ms;
             portEXIT_CRITICAL(&s_lock);
+
+            /* Deadman. If ctrl_task has stopped updating the duty it is dead,
+             * hung or starved, and continuing to apply its last command would
+             * leave an 850 W element on with nothing supervising it. */
+            const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+            if (now_ms - stamp_ms > HEATER_DEADMAN_MS) {
+                if (duty > 0.0f) {
+                    ESP_LOGE(TAG, "deadman: ctrl stale %ums, heater forced off",
+                             (unsigned)(now_ms - stamp_ms));
+                }
+                duty      = 0.0f;
+                credit_ms = 0.0f;   /* do not bank a debt to spend while blind */
+            }
 
             credit_ms += duty * (float)HEATER_WINDOW_MS;
 

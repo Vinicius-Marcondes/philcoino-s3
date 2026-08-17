@@ -13,6 +13,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static const safety_limits_t LIM = SAFETY_LIMITS_DEFAULT;
+
 static int g_failures;
 
 #define CHECK(cond)                                                   \
@@ -41,7 +43,8 @@ static safety_input_t healthy(uint32_t t_ms)
     safety_input_t in = {
         .brew_c = 22.0f, .steam_c = 23.0f,
         .brew_open = false, .steam_open = false,
-        .read_ok = true, .now_ms = t_ms,
+        .read_ok = true, .steam_mode = false,
+        .heating = false, .duty = 0.0f, .now_ms = t_ms,
     };
     return in;
 }
@@ -51,7 +54,7 @@ static safety_input_t healthy(uint32_t t_ms)
 static const char *check_healthy(safety_state_t *s, uint32_t t_ms)
 {
     safety_input_t in = healthy(t_ms);
-    return safety_check(s, &in);
+    return safety_check(s, &in, &LIM);
 }
 
 /* ---- the happy path, which must stay quiet ---------------------------- */
@@ -75,7 +78,7 @@ static void test_realistic_heatup_does_not_trip(void)
         safety_input_t in = healthy(t);
         in.brew_c = temp;
         in.steam_c = temp + 3.0f;
-        CHECK_FAULT(safety_check(&s, &in), NULL);
+        CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
         temp += 0.33f;
     }
     CHECK(temp > 90.0f);   /* we really did simulate a full heat-up */
@@ -87,8 +90,8 @@ static void test_setpoints_are_below_cutoffs(void)
      * If this ever fails, the cutoffs are wrong, not the test. */
     safety_state_t s; safety_reset(&s);
     safety_input_t in = healthy(1000);
-    in.brew_c = 93.0f; in.steam_c = 135.0f;
-    CHECK_FAULT(safety_check(&s, &in), NULL);
+    in.brew_c = 93.0f; in.steam_c = 135.0f;   /* real setpoints */
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
 }
 
 /* ---- each interlock fires ---------------------------------------------- */
@@ -98,12 +101,12 @@ static void test_open_circuit(void)
     safety_state_t s; safety_reset(&s);
     safety_input_t in = healthy(1000);
     in.brew_open = true;
-    CHECK_FAULT(safety_check(&s, &in), "tc_open_brew");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_open_brew");
 
     safety_reset(&s);
     in = healthy(1000);
     in.steam_open = true;
-    CHECK_FAULT(safety_check(&s, &in), "tc_open_steam");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_open_steam");
 }
 
 static void test_implausible_absolute(void)
@@ -113,22 +116,22 @@ static void test_implausible_absolute(void)
     safety_reset(&s);
     safety_input_t in = healthy(1000);
     in.brew_c = 0.0f;                       /* line held low */
-    CHECK_FAULT(safety_check(&s, &in), "tc_implausible");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 
     safety_reset(&s);
     in = healthy(1000);
     in.brew_c = -10.0f;
-    CHECK_FAULT(safety_check(&s, &in), "tc_implausible");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 
     safety_reset(&s);
     in = healthy(1000);
     in.steam_c = 500.0f;                    /* past the probe's rating */
-    CHECK_FAULT(safety_check(&s, &in), "tc_implausible");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 
     safety_reset(&s);
     in = healthy(1000);
     in.brew_c = NAN;
-    CHECK_FAULT(safety_check(&s, &in), "tc_implausible");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 }
 
 static void test_implausible_jump(void)
@@ -138,7 +141,7 @@ static void test_implausible_jump(void)
 
     safety_input_t in = healthy(1250);
     in.brew_c = 22.0f + 60.0f;                   /* 60 C in 250 ms */
-    CHECK_FAULT(safety_check(&s, &in), "tc_implausible");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 }
 
 static void test_overtemp(void)
@@ -147,13 +150,13 @@ static void test_overtemp(void)
 
     safety_reset(&s);
     safety_input_t in = healthy(1000);
-    in.brew_c = 115.0f;
-    CHECK_FAULT(safety_check(&s, &in), "overtemp_brew");
+    in.brew_c = 105.0f;   /* over the 100 C brew-mode ceiling */
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "overtemp_brew");
 
     safety_reset(&s);
     in = healthy(1000);
-    in.steam_c = 170.0f;
-    CHECK_FAULT(safety_check(&s, &in), "overtemp_steam");
+    in.steam_c = 145.0f;  /* over the 140 C steam ceiling */
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "overtemp_steam");
 }
 
 static void test_stale(void)
@@ -165,11 +168,11 @@ static void test_stale(void)
     bad.read_ok = false;
 
     /* Brief dropouts are survivable and must not fault. */
-    bad.now_ms = 1500; CHECK_FAULT(safety_check(&s, &bad), NULL);
-    bad.now_ms = 2500; CHECK_FAULT(safety_check(&s, &bad), NULL);
+    bad.now_ms = 1500; CHECK_FAULT(safety_check(&s, &bad, &LIM), NULL);
+    bad.now_ms = 2500; CHECK_FAULT(safety_check(&s, &bad, &LIM), NULL);
 
     /* Past two seconds since the last GOOD read, we are flying blind. */
-    bad.now_ms = 3100; CHECK_FAULT(safety_check(&s, &bad), "tc_stale");
+    bad.now_ms = 3100; CHECK_FAULT(safety_check(&s, &bad, &LIM), "tc_stale");
 }
 
 static void test_stale_timer_uses_last_good_not_last_call(void)
@@ -183,10 +186,10 @@ static void test_stale_timer_uses_last_good_not_last_call(void)
     bad.read_ok = false;
     for (uint32_t t = 100; t <= 1900; t += 100) {
         bad.now_ms = t;
-        CHECK_FAULT(safety_check(&s, &bad), NULL);
+        CHECK_FAULT(safety_check(&s, &bad, &LIM), NULL);
     }
     bad.now_ms = 2100;
-    CHECK_FAULT(safety_check(&s, &bad), "tc_stale");
+    CHECK_FAULT(safety_check(&s, &bad, &LIM), "tc_stale");
 }
 
 /* ---- ordering and edge cases ------------------------------------------- */
@@ -199,7 +202,7 @@ static void test_open_circuit_wins_over_implausible(void)
     safety_input_t in = healthy(1000);
     in.brew_open = true;
     in.brew_c    = 0.0f;
-    CHECK_FAULT(safety_check(&s, &in), "tc_open_brew");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_open_brew");
 }
 
 static void test_implausible_wins_over_overtemp(void)
@@ -208,7 +211,7 @@ static void test_implausible_wins_over_overtemp(void)
     safety_state_t s; safety_reset(&s);
     safety_input_t in = healthy(1000);
     in.brew_c = 500.0f;
-    CHECK_FAULT(safety_check(&s, &in), "tc_implausible");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 }
 
 static void test_no_jump_fault_on_first_sample(void)
@@ -218,7 +221,7 @@ static void test_no_jump_fault_on_first_sample(void)
     safety_input_t in = healthy(1000);
     in.brew_c = 95.0f;
     in.steam_c = 100.0f;
-    CHECK_FAULT(safety_check(&s, &in), NULL);
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
 }
 
 static void test_reset_clears_baseline(void)
@@ -229,12 +232,12 @@ static void test_reset_clears_baseline(void)
     safety_state_t s; safety_reset(&s);
     safety_input_t in = healthy(1000);
     in.brew_c = 22.0f;
-    safety_check(&s, &in);
+    safety_check(&s, &in, &LIM);
 
     safety_reset(&s);
     in = healthy(2000);
     in.brew_c = 95.0f;                 /* 73 C away from the old baseline */
-    CHECK_FAULT(safety_check(&s, &in), NULL);
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
 }
 
 static void test_fault_repeats_while_condition_persists(void)
@@ -247,7 +250,7 @@ static void test_fault_repeats_while_condition_persists(void)
     in.steam_open = true;
     for (uint32_t t = 1000; t < 5000; t += 250) {
         in.now_ms = t;
-        CHECK_FAULT(safety_check(&s, &in), "tc_open_steam");
+        CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_open_steam");
     }
 }
 
@@ -256,10 +259,163 @@ static void test_recovers_when_condition_goes_away(void)
     safety_state_t s; safety_reset(&s);
     safety_input_t in = healthy(1000);
     in.brew_open = true;
-    CHECK_FAULT(safety_check(&s, &in), "tc_open_brew");
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_open_brew");
 
     /* safety_check itself does not latch; the caller does. */
     CHECK_FAULT(check_healthy(&s, 1250), NULL);
+}
+
+
+/* ---- mode-aware over-temperature ---------------------------------------- */
+
+static void test_brew_ceiling_is_tight_when_brewing(void)
+{
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(1000);
+    in.steam_mode = false;
+    in.brew_c = 105.0f;                 /* over the 100 C brew ceiling */
+    CHECK_FAULT(safety_check(&st, &in, &LIM), "overtemp_brew");
+}
+
+static void test_brew_ceiling_relaxes_in_steam_mode(void)
+{
+    /* The whole point of mode-awareness: the bottom probe is legitimately hot
+     * while steaming, and a fixed 100 C limit would false-trip every steam
+     * session. 105 C must be fine here but not when brewing. */
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(1000);
+    in.steam_mode = true;
+    in.brew_c  = 105.0f;
+    in.steam_c = 135.0f;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+}
+
+static void test_steam_mode_still_has_a_brew_ceiling(void)
+{
+    /* Relaxed is not unlimited. */
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(1000);
+    in.steam_mode = true;
+    in.brew_c = 135.0f;                 /* over the 130 C steam-mode ceiling */
+    CHECK_FAULT(safety_check(&st, &in, &LIM), "overtemp_brew");
+}
+
+static void test_steam_ceiling_is_mode_independent(void)
+{
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(1000);
+    in.steam_mode = true;
+    in.steam_c = 145.0f;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), "overtemp_steam");
+}
+
+static void test_test_limits_are_much_tighter(void)
+{
+    /* Commissioning values, so cutoffs can be proven on a barely-warm boiler. */
+    const safety_limits_t test_lim = SAFETY_LIMITS_TEST;
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(1000);
+    in.brew_c = 45.0f;
+    CHECK_FAULT(safety_check(&st, &in, &test_lim), "overtemp_brew");
+
+    /* ...and the same reading is perfectly fine in production. */
+    safety_reset(&st);
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+}
+
+/* ---- runaway ------------------------------------------------------------ */
+
+static void test_runaway_when_full_duty_produces_no_rise(void)
+{
+    /* The failure an open-circuit check cannot see: a detached probe reading a
+     * plausible room temperature while the element cooks. */
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(0);
+    in.duty = 1.0f;
+    in.brew_c = 22.0f;
+
+    for (uint32_t t = 0; t <= SAFETY_RUNAWAY_MS; t += 1000) {
+        in.now_ms = t;
+        CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+    }
+    in.now_ms = SAFETY_RUNAWAY_MS + 2000;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), "runaway");
+}
+
+static void test_no_runaway_while_actually_heating(void)
+{
+    /* A real heat-up sits at full duty for a long time. It must not fault. */
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(0);
+    in.duty = 1.0f;
+    float temp = 20.0f;
+    for (uint32_t t = 0; t < SAFETY_RUNAWAY_MS * 2; t += 1000) {
+        in.now_ms = t;
+        in.brew_c = temp;
+        in.steam_c = temp + 3.0f;
+        CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+        temp += 0.5f;
+        if (temp > 95.0f) temp = 95.0f;    /* hold at setpoint */
+    }
+}
+
+static void test_runaway_window_resets_when_duty_drops(void)
+{
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(0);
+    in.brew_c = 22.0f;
+
+    in.duty = 1.0f;
+    for (uint32_t t = 0; t < SAFETY_RUNAWAY_MS - 5000; t += 1000) {
+        in.now_ms = t; safety_check(&st, &in, &LIM);
+    }
+    /* Duty drops — the loop is modulating, not stuck. */
+    in.duty = 0.2f; in.now_ms = SAFETY_RUNAWAY_MS; safety_check(&st, &in, &LIM);
+    /* Back to full: the clock must have restarted. */
+    in.duty = 1.0f; in.now_ms = SAFETY_RUNAWAY_MS + 1000;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+}
+
+/* ---- steam left on ------------------------------------------------------ */
+
+static void test_steam_forgotten(void)
+{
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(0);
+    in.steam_mode = true;
+    in.brew_c = 90.0f; in.steam_c = 135.0f;
+
+    /* The dwell starts when steam mode is entered, so the deadline is measured
+     * from this first call, not from zero. */
+    const uint32_t entered = 60000;
+    in.now_ms = entered;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+
+    in.now_ms = entered + SAFETY_STEAM_IDLE_MS - 1000;   /* just short */
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+
+    in.now_ms = entered + SAFETY_STEAM_IDLE_MS + 1000;   /* just past */
+    CHECK_FAULT(safety_check(&st, &in, &LIM), "steam_forgotten");
+}
+
+static void test_leaving_steam_mode_resets_the_dwell(void)
+{
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(0);
+    in.steam_mode = true;
+    in.brew_c = 90.0f; in.steam_c = 135.0f;
+    in.now_ms = SAFETY_STEAM_IDLE_MS - 1000;
+    safety_check(&st, &in, &LIM);
+
+    in.steam_mode = false;
+    in.steam_c = 100.0f;
+    in.now_ms = SAFETY_STEAM_IDLE_MS;
+    safety_check(&st, &in, &LIM);
+
+    in.steam_mode = true;
+    in.steam_c = 135.0f;
+    in.now_ms = SAFETY_STEAM_IDLE_MS + 1000;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
 }
 
 int main(void)
@@ -279,6 +435,16 @@ int main(void)
     test_reset_clears_baseline();
     test_fault_repeats_while_condition_persists();
     test_recovers_when_condition_goes_away();
+    test_brew_ceiling_is_tight_when_brewing();
+    test_brew_ceiling_relaxes_in_steam_mode();
+    test_steam_mode_still_has_a_brew_ceiling();
+    test_steam_ceiling_is_mode_independent();
+    test_test_limits_are_much_tighter();
+    test_runaway_when_full_duty_produces_no_rise();
+    test_no_runaway_while_actually_heating();
+    test_runaway_window_resets_when_duty_drops();
+    test_steam_forgotten();
+    test_leaving_steam_mode_resets_the_dwell();
 
     if (g_failures) {
         printf("%d check(s) failed\n", g_failures);

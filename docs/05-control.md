@@ -69,19 +69,19 @@ heater against a boiler's thermal mass buys nothing and only adds EMI.
 Not because of temperature ripple — that turns out not to be the deciding factor:
 
 ```
-heating rate         850 W / 644 J/K      = 1.32 °C/s
+heating rate         850 W / 1350 J/K     = 0.63 °C/s   (measured)
 holding duty         ~40 W / 850 W        ≈ 4.7 %
 on-time per window   0.047 × 1000 ms      ≈ 47 ms
-ripple               1.26 °C/s × 47 ms    ≈ 0.06 °C
+ripple               0.60 °C/s × 47 ms    ≈ 0.03 °C
 ```
 
-**~0.06 °C**, a quarter of one sensor LSB. At 2 s it would be 0.12 °C and at 500 ms 0.03 °C —
+**~0.03 °C**, an eighth of one sensor LSB. At 2 s it would be 0.06 °C and at 500 ms 0.015 °C —
 all invisible. Holding duty is only ~5 %, so the on-pulse is short whatever the window length.
 
 The real constraint is **control lag**: a time-proportional window adds up to one window of
 effective dead time. Dead time here is already significant — ungrounded thermocouple plus
-boiler-metal conduction, expect 5–10 s. At 1 s the window contributes 10–20 % of that, the
-conventional target. At 2 s it would be 20–40 %, costing phase margin for no gain. At 500 ms
+boiler-metal conduction — measured at ~3–6 s. At 1 s the window contributes 15–30 % of that,
+near the conventional target. At 2 s it would be 20–40 %, costing phase margin for no gain. At 500 ms
 there is nothing measurable to win and resolution halves.
 
 1 s it is. This also matches what espresso PID builds generally settle on.
@@ -102,11 +102,11 @@ A 10 ms tick puts our resolution just above the physical floor, which is the rig
 **The minimum pulse is thermally negligible:**
 
 ```
-20 ms × 850 W   = 17 J
-17 J / 644 J/K  = 0.026 °C
+20 ms × 850 W    = 17 J
+17 J / 1350 J/K  = 0.013 °C
 ```
 
-One minimum-length pulse moves the boiler about **0.026 °C** — roughly a tenth of what a
+One minimum-length pulse moves the boiler about **0.013 °C** — roughly a tenth of what a
 MAX6675 can resolve (0.25 °C). Quantisation is invisible to the sensor, so there is no case for
 a shorter window or a faster tick.
 
@@ -192,6 +192,26 @@ and trim it against real shots. Two rules keep it honest:
 `pump_pct` is in `temp_input_t` for exactly this reason. A controller reaching into machine
 state to find it would defeat the point of the interface — everything the algorithm needs
 arrives as an argument.
+
+### Measured on the real machine (M2)
+
+| Quantity | Measured | Was estimated |
+| --- | --- | --- |
+| Heating rate, full duty | **0.63 °C/s** | 1.3 °C/s |
+| Implied thermal mass | **~1350 J/K** | 644 J/K |
+| Cold start 20 → 93 °C | **~2 min** | ~56 s |
+| **Overshoot after cutting from full duty** | **~7 °C** | not estimated |
+
+The overshoot number is the one that shapes the controller. Cutting power at
+72.25 °C left the brew probe coasting to ~79 °C — consistent with stored energy in
+the element sheath, which keeps delivering heat after the SSR opens.
+
+**This makes bang-bang unusable at production limits.** It runs full duty right up to
+setpoint and then cuts; from a 93 °C setpoint it would coast to ~100 °C and trip the
+`overtemp_brew` cutoff on every single warm-up. The PID must taper power well before
+setpoint, which is precisely what derivative action on a plant with stored-energy
+overshoot provides. **Kd earns its place here** — earlier notes suggesting it might be
+optional were written before this was measured.
 
 ### Tuning
 

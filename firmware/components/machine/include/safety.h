@@ -17,11 +17,42 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Absolute cutoffs. Deliberately above any usable setpoint and far below
- * anything dangerous — see the interlock table in docs/02-firmware.md.
+/* Over-temperature cutoffs are MODE-AWARE.
+ *
+ * The bottom (brew) probe legitimately gets hot while steaming, so a single
+ * fixed brew limit would false-trip during normal steam use. Brewing is held
+ * to a tight limit; steaming allows the bottom probe higher while the steam
+ * probe keeps its own ceiling either way.
+ *
  * Offsets are clamped to +/-20 C, so no offset can hide a real overtemp. */
-#define SAFETY_MAX_BREW_C        110.0f
-#define SAFETY_MAX_STEAM_C       165.0f
+#define SAFETY_BREW_MAX_BREW_C    100.0f   /* idle and brew modes */
+#define SAFETY_STEAM_MAX_BREW_C   130.0f   /* steam mode: the boiler is meant to be hot */
+#define SAFETY_MAX_STEAM_C        140.0f   /* steam probe, all modes */
+
+/* Commissioning values. Let every cutoff be proven on a barely-warm boiler
+ * instead of by deliberately overheating one. Swap SAFETY_LIMITS_DEFAULT for
+ * SAFETY_LIMITS_TEST in machine.c while testing interlocks, then swap back. */
+#define SAFETY_TEST_MAX_BREW_C     70.0f
+/* Held high while isolating the BREW cutoff: the steam probe sits beside the
+ * element and climbs ~7x faster, so a nearby steam limit always trips first
+ * and the brew ceiling can never be reached. Still well under production 140. */
+#define SAFETY_TEST_MAX_STEAM_C   120.0f
+
+typedef struct {
+    float brew_max_c;        /* brew probe, in idle/brew modes */
+    float brew_max_steam_c;  /* brew probe, in steam mode      */
+    float steam_max_c;       /* steam probe, all modes         */
+} safety_limits_t;
+
+#define SAFETY_LIMITS_DEFAULT ((safety_limits_t){          \
+    .brew_max_c       = SAFETY_BREW_MAX_BREW_C,            \
+    .brew_max_steam_c = SAFETY_STEAM_MAX_BREW_C,           \
+    .steam_max_c      = SAFETY_MAX_STEAM_C })
+
+#define SAFETY_LIMITS_TEST ((safety_limits_t){             \
+    .brew_max_c       = SAFETY_TEST_MAX_BREW_C,            \
+    .brew_max_steam_c = SAFETY_TEST_MAX_BREW_C,            \
+    .steam_max_c      = SAFETY_TEST_MAX_STEAM_C })
 
 /* Probes are FTARB03-K, rated 250 C. Past 300 C the sensor is broken. */
 #define SAFETY_IMPLAUSIBLE_MAX_C 300.0f
@@ -38,8 +69,22 @@ typedef struct {
     bool     brew_open;   /* MAX6675 D2, or the reading was not valid */
     bool     steam_open;
     bool     read_ok;     /* the transaction itself succeeded */
+    bool     steam_mode;  /* selects which brew-probe ceiling applies */
+    bool     heating;     /* heater duty > 0 — enables the runaway check */
+    float    duty;        /* commanded heater duty, 0.0 .. 1.0 */
     uint32_t now_ms;
 } safety_input_t;
+
+/* Runaway: the heater has been near full power for this long without the
+ * boiler rising meaningfully. Catches a detached probe reading a plausible
+ * but wrong temperature while the element cooks — the failure that an
+ * open-circuit check cannot see. */
+#define SAFETY_RUNAWAY_MS        120000u
+#define SAFETY_RUNAWAY_DUTY      0.95f
+#define SAFETY_RUNAWAY_MIN_RISE  5.0f
+
+/* Steam left on and unused. */
+#define SAFETY_STEAM_IDLE_MS     600000u
 
 typedef struct {
     uint32_t last_good_ms;
@@ -47,12 +92,22 @@ typedef struct {
     float    last_steam_c;
     bool     have_last;   /* false until the first good sample */
     bool     started;     /* false until the first check, so stale needs a baseline */
+
+    /* Runaway tracking: when high duty began, and the temperature then. */
+    uint32_t hot_since_ms;
+    float    hot_since_c;
+    bool     hot_running;
+
+    /* Steam-mode dwell. */
+    uint32_t steam_since_ms;
+    bool     steam_running;
 } safety_state_t;
 
 void safety_reset(safety_state_t *s);
 
 /* Returns a stable, static fault code string, or NULL when healthy.
  * Never allocates. Codes match the table in docs/03-api.md. */
-const char *safety_check(safety_state_t *s, const safety_input_t *in);
+const char *safety_check(safety_state_t *s, const safety_input_t *in,
+                         const safety_limits_t *lim);
 
 #endif /* PHILCOINO_SAFETY_H */

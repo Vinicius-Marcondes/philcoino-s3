@@ -8,7 +8,7 @@ set(srcs "max6675_decode.c")
 if(CONFIG_PHILCOINO_SIM)
     list(APPEND srcs "hal_sim.c" "sim_model.c")
 else()
-    list(APPEND srcs "hal_real.c" "max6675.c")
+    list(APPEND srcs "hal_real.c" "max6675.c" "heater_ssr.c")
 endif()
 
 idf_component_register(
