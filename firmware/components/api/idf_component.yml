@@ -1,0 +1,10 @@
+## Managed components.
+##
+## Neither is in the IDF tree in v6.0 — the built-in `json` component was
+## removed outright. These versions are the ones ESP-IDF v6.0.2's own
+## examples/protocols/http_server/restful_server ships with, so they are
+## known-good against this IDF.
+
+dependencies:
+  espressif/cjson: "^1.7.19"
+  espressif/mdns: "^1.8.0"

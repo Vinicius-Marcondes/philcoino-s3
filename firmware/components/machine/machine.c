@@ -8,7 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#include "hal.h"
+#include "phal.h"
 #include "temp_controller.h"
 
 static const char *TAG = "machine";
@@ -87,7 +87,8 @@ static float active_setpoint(machine_mode_t mode, const philcoino_config_t *cfg)
     }
 }
 
-static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode, uint8_t *pump_pct)
+static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
+                          uint8_t *pump_pct, const char **fault)
 {
     switch (cmd->type) {
         case MACHINE_CMD_SET_MODE:
@@ -114,7 +115,11 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode, uint8_
 
         case MACHINE_CMD_CLEAR_FAULT:
             if (*mode == MACHINE_MODE_FAULT) {
-                *mode = MACHINE_MODE_IDLE;
+                /* If the condition is still present the next sensor read
+                 * re-latches immediately, which is the correct behaviour —
+                 * the operator learns the fault is real rather than stale. */
+                *mode  = MACHINE_MODE_IDLE;
+                *fault = NULL;
                 *pump_pct = 0;
                 s_ctrl->api->reset(s_ctrl);
                 ESP_LOGI(TAG, "fault cleared");
@@ -122,7 +127,7 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode, uint8_
             break;
 
         case MACHINE_CMD_TARE:
-            hal_scale_tare();
+            phal_scale_tare();
             break;
     }
 }
@@ -137,13 +142,17 @@ static void ctrl_task(void *arg)
     uint8_t        pump_pct  = 0;
     float          last_weight = 0.0f;
     int64_t        last_us   = esp_timer_get_time();
+    /* Latched: survives the condition clearing, so it must persist across
+     * iterations rather than being recomputed each pass. Cleared only by
+     * MACHINE_CMD_CLEAR_FAULT. */
+    const char    *fault     = NULL;
 
     TickType_t wake = xTaskGetTickCount();
 
     for (;;) {
         machine_cmd_t cmd;
         while (xQueueReceive(s_cmds, &cmd, 0) == pdTRUE) {
-            apply_command(&cmd, &mode, &pump_pct);
+            apply_command(&cmd, &mode, &pump_pct, &fault);
         }
 
         if (s_cfg_dirty) {
@@ -157,7 +166,7 @@ static void ctrl_task(void *arg)
 
         float brew_raw = 0.0f, steam_raw = 0.0f;
         bool  brew_fault = false, steam_fault = false;
-        const esp_err_t rerr = hal_read_temps(&brew_raw, &steam_raw, &brew_fault, &steam_fault);
+        const esp_err_t rerr = phal_read_temps(&brew_raw, &steam_raw, &brew_fault, &steam_fault);
 
         /* Offsets are applied here, once, so a single corrected number
          * circulates through the controller, telemetry and the app. */
@@ -165,17 +174,29 @@ static void ctrl_task(void *arg)
         const float steam_c = steam_raw - s_cfg.steam_offset_c;
 
         float weight = last_weight;
-        hal_read_weight(&weight);
+        phal_read_weight(&weight);
         const float flow = (dt > 0.0f) ? (weight - last_weight) / dt : 0.0f;
         last_weight = weight;
 
         /* M0 has no safety module — that is M2. The one thing worth honouring
-         * now is a driver that cannot read at all, which is how hal_real
-         * reports "not implemented". */
-        const char *fault = NULL;
-        if (rerr != ESP_OK || brew_fault || steam_fault) {
-            fault = "tc_open_brew";
-            mode  = MACHINE_MODE_FAULT;
+         * now is a sensor that cannot be read, which is also how hal_real
+         * reports "not implemented".
+         *
+         * Faults LATCH: once set, the code stays until the fault is cleared
+         * explicitly, even if the underlying condition goes away. An interlock
+         * that self-clears oscillates and hides the real problem. */
+        if (fault == NULL) {
+            if (brew_fault) {
+                fault = "tc_open_brew";
+            } else if (steam_fault) {
+                fault = "tc_open_steam";
+            } else if (rerr != ESP_OK) {
+                fault = "tc_stale";
+            }
+            if (fault != NULL) {
+                mode = MACHINE_MODE_FAULT;
+                ESP_LOGE(TAG, "FAULT: %s", fault);
+            }
         }
 
         float duty = 0.0f;
@@ -201,7 +222,7 @@ static void ctrl_task(void *arg)
             pump_pct = 0;
         }
 
-        hal_pump_set_pct(pump_pct);
+        phal_pump_set_pct(pump_pct);
 
         portENTER_CRITICAL(&s_lock);
         s_heater_duty         = duty;
@@ -268,7 +289,7 @@ static void heater_task(void *arg)
             }
         }
 
-        hal_heater_set(elapsed_ms < on_ms);
+        phal_heater_set(elapsed_ms < on_ms);
 
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(HEATER_TICK_MS));
         elapsed_ms += HEATER_TICK_MS;

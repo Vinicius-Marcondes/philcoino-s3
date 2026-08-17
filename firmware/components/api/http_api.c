@@ -1,0 +1,253 @@
+/* REST handlers. Routes and payloads are defined by docs/03-api.md.
+ *
+ * These run in the httpd task on core 1. They never call a hal_* function and
+ * never mutate machine state directly — reads take a snapshot, writes post a
+ * command onto the queue that the control task drains.
+ */
+
+#include "api.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "config_store.h"
+#include "esp_log.h"
+#include "json_api.h"
+#include "machine.h"
+
+static const char *TAG = "http";
+
+#define MAX_BODY_LEN 1024
+#define HTTPD_CORE    1     /* networking core */
+
+/* ---- helpers ---------------------------------------------------------- */
+
+static esp_err_t send_json(httpd_req_t *req, char *json)
+{
+    if (json == NULL) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "serialise failed");
+        return ESP_FAIL;
+    }
+    httpd_resp_set_type(req, "application/json");
+    const esp_err_t err = httpd_resp_sendstr(req, json);
+    free(json);
+    return err;
+}
+
+static esp_err_t send_error(httpd_req_t *req, httpd_err_code_t code, const char *msg)
+{
+    httpd_resp_send_err(req, code, msg);
+    return ESP_FAIL;
+}
+
+/* httpd_err_code_t has no 409 or 503 — it only covers the statuses the server
+ * itself generates while parsing. docs/03-api.md specifies 409 for acting on a
+ * latched fault, and the doc wins, so set the status line directly. */
+static esp_err_t send_status(httpd_req_t *req, const char *status, const char *msg)
+{
+    httpd_resp_set_status(req, status);
+    httpd_resp_set_type(req, "application/json");
+    char body[160];
+    snprintf(body, sizeof(body), "{\"error\":\"%s\"}", msg);
+    httpd_resp_sendstr(req, body);
+    return ESP_FAIL;
+}
+
+#define HTTP_409_CONFLICT  "409 Conflict"
+#define HTTP_503_BUSY      "503 Service Unavailable"
+
+/* Read a small request body into buf. Returns ESP_FAIL and answers the client
+ * on error, so callers can just bail out. */
+static esp_err_t read_body(httpd_req_t *req, char *buf, size_t buf_len)
+{
+    const size_t len = req->content_len;
+    if (len == 0) {
+        buf[0] = '\0';
+        return ESP_OK;
+    }
+    if (len >= buf_len) {
+        send_error(req, HTTPD_400_BAD_REQUEST, "body too large");
+        return ESP_FAIL;
+    }
+
+    size_t got = 0;
+    while (got < len) {
+        const int r = httpd_req_recv(req, buf + got, len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) {
+            continue;
+        }
+        if (r <= 0) {
+            send_error(req, HTTPD_400_BAD_REQUEST, "read failed");
+            return ESP_FAIL;
+        }
+        got += (size_t)r;
+    }
+    buf[got] = '\0';
+    return ESP_OK;
+}
+
+static esp_err_t post_command(httpd_req_t *req, const machine_cmd_t *cmd)
+{
+    if (machine_post_command(cmd) != ESP_OK) {
+        return send_status(req, HTTP_503_BUSY, "machine busy");
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+/* ---- handlers --------------------------------------------------------- */
+
+static esp_err_t get_state(httpd_req_t *req)
+{
+    machine_snapshot_t s;
+    machine_get_snapshot(&s);
+    return send_json(req, json_telemetry(&s));
+}
+
+static esp_err_t get_config(httpd_req_t *req)
+{
+    philcoino_config_t c;
+    config_store_get(&c);
+    return send_json(req, json_config(&c));
+}
+
+static esp_err_t patch_config(httpd_req_t *req)
+{
+    char body[MAX_BODY_LEN];
+    if (read_body(req, body, sizeof(body)) != ESP_OK) {
+        return ESP_FAIL;
+    }
+
+    philcoino_config_t c;
+    config_store_get(&c);
+
+    if (json_apply_config_patch(body, &c) != ESP_OK) {
+        return send_error(req, HTTPD_400_BAD_REQUEST, "invalid json");
+    }
+    /* config_store_save clamps, so an out-of-range request is corrected
+     * rather than rejected — the response shows what was actually stored. */
+    if (config_store_save(&c) != ESP_OK) {
+        return send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "save failed");
+    }
+    machine_config_changed();
+
+    config_store_get(&c);
+    return send_json(req, json_config(&c));
+}
+
+static esp_err_t post_mode(httpd_req_t *req)
+{
+    char body[128];
+    if (read_body(req, body, sizeof(body)) != ESP_OK) {
+        return ESP_FAIL;
+    }
+
+    char mode_str[16];
+    if (!json_get_string(body, "mode", mode_str, sizeof(mode_str))) {
+        return send_error(req, HTTPD_400_BAD_REQUEST, "expected {\"mode\":...}");
+    }
+
+    machine_mode_t mode;
+    if (!machine_mode_from_str(mode_str, &mode)) {
+        return send_error(req, HTTPD_400_BAD_REQUEST, "mode must be idle, brew or steam");
+    }
+
+    machine_snapshot_t s;
+    machine_get_snapshot(&s);
+    if (s.mode == MACHINE_MODE_FAULT) {
+        return send_status(req, HTTP_409_CONFLICT, "fault latched, clear it first");
+    }
+
+    const machine_cmd_t cmd = { .type = MACHINE_CMD_SET_MODE, .mode = mode };
+    return post_command(req, &cmd);
+}
+
+static esp_err_t post_pump(httpd_req_t *req)
+{
+    char body[128];
+    if (read_body(req, body, sizeof(body)) != ESP_OK) {
+        return ESP_FAIL;
+    }
+
+    double pct;
+    if (!json_get_number(body, "pct", &pct)) {
+        return send_error(req, HTTPD_400_BAD_REQUEST, "expected {\"pct\":...}");
+    }
+
+    machine_snapshot_t s;
+    machine_get_snapshot(&s);
+    if (s.mode == MACHINE_MODE_FAULT) {
+        return send_status(req, HTTP_409_CONFLICT, "fault latched, clear it first");
+    }
+
+    const machine_cmd_t cmd = { .type = MACHINE_CMD_SET_PUMP, .pump_pct = (int)pct };
+    return post_command(req, &cmd);
+}
+
+static esp_err_t post_tare(httpd_req_t *req)
+{
+    const machine_cmd_t cmd = { .type = MACHINE_CMD_TARE };
+    return post_command(req, &cmd);
+}
+
+static esp_err_t post_clear_fault(httpd_req_t *req)
+{
+    const machine_cmd_t cmd = { .type = MACHINE_CMD_CLEAR_FAULT };
+    return post_command(req, &cmd);
+}
+
+/* Endpoints the contract defines but M0 cannot honour. Answering 501 rather
+ * than 404 keeps the full API surface visible and makes the milestone
+ * boundary explicit to the app. */
+static esp_err_t not_implemented(httpd_req_t *req)
+{
+    return send_error(req, HTTPD_501_METHOD_NOT_IMPLEMENTED,
+                      "not implemented until a later milestone");
+}
+
+/* ---- registration ----------------------------------------------------- */
+
+static const httpd_uri_t k_routes[] = {
+    { .uri = "/api/state",           .method = HTTP_GET,   .handler = get_state },
+    { .uri = "/api/config",          .method = HTTP_GET,   .handler = get_config },
+    { .uri = "/api/config",          .method = HTTP_PATCH, .handler = patch_config },
+    { .uri = "/api/mode",            .method = HTTP_POST,  .handler = post_mode },
+    { .uri = "/api/pump",            .method = HTTP_POST,  .handler = post_pump },
+    { .uri = "/api/scale/tare",      .method = HTTP_POST,  .handler = post_tare },
+    { .uri = "/api/fault/clear",     .method = HTTP_POST,  .handler = post_clear_fault },
+    /* M4 / M5 */
+    { .uri = "/api/scale/calibrate", .method = HTTP_POST,  .handler = not_implemented },
+    { .uri = "/api/shot/start",      .method = HTTP_POST,  .handler = not_implemented },
+    { .uri = "/api/shot/stop",       .method = HTTP_POST,  .handler = not_implemented },
+};
+
+esp_err_t http_api_start(httpd_handle_t *out)
+{
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+
+    /* Pin the server to the networking core — the machine owns core 0. */
+    cfg.core_id = HTTPD_CORE;
+    /* Default is 7 with 3 reserved internally, so 4 real clients. Raise it a
+     * little: the app opens a WebSocket and issues REST calls alongside it. */
+    cfg.max_open_sockets = 10;
+    cfg.lru_purge_enable = true;
+    /* Routes above, plus /ws registered by ws_telemetry_start(). */
+    cfg.max_uri_handlers = sizeof(k_routes) / sizeof(k_routes[0]) + 4;
+    cfg.stack_size = 6144;
+
+    httpd_handle_t server = NULL;
+    const esp_err_t err = httpd_start(&server, &cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "httpd_start: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    for (size_t i = 0; i < sizeof(k_routes) / sizeof(k_routes[0]); i++) {
+        ESP_ERROR_CHECK(httpd_register_uri_handler(server, &k_routes[i]));
+    }
+
+    ESP_LOGI(TAG, "http api up on port %d (core %d)", cfg.server_port, cfg.core_id);
+    *out = server;
+    return ESP_OK;
+}

@@ -1,0 +1,159 @@
+#include "json_api.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "cJSON.h"
+
+/* cJSON prints doubles with up to 15 significant digits, which turns 93.1 into
+ * 93.099999999999994 on the wire. Round to the precision the sensors actually
+ * have before adding. */
+static double round_to(double v, int dp)
+{
+    if (isnan(v) || isinf(v)) {
+        return 0.0;
+    }
+    double f = 1.0;
+    for (int i = 0; i < dp; i++) {
+        f *= 10.0;
+    }
+    return (double)((long long)(v * f + (v >= 0 ? 0.5 : -0.5))) / f;
+}
+
+char *json_telemetry(const machine_snapshot_t *s)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) {
+        return NULL;
+    }
+
+    cJSON_AddNumberToObject(root, "t", (double)s->uptime_ms);
+    cJSON_AddStringToObject(root, "mode", machine_mode_str(s->mode));
+    if (s->fault != NULL) {
+        cJSON_AddStringToObject(root, "fault", s->fault);
+    } else {
+        cJSON_AddNullToObject(root, "fault");
+    }
+
+    cJSON_AddNumberToObject(root, "brew_c",     round_to(s->brew_c, 2));
+    cJSON_AddNumberToObject(root, "steam_c",    round_to(s->steam_c, 2));
+    cJSON_AddNumberToObject(root, "setpoint_c", round_to(s->setpoint_c, 2));
+    cJSON_AddNumberToObject(root, "heater",     round_to(s->heater_duty, 3));
+    cJSON_AddNumberToObject(root, "pump_pct",   (double)s->pump_pct);
+    cJSON_AddNumberToObject(root, "weight_g",   round_to(s->weight_g, 2));
+    cJSON_AddNumberToObject(root, "flow_gs",    round_to(s->flow_gs, 2));
+
+    cJSON *shot = cJSON_AddObjectToObject(root, "shot");
+    if (shot != NULL) {
+        cJSON_AddBoolToObject(shot, "active", s->shot_active);
+        cJSON_AddNumberToObject(shot, "elapsed_ms", (double)s->shot_elapsed_ms);
+        cJSON_AddStringToObject(shot, "by", s->shot_by ? s->shot_by : "time");
+        cJSON_AddNumberToObject(shot, "target", round_to(s->shot_target, 2));
+    }
+
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return out;
+}
+
+char *json_config(const philcoino_config_t *c)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) {
+        return NULL;
+    }
+
+    cJSON_AddNumberToObject(root, "brew_setpoint_c",  round_to(c->brew_setpoint_c, 2));
+    cJSON_AddNumberToObject(root, "steam_setpoint_c", round_to(c->steam_setpoint_c, 2));
+    cJSON_AddNumberToObject(root, "brew_offset_c",    round_to(c->brew_offset_c, 2));
+    cJSON_AddNumberToObject(root, "steam_offset_c",   round_to(c->steam_offset_c, 2));
+    cJSON_AddNumberToObject(root, "pump_cap_pct",     (double)c->pump_cap_pct);
+    cJSON_AddNumberToObject(root, "pump_min_pct",     (double)c->pump_min_pct);
+    cJSON_AddNumberToObject(root, "preinfusion_pct",  (double)c->preinfusion_pct);
+    cJSON_AddNumberToObject(root, "preinfusion_s",    round_to(c->preinfusion_s, 2));
+    cJSON_AddNumberToObject(root, "extract_pct",      (double)c->extract_pct);
+    cJSON_AddNumberToObject(root, "shot_target_g",    round_to(c->shot_target_g, 2));
+    cJSON_AddNumberToObject(root, "shot_target_s",    round_to(c->shot_target_s, 2));
+    cJSON_AddNumberToObject(root, "scale_factor",     round_to(c->scale_factor, 4));
+    cJSON_AddNumberToObject(root, "stop_lead_g",      round_to(c->stop_lead_g, 2));
+
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return out;
+}
+
+static void patch_f(const cJSON *root, const char *key, float *dst)
+{
+    const cJSON *n = cJSON_GetObjectItemCaseSensitive(root, key);
+    if (cJSON_IsNumber(n)) {
+        *dst = (float)n->valuedouble;
+    }
+}
+
+static void patch_u8(const cJSON *root, const char *key, uint8_t *dst)
+{
+    const cJSON *n = cJSON_GetObjectItemCaseSensitive(root, key);
+    if (cJSON_IsNumber(n)) {
+        double v = n->valuedouble;
+        if (v < 0)   { v = 0; }
+        if (v > 255) { v = 255; }
+        *dst = (uint8_t)v;
+    }
+}
+
+esp_err_t json_apply_config_patch(const char *body, philcoino_config_t *cfg)
+{
+    cJSON *root = cJSON_Parse(body);
+    if (root == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    patch_f(root,  "brew_setpoint_c",  &cfg->brew_setpoint_c);
+    patch_f(root,  "steam_setpoint_c", &cfg->steam_setpoint_c);
+    patch_f(root,  "brew_offset_c",    &cfg->brew_offset_c);
+    patch_f(root,  "steam_offset_c",   &cfg->steam_offset_c);
+    patch_u8(root, "pump_cap_pct",     &cfg->pump_cap_pct);
+    patch_u8(root, "pump_min_pct",     &cfg->pump_min_pct);
+    patch_u8(root, "preinfusion_pct",  &cfg->preinfusion_pct);
+    patch_f(root,  "preinfusion_s",    &cfg->preinfusion_s);
+    patch_u8(root, "extract_pct",      &cfg->extract_pct);
+    patch_f(root,  "shot_target_g",    &cfg->shot_target_g);
+    patch_f(root,  "shot_target_s",    &cfg->shot_target_s);
+    patch_f(root,  "scale_factor",     &cfg->scale_factor);
+    patch_f(root,  "stop_lead_g",      &cfg->stop_lead_g);
+
+    cJSON_Delete(root);
+    return ESP_OK;
+}
+
+bool json_get_string(const char *body, const char *key, char *out, size_t out_len)
+{
+    cJSON *root = cJSON_Parse(body);
+    if (root == NULL) {
+        return false;
+    }
+    bool ok = false;
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, key);
+    if (cJSON_IsString(v) && v->valuestring != NULL) {
+        strlcpy(out, v->valuestring, out_len);
+        ok = true;
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
+bool json_get_number(const char *body, const char *key, double *out)
+{
+    cJSON *root = cJSON_Parse(body);
+    if (root == NULL) {
+        return false;
+    }
+    bool ok = false;
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, key);
+    if (cJSON_IsNumber(v)) {
+        *out = v->valuedouble;
+        ok = true;
+    }
+    cJSON_Delete(root);
+    return ok;
+}

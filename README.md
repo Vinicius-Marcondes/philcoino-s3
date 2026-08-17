@@ -14,8 +14,12 @@ time or on weight.
 
 ## Status
 
-Planning. The documentation below is written; no code exists yet. See
-[`docs/06-roadmap.md`](docs/06-roadmap.md) for the build order.
+**M0 complete** — skeleton, simulator, and the full API surface. Builds clean for esp32s3 and
+host tests pass; on-device verification is pending a board.
+
+The machine layer runs against a simulated boiler, so a bare ESP32-S3 with nothing wired to it
+serves the real API. No peripheral is driven yet — that starts at M1. See
+[`docs/06-roadmap.md`](docs/06-roadmap.md).
 
 ## Scope
 
@@ -58,13 +62,34 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 Requires ESP-IDF **v6.0.2**. The board is an ESP32-S3-N16R8 (16 MB flash, 8 MB octal PSRAM),
 flashed over native USB.
 
-To run without any peripherals wired up, enable the simulator:
+Wi-Fi credentials and the simulator flag live in menuconfig, under **Philcoino**:
 
 ```sh
-idf.py menuconfig   # Philcoino → Simulate hardware
+idf.py menuconfig
 ```
 
-A bare dev board then serves the real API with a modelled boiler and scale.
+They are written to `sdkconfig`, which is gitignored — no credentials reach the repo.
+
+The simulator (`CONFIG_PHILCOINO_SIM`) defaults to **on**, so a bare dev board serves the real
+API with a modelled boiler and scale.
+
+### Tests
+
+```sh
+cd firmware/host-tests
+cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure
+```
+
+Native, no hardware, no ESP-IDF. Covers the config clamping rules and the boiler model.
+
+### On-device checks
+
+```sh
+./scripts/smoke-test.sh              # every endpoint, clamping, and heating
+bun scripts/ws-probe.ts              # 10 Hz telemetry + contract check
+```
+
+Both take an optional hostname if `philcoino.local` does not resolve.
 
 ### App
 

@@ -9,19 +9,19 @@
  * no working thermocouples.
  */
 
-#include "hal.h"
+#include "phal.h"
 
 #include "esp_log.h"
 
 static const char *TAG = "hal_real";
 
-esp_err_t hal_init(void)
+esp_err_t phal_init(void)
 {
     ESP_LOGE(TAG, "real drivers are not implemented yet (M1) — build with CONFIG_PHILCOINO_SIM=y");
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-esp_err_t hal_read_temps(float *brew_raw_c, float *steam_raw_c,
+esp_err_t phal_read_temps(float *brew_raw_c, float *steam_raw_c,
                          bool *brew_fault, bool *steam_fault)
 {
     *brew_raw_c  = 0.0f;
@@ -33,22 +33,22 @@ esp_err_t hal_read_temps(float *brew_raw_c, float *steam_raw_c,
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-void hal_heater_set(bool on)
+void phal_heater_set(bool on)
 {
     (void)on;
 }
 
-void hal_pump_set_pct(uint8_t pct)
+void phal_pump_set_pct(uint8_t pct)
 {
     (void)pct;
 }
 
-esp_err_t hal_read_weight(float *grams)
+esp_err_t phal_read_weight(float *grams)
 {
     *grams = 0.0f;
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-void hal_scale_tare(void)
+void phal_scale_tare(void)
 {
 }

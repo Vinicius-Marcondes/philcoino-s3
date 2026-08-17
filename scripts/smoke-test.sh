@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# On-device smoke test — Gate 3 of M0. Needs the board flashed and on the network.
+#
+#   ./scripts/smoke-test.sh [host]
+#
+# Exercises every M0 endpoint and checks the machine actually heats in
+# simulation. Does not need jq.
+
+set -uo pipefail
+
+HOST="${1:-philcoino.local}"
+BASE="http://${HOST}"
+PASS=0
+FAIL=0
+
+ok()   { echo "  ok    $1"; PASS=$((PASS + 1)); }
+bad()  { echo "  FAIL  $1"; FAIL=$((FAIL + 1)); }
+
+# expect <label> <expected-status> <curl args...>
+expect() {
+  local label="$1" want="$2"; shift 2
+  local got
+  got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$@")
+  if [ "$got" = "$want" ]; then ok "$label ($got)"; else bad "$label — wanted $want, got $got"; fi
+}
+
+echo "== mDNS =="
+if command -v dns-sd >/dev/null 2>&1; then
+  timeout 3 dns-sd -B _http._tcp 2>/dev/null | grep -qi philcoino \
+    && ok "advertised over mDNS" || echo "  skip  mDNS browse inconclusive (not fatal)"
+fi
+
+echo "== reachable =="
+if curl -s --max-time 5 "${BASE}/api/state" >/dev/null; then
+  ok "GET /api/state reachable"
+else
+  bad "cannot reach ${BASE} — is it flashed and on the network?"
+  exit 1
+fi
+
+echo "== implemented endpoints =="
+expect "GET  /api/state"       200 "${BASE}/api/state"
+expect "GET  /api/config"      200 "${BASE}/api/config"
+expect "POST /api/scale/tare"  200 -X POST "${BASE}/api/scale/tare"
+expect "POST /api/fault/clear" 200 -X POST "${BASE}/api/fault/clear"
+
+echo "== deferred endpoints answer 501 =="
+expect "POST /api/shot/start"      501 -X POST "${BASE}/api/shot/start"
+expect "POST /api/shot/stop"       501 -X POST "${BASE}/api/shot/stop"
+expect "POST /api/scale/calibrate" 501 -X POST "${BASE}/api/scale/calibrate"
+
+echo "== validation =="
+expect "POST /api/mode {bogus}" 400 -X POST -H 'content-type: application/json' \
+       -d '{"mode":"nonsense"}' "${BASE}/api/mode"
+expect "POST /api/pump {}"      400 -X POST -H 'content-type: application/json' \
+       -d '{}' "${BASE}/api/pump"
+
+echo "== config patch persists =="
+curl -s -X PATCH -H 'content-type: application/json' \
+     -d '{"brew_setpoint_c":94.5}' "${BASE}/api/config" >/dev/null
+sleep 1
+curl -s "${BASE}/api/config" | grep -q '"brew_setpoint_c":94.5' \
+  && ok "PATCH applied" || bad "PATCH did not apply"
+
+echo "== pump clamping (cap 90, min 50) =="
+curl -s -X POST -H 'content-type: application/json' -d '{"pct":100}' "${BASE}/api/pump" >/dev/null
+sleep 1
+curl -s "${BASE}/api/state" | grep -q '"pump_pct":90' \
+  && ok "100% clamped to cap 90" || bad "cap not enforced"
+
+curl -s -X POST -H 'content-type: application/json' -d '{"pct":10}' "${BASE}/api/pump" >/dev/null
+sleep 1
+curl -s "${BASE}/api/state" | grep -q '"pump_pct":50' \
+  && ok "10% raised to min 50" || bad "min not enforced"
+
+curl -s -X POST -H 'content-type: application/json' -d '{"pct":0}' "${BASE}/api/pump" >/dev/null
+sleep 1
+curl -s "${BASE}/api/state" | grep -q '"pump_pct":0' \
+  && ok "0% stays off" || bad "0 should mean off"
+
+echo "== simulated boiler heats =="
+before=$(curl -s "${BASE}/api/state" | sed -n 's/.*"brew_c":\([0-9.-]*\).*/\1/p')
+curl -s -X POST -H 'content-type: application/json' -d '{"mode":"brew"}' "${BASE}/api/mode" >/dev/null
+echo "  heating for 20 s from ${before} C ..."
+sleep 20
+after=$(curl -s "${BASE}/api/state" | sed -n 's/.*"brew_c":\([0-9.-]*\).*/\1/p')
+echo "  now ${after} C"
+awk -v a="$before" -v b="$after" 'BEGIN { exit !(b > a + 5) }' \
+  && ok "boiler warmed" || bad "boiler did not warm (${before} -> ${after})"
+
+curl -s -X POST -H 'content-type: application/json' -d '{"mode":"idle"}' "${BASE}/api/mode" >/dev/null
+
+echo
+echo "${PASS} passed, ${FAIL} failed"
+[ "$FAIL" -eq 0 ] || exit 1
+echo "Now run:  bun scripts/ws-probe.ts ${HOST}"

@@ -9,7 +9,7 @@
  * piecewise integration of a piecewise-constant input, with no simulator task.
  */
 
-#include "hal.h"
+#include "phal.h"
 #include "sim_model.h"
 
 #include "esp_log.h"
@@ -36,7 +36,7 @@ static void advance_locked(void)
     sim_model_advance(&s_sim, dt, s_heater_on, s_pump_pct);
 }
 
-esp_err_t hal_init(void)
+esp_err_t phal_init(void)
 {
     s_lock = xSemaphoreCreateMutex();
     if (s_lock == NULL) {
@@ -52,7 +52,7 @@ esp_err_t hal_init(void)
     return ESP_OK;
 }
 
-esp_err_t hal_read_temps(float *brew_raw_c, float *steam_raw_c,
+esp_err_t phal_read_temps(float *brew_raw_c, float *steam_raw_c,
                          bool *brew_fault, bool *steam_fault)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -68,7 +68,7 @@ esp_err_t hal_read_temps(float *brew_raw_c, float *steam_raw_c,
     return ESP_OK;
 }
 
-void hal_heater_set(bool on)
+void phal_heater_set(bool on)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (on != s_heater_on) {
@@ -78,7 +78,7 @@ void hal_heater_set(bool on)
     xSemaphoreGive(s_lock);
 }
 
-void hal_pump_set_pct(uint8_t pct)
+void phal_pump_set_pct(uint8_t pct)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (pct != s_pump_pct) {
@@ -88,7 +88,7 @@ void hal_pump_set_pct(uint8_t pct)
     xSemaphoreGive(s_lock);
 }
 
-esp_err_t hal_read_weight(float *grams)
+esp_err_t phal_read_weight(float *grams)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     advance_locked();
@@ -97,7 +97,7 @@ esp_err_t hal_read_weight(float *grams)
     return ESP_OK;
 }
 
-void hal_scale_tare(void)
+void phal_scale_tare(void)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     advance_locked();

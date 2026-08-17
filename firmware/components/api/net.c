@@ -1,0 +1,109 @@
+/* Wi-Fi station and mDNS.
+ *
+ * The event handlers here are deliberately trivial. esp_event_loop_create_default()
+ * hardcodes task_core_id = 0 with no Kconfig escape, so these callbacks run on
+ * the machine-control core no matter what CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_1
+ * says. Anything expensive would steal time from the control loop.
+ */
+
+#include "api.h"
+
+#include <string.h>
+
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
+#include "mdns.h"
+#include "sdkconfig.h"
+
+static const char *TAG = "net";
+
+#define CONNECTED_BIT BIT0
+
+static EventGroupHandle_t s_events;
+
+static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg; (void)base; (void)data;
+
+    if (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED) {
+        if (id == WIFI_EVENT_STA_DISCONNECTED) {
+            xEventGroupClearBits(s_events, CONNECTED_BIT);
+        }
+        esp_wifi_connect();
+    }
+}
+
+static void on_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg; (void)base;
+
+    if (id == IP_EVENT_STA_GOT_IP) {
+        const ip_event_got_ip_t *e = (const ip_event_got_ip_t *)data;
+        ESP_LOGI(TAG, "got ip " IPSTR, IP2STR(&e->ip_info.ip));
+        xEventGroupSetBits(s_events, CONNECTED_BIT);
+    }
+}
+
+static esp_err_t start_mdns(void)
+{
+    esp_err_t err = mdns_init();
+    if (err != ESP_OK) {
+        return err;
+    }
+    ESP_ERROR_CHECK(mdns_hostname_set(CONFIG_PHILCOINO_HOSTNAME));
+    ESP_ERROR_CHECK(mdns_instance_name_set("Philcoino Espresso"));
+
+    mdns_txt_item_t txt[] = {
+        {"dev", "philcoino-s3"},
+    };
+    ESP_ERROR_CHECK(mdns_service_add(NULL, "_http", "_tcp", 80,
+                                     txt, sizeof(txt) / sizeof(txt[0])));
+
+    ESP_LOGI(TAG, "mdns up: %s.local", CONFIG_PHILCOINO_HOSTNAME);
+    return ESP_OK;
+}
+
+esp_err_t net_start(void)
+{
+    s_events = xEventGroupCreate();
+    if (s_events == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    esp_netif_create_default_wifi_sta();
+
+    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&init));
+
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(
+        WIFI_EVENT, ESP_EVENT_ANY_ID, &on_wifi_event, NULL, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(
+        IP_EVENT, IP_EVENT_STA_GOT_IP, &on_ip_event, NULL, NULL));
+
+    wifi_config_t cfg = { 0 };
+    strlcpy((char *)cfg.sta.ssid, CONFIG_PHILCOINO_WIFI_SSID, sizeof(cfg.sta.ssid));
+    strlcpy((char *)cfg.sta.password, CONFIG_PHILCOINO_WIFI_PASSWORD, sizeof(cfg.sta.password));
+
+    if (cfg.sta.ssid[0] == '\0') {
+        ESP_LOGE(TAG, "no SSID configured — run 'idf.py menuconfig' -> Philcoino");
+    }
+
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+    ESP_ERROR_CHECK(esp_wifi_start());
+
+    return start_mdns();
+}
+
+bool net_wait_connected(int timeout_ms)
+{
+    const EventBits_t bits = xEventGroupWaitBits(
+        s_events, CONNECTED_BIT, pdFALSE, pdTRUE, pdMS_TO_TICKS(timeout_ms));
+    return (bits & CONNECTED_BIT) != 0;
+}

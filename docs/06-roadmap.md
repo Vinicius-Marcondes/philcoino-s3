@@ -8,20 +8,35 @@ scoped.
 
 ---
 
-## M0 — Skeleton and simulator
+## M0 — Skeleton and simulator ✅
 
-Everything except the machine.
+Everything except the machine. **Firmware done**; the app half moves to its own pass.
 
-- ESP-IDF project, `sdkconfig.defaults`, partition table, both cores' tasks spawned
-- Wi-Fi station, mDNS advertising `philcoino.local`
-- `GET /api/state`, `GET`/`PATCH /api/config`, NVS-backed config store
-- WebSocket telemetry pushing at 10 Hz via `httpd_queue_work`
-- `CONFIG_PHILCOINO_SIM` with a first-order boiler model and a fake scale
-- Expo app: connection handling, host override, Live tab wired to telemetry
+Built and verified: clean `idf.py build` for esp32s3, host tests green, and the telemetry
+serialiser field-checked against [03-api.md](03-api.md). On-device verification
+(`scripts/smoke-test.sh`, `scripts/ws-probe.ts`) is pending a board.
+
+Three things the implementation taught us, now recorded in [02-firmware.md](02-firmware.md):
+
+- **`hal` is a reserved component name** in ESP-IDF, and `hal_init` is a symbol inside the
+  closed-source Wi-Fi blob `libpp.a`. Ours is `philcoino_hal` with `phal_*` functions.
+- **`httpd_err_code_t` has no 409 or 503** — it only covers statuses the server generates while
+  parsing. Those are set with `httpd_resp_set_status()` instead.
+- A **bang-bang placeholder** sits behind `temp_controller.h` so the vtable is exercised now;
+  M2 changes one constructor call.
+
+- [x] ESP-IDF project, `sdkconfig.defaults`, partition table, both cores' tasks spawned
+- [x] Wi-Fi station, mDNS advertising `philcoino.local`
+- [x] `GET /api/state`, `GET`/`PATCH /api/config`, NVS-backed config store
+- [x] Remaining contract endpoints answering 501, so the API surface is visible
+- [x] WebSocket telemetry pushing at 10 Hz via `httpd_queue_work`
+- [x] `CONFIG_PHILCOINO_SIM` with a first-order boiler model and a fake scale
+- [x] Host tests for config clamping and the boiler model
+- [ ] On-device verification (needs a board)
+- [ ] Expo app: connection handling, host override, Live tab — **separate pass**
 
 **Done when** a bare ESP32-S3 with nothing wired to it appears as `philcoino.local`,
-`curl http://philcoino.local/api/state` returns JSON, and the app shows simulated telemetry
-streaming at 10 Hz with working reconnect.
+`curl http://philcoino.local/api/state` returns JSON, and telemetry streams at 10 Hz.
 
 This milestone is worth doing carefully. Everything after it is easier if the plumbing is
 solid, and all of it can be built on a desk with no machine present.

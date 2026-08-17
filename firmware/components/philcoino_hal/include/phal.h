@@ -9,15 +9,15 @@
  * system (docs/05-control.md).
  */
 
-#ifndef PHILCOINO_HAL_H
-#define PHILCOINO_HAL_H
+#ifndef PHILCOINO_PHAL_H
+#define PHILCOINO_PHAL_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
 
-esp_err_t hal_init(void);
+esp_err_t phal_init(void);
 
 /* Read both thermocouples. In the real driver these are clocked out together
  * on a shared clock, so they always come as a pair.
@@ -25,21 +25,21 @@ esp_err_t hal_init(void);
  * A fault flag means the thermocouple reads open-circuit; the corresponding
  * temperature is then meaningless. Returns ESP_OK even when a fault is set —
  * the read succeeded, the sensor is what is broken. */
-esp_err_t hal_read_temps(float *brew_raw_c, float *steam_raw_c,
+esp_err_t phal_read_temps(float *brew_raw_c, float *steam_raw_c,
                          bool *brew_fault, bool *steam_fault);
 
 /* The SSR is an on/off device; the heater task does the time-proportional
  * modulation. Safe to call at any rate. */
-void hal_heater_set(bool on);
+void phal_heater_set(bool on);
 
 /* Pump power as an already-resolved percentage. The driver applies its own
  * hard cap regardless of what is passed here. */
-void hal_pump_set_pct(uint8_t pct);
+void phal_pump_set_pct(uint8_t pct);
 
 /* Filtered weight in grams, already scaled and tared. */
-esp_err_t hal_read_weight(float *grams);
+esp_err_t phal_read_weight(float *grams);
 
 /* Zero the scale at the current reading. */
-void hal_scale_tare(void);
+void phal_scale_tare(void);
 
-#endif /* PHILCOINO_HAL_H */
+#endif /* PHILCOINO_PHAL_H */
