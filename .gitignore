@@ -20,3 +20,6 @@ node_modules/
 
 # macOS
 .DS_Store
+
+# telemetry captures from scripts/ — transient run artifacts
+*.csv

@@ -5,6 +5,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "ac_dimmer.h"
 #include "pins.h"
 
 static const char *TAG = "zc_probe";
@@ -100,7 +101,18 @@ esp_err_t zc_probe_run(uint32_t window_ms, zc_stats_t *out)
     }
 
     vTaskDelay(pdMS_TO_TICKS(window_ms));
+
+    /* Hand the pin back to the dimmer. gpio_isr_handler_remove() alone would
+     * leave NO handler on the ZC line: the triac would never fire again and
+     * zc_lost would latch the moment anything tried to pump — a diagnostic that
+     * silently breaks the pump until reboot. Learned the hard way. */
     gpio_isr_handler_remove(PIN_DIMMER_ZC);
+    const esp_err_t rearm = ac_dimmer_zc_rearm();
+    if (rearm != ESP_OK) {
+        ESP_LOGE(TAG, "FAILED to hand the ZC pin back to the dimmer: %s — "
+                      "the pump will not run until reboot", esp_err_to_name(rearm));
+        return rearm;
+    }
 
     const uint32_t edges = s_rising + s_falling;
     out->rising       = s_rising;

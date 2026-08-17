@@ -94,6 +94,52 @@ static void IRAM_ATTR zc_isr(void *arg)
     gate(on);
 }
 
+/* Claims the ZC pin and installs the dimmer's own handler.
+ *
+ * Split out of ac_dimmer_init() because zc_probe.c borrows this pin: it
+ * reconfigures the interrupt to ANYEDGE and swaps in its own handler, and
+ * gpio_isr_handler_remove() at the end of the probe restores NEITHER. Without a
+ * way back the pump is dead until reboot — the ISR that fires the triac simply
+ * never runs again, and zc_lost latches the moment anything tries to pump.
+ *
+ * Idempotent, so calling it when nothing was disturbed is harmless. */
+esp_err_t ac_dimmer_zc_rearm(void)
+{
+    /* Measured push-pull, so no pull needed. Falling edge: the pulse is ~480 us
+     * wide and either edge would do for whole-cycle PSM, but picking one keeps
+     * the half-cycle toggle deterministic. */
+    const gpio_config_t in = {
+        .pin_bit_mask = BIT64(PIN_DIMMER_ZC),
+        .mode         = GPIO_MODE_INPUT,
+        .pull_up_en   = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type    = GPIO_INTR_NEGEDGE,
+    };
+    esp_err_t err = gpio_config(&in);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    /* ESP_INTR_FLAG_IRAM so the handler survives a flash-cache disable during
+     * any nvs_commit(). NOTE: esp_intr_alloc() binds to the calling core, so
+     * this must run on the control core. */
+    err = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
+    err = gpio_isr_handler_add(PIN_DIMMER_ZC, zc_isr, NULL);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    /* The watchdog measures "time since the last edge", and while the probe
+     * held the pin our ISR saw none. Without this the very next 5 ms tick
+     * reports zc_lost for an outage that is already over. */
+    s_last_zc_us = esp_timer_get_time();
+    s_half       = 0;
+    return ESP_OK;
+}
+
 esp_err_t ac_dimmer_init(void)
 {
     /* Output first and low, before the interrupt can ever fire. */
@@ -134,29 +180,7 @@ esp_err_t ac_dimmer_init(void)
         return err;
     }
 
-    /* Input. Measured push-pull, so no pull needed. Falling edge: the pulse is
-     * ~480 us wide and either edge would do for whole-cycle PSM, but picking
-     * one keeps the half-cycle toggle deterministic. */
-    const gpio_config_t in = {
-        .pin_bit_mask = BIT64(PIN_DIMMER_ZC),
-        .mode         = GPIO_MODE_INPUT,
-        .pull_up_en   = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type    = GPIO_INTR_NEGEDGE,
-    };
-    err = gpio_config(&in);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    /* ESP_INTR_FLAG_IRAM so the handler survives a flash-cache disable during
-     * any nvs_commit(). NOTE: esp_intr_alloc() binds to the calling core, so
-     * this must run on the control core. */
-    err = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        return err;
-    }
-    err = gpio_isr_handler_add(PIN_DIMMER_ZC, zc_isr, NULL);
+    err = ac_dimmer_zc_rearm();
     if (err != ESP_OK) {
         return err;
     }

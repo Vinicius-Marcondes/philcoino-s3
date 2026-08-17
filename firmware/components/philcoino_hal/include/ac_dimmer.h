@@ -39,6 +39,19 @@ void ac_dimmer_set_pct(uint8_t pct);
 /* True when zero crossings have stopped. Latched until the signal returns. */
 bool ac_dimmer_zc_lost(void);
 
+/* Reclaim the zero-cross pin and reinstall this driver's ISR.
+ *
+ * Called by ac_dimmer_init(), and by zc_probe.c when it hands the pin back.
+ * The probe borrows the line with its own ANYEDGE handler, and removing that
+ * handler does not restore ours — without this the triac never fires again and
+ * the pump is dead until reboot. Idempotent.
+ *
+ * The FIRST call must be on the control core, because it installs the GPIO ISR
+ * service and esp_intr_alloc() binds to the calling core. Later calls only add
+ * to the already-allocated dispatch table, so the probe may re-arm from the
+ * networking core. */
+esp_err_t ac_dimmer_zc_rearm(void);
+
 /* Diagnostics: cycles seen and conducted since boot. */
 void ac_dimmer_stats(uint32_t *cycles, uint32_t *conducted);
 
