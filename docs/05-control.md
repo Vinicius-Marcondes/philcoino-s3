@@ -227,6 +227,7 @@ noise), then corrected twice by hardware. Measured results:
 | Test | Result |
 | --- | --- |
 | Holding 93 °C | **93.09 °C mean, ±0.6 °C**, 4 % duty |
+| Warm-up to 93 °C | peak **94.0 °C**, settles **+0.37 °C**, no fault |
 | Setpoint step 93 → 96 | tracked in 46 s, overshoot **+1.5 °C**, no derivative kick |
 | Steam margin, steady state | 41 °C below the ceiling |
 
@@ -240,13 +241,27 @@ Three things hardware taught us that the model did not:
    68 °C ahead of the boiler and hit its 140 °C ceiling while brew was still
    20 °C below setpoint — brew mode could not reach setpoint at all. Solved with
    an override selector; see below.
-3. **The model under-predicted peak steam twice.** It said 121.9 °C where the
+3. **Anti-windup must know about the override.** With the limit applied *around*
+   the controller instead of *inside* it, the PID saw its own output below 1.0,
+   concluded it was not saturated, and integrated against a ceiling it could not
+   reach. The first cold start peaked at 98 °C — 2 °C from the cutoff, hot enough
+   to make steam — and then held 2.4 °C high. Passing the limit into
+   `pid_step_limited()` cut the error to +0.37 °C and the peak to 94.0 °C.
+
+   The fix has a narrow window: it only matters when the PID's own output lands
+   between the external limit and 1.0, which with kp 0.05 is a 12–20 °C error.
+   Outside it the proportional term exceeds both ceilings anyway.
+4. **The model under-predicted peak steam twice.** It said 121.9 °C where the
    machine gave 136.75 °C, because the gradient keeps widening 15–20 s after
    duty is cut rather than the 8 s assumed. The override band was sized from
    measurement, not from the model.
 
 > At the maximum settable setpoint of 96 °C, a step overshoots to ~97.5 °C —
 > only 2.5 °C under the cutoff. Comfortable at 93–94 °C; tight at 96.
+
+**Cooling the boiler for repeated tests:** run the pump in bounded pulses. Three
+8 s pulses at 80 % dropped it 92.75 → 79.5 °C, about 170 ml. Never leave the pump
+running unattended — at ~7 ml/s a tank empties fast.
 
 ### The steam override selector
 
