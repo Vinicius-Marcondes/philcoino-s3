@@ -37,7 +37,7 @@ Three things the implementation taught us, now recorded in [02-firmware.md](02-f
 - [x] `CONFIG_PHILCOINO_SIM` with a first-order boiler model and a fake scale
 - [x] Host tests for config clamping and the boiler model
 - [x] On-device verification
-- [ ] Expo app: connection handling, host override, Live tab — **separate pass**
+- [x] Expo app: connection handling, host override, Live tab — **built, not yet run on device**
 
 **Done when** a bare ESP32-S3 with nothing wired to it appears as `philcoino.local`,
 `curl http://philcoino.local/api/state` returns JSON, and telemetry streams at 10 Hz.

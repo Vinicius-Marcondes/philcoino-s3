@@ -1,0 +1,121 @@
+/* Thin fetch wrappers over the REST API. No retries and no caching: the machine
+ * is on the same Wi-Fi, and a command that failed should surface as a failure
+ * rather than be quietly repeated against a boiler.
+ */
+
+import type {
+  ApiError,
+  Config,
+  CooldownResponse,
+  SelectableMode,
+  ShotStartResponse,
+  Telemetry,
+} from "./types";
+
+/** Long enough for a slow response, short enough that a dead machine does not
+ *  leave the UI waiting. Tare and calibrate take ~1 s of averaging, so they get
+ *  their own longer bound. */
+const TIMEOUT_MS = 4000;
+const SLOW_TIMEOUT_MS = 15000;
+
+export class ApiFailure extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiFailure";
+  }
+}
+
+export const baseUrl = (host: string) => `http://${host}`;
+export const wsUrl = (host: string) => `ws://${host}/ws`;
+
+async function request<T>(
+  host: string,
+  path: string,
+  init?: RequestInit,
+  timeoutMs = TIMEOUT_MS,
+): Promise<T> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const res = await fetch(baseUrl(host) + path, {
+      ...init,
+      signal: abort.signal,
+      headers: { "content-type": "application/json", ...init?.headers },
+    });
+    const text = await res.text();
+    const body = text ? (JSON.parse(text) as unknown) : {};
+    if (!res.ok) {
+      /* The firmware answers errors as {"error": "..."}. Surface that string
+       * rather than a status code — "brew mode required" tells the user what to
+       * do; "409" does not. */
+      const msg = (body as ApiError)?.error ?? `HTTP ${res.status}`;
+      throw new ApiFailure(res.status, msg);
+    }
+    return body as T;
+  } catch (e) {
+    if (e instanceof ApiFailure) throw e;
+    if (e instanceof Error && e.name === "AbortError") {
+      throw new ApiFailure(0, "machine did not respond");
+    }
+    throw new ApiFailure(0, e instanceof Error ? e.message : "request failed");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const post = <T>(host: string, path: string, body?: unknown, timeout?: number) =>
+  request<T>(
+    host,
+    path,
+    { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) },
+    timeout,
+  );
+
+export const api = {
+  state: (host: string) => request<Telemetry>(host, "/api/state"),
+  config: (host: string) => request<Config>(host, "/api/config"),
+
+  /** Returns the config as actually stored — values are CLAMPED rather than
+   *  rejected, so the response may differ from what was sent. Show what came
+   *  back, not what was typed. */
+  patchConfig: (host: string, patch: Partial<Config>) =>
+    request<Config>(host, "/api/config", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+
+  setMode: (host: string, mode: SelectableMode) =>
+    post<{ ok: boolean }>(host, "/api/mode", { mode }),
+
+  setPump: (host: string, pct: number) =>
+    post<{ ok: boolean }>(host, "/api/pump", { pct }),
+
+  startShot: (host: string, target?: number) =>
+    post<ShotStartResponse>(host, "/api/shot/start", {
+      by: "weight",
+      ...(target === undefined ? {} : { target }),
+    }),
+
+  /** Idempotent by contract — stopping when nothing runs succeeds. */
+  stopShot: (host: string) => post<{ ok: boolean }>(host, "/api/shot/stop"),
+
+  /** Bounded flush back to brew temperature after steaming. Returns
+   *  cooling:false and does nothing if the boiler is already cool enough. */
+  cooldown: (host: string) => post<CooldownResponse>(host, "/api/cooldown"),
+
+  clearFault: (host: string) => post<{ ok: boolean }>(host, "/api/fault/clear"),
+
+  /* Both average several readings, so they take about a second. */
+  tare: (host: string) =>
+    post<{ ok: boolean; offset: number }>(host, "/api/scale/tare", undefined, SLOW_TIMEOUT_MS),
+  calibrate: (host: string, knownG: number) =>
+    post<{ ok: boolean; scale_factor: number }>(
+      host,
+      "/api/scale/calibrate",
+      { known_g: knownG },
+      SLOW_TIMEOUT_MS,
+    ),
+};

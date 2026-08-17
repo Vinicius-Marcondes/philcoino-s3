@@ -3,6 +3,15 @@
 iOS first, Android later. Expo SDK 57 (React Native 0.86, React 19.2), TypeScript,
 `expo-router`.
 
+> **Built.** `app/` — bundles clean, typechecks under `strict`, and both Info.plist keys are
+> confirmed present in the prebuilt project. Not yet run on a physical device.
+>
+> Routes live in **`app/src/app/`**, not `app/app/`, via the router plugin's `root` option — the
+> Expo project *is* the repo's `app/` directory and the doubling read badly.
+>
+> `ios/` and `android/` are gitignored: Continuous Native Generation rebuilds them from
+> `app.config.ts`, and committing them lets the config and the native project silently diverge.
+
 Deliberately plain. This is a control panel for one machine, used by one person, standing in a
 kitchen. It needs to be legible at a glance and it needs to not lie about the machine's state.
 
@@ -172,6 +181,21 @@ enforce a limit, and never add a control that would be unsafe if the app had a b
 Note the pump slider's range is **50–90 %**, not 0–90 %. Below 50 the ULKA buzzes without
 moving water, so the slider bottoms out at `pump_min_pct` and a separate off state handles 0.
 A slider that travels through a dead zone is a slider that feels broken.
+
+## As built — deltas from this spec
+
+Three things the machine grew after this document was written, now in the app:
+
+- **Cool down** on Live, shown whenever the boiler is well above brew setpoint. Single-boiler
+  machines have to flush to get from steam temperature back to brew.
+- **Fault explanations.** The fault screen carries a sentence per code rather than the bare
+  string — `zc_lost` meaning "the pump switch is probably off" is not something to rediscover
+  while standing at a stopped machine.
+- **Steam PID fields** in Settings, separate from the brew set.
+
+One thing in this spec that is **not** built: the pump slider referenced under *Safety note*
+below. Manual pump control has no place in the three screens, and `/api/pump` is a
+commissioning tool. The safety reasoning still applies to whatever eventually exposes it.
 
 ## Tooling
 
