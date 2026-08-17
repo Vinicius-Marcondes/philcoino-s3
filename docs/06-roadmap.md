@@ -1,0 +1,148 @@
+# 06 — Roadmap
+
+Eight milestones. Each one ends with something that demonstrably works, so the project is never
+in a state where nothing can be shown.
+
+**M2 is the first genuinely useful machine.** **M5 is the MVP.** M7 is the "last thing", as
+scoped.
+
+---
+
+## M0 — Skeleton and simulator
+
+Everything except the machine.
+
+- ESP-IDF project, `sdkconfig.defaults`, partition table, both cores' tasks spawned
+- Wi-Fi station, mDNS advertising `philcoino.local`
+- `GET /api/state`, `GET`/`PATCH /api/config`, NVS-backed config store
+- WebSocket telemetry pushing at 10 Hz via `httpd_queue_work`
+- `CONFIG_PHILCOINO_SIM` with a first-order boiler model and a fake scale
+- Expo app: connection handling, host override, Live tab wired to telemetry
+
+**Done when** a bare ESP32-S3 with nothing wired to it appears as `philcoino.local`,
+`curl http://philcoino.local/api/state` returns JSON, and the app shows simulated telemetry
+streaming at 10 Hz with working reconnect.
+
+This milestone is worth doing carefully. Everything after it is easier if the plumbing is
+solid, and all of it can be built on a desk with no machine present.
+
+---
+
+## M1 — Thermocouples
+
+- `max6675_pair` bit-bang driver, 250 ms sampling
+- Offset application at the point of reading
+- Open-circuit and implausible-reading detection feeding the fault latch
+- Settings tab: setpoints and offsets
+
+**Done when** both real temperatures appear in the app, and unplugging a thermocouple latches
+`tc_open_*` within a couple of seconds.
+
+Do this before anything that applies heat.
+
+---
+
+## M2 — Heat, PID and safety
+
+The first milestone that makes coffee possible.
+
+- `heater_ssr` slow-PWM driver, 1 s window
+- `temp_controller` interface plus the PID implementation
+- Host tests for the PID against a first-order-plus-dead-time plant
+- **Every interlock in the safety table**, with the fault path actively re-asserting outputs
+- Step-response measurement and gain tuning on the real boiler
+
+**Done when** the boiler holds the brew setpoint without overshoot from cold, and every
+interlock has been triggered *on purpose* and observed to cut the heater.
+
+> Do not move past this milestone until the interlocks have been tested deliberately. This is
+> the point where the project can start a fire, and testing safety code by waiting for it to be
+> needed is not testing it.
+
+---
+
+## M3 — Pump
+
+- `ac_dimmer` PSM driver, ZC ISR in IRAM, missed-ZC watchdog
+- 90 % cap enforced inside the driver
+- `POST /api/pump` and a manual power control in the app
+- Measure `pump_min_pct` — where the pump actually moves water rather than buzzing
+
+**Done when** pump power ramps smoothly from the app with no buzzing, the cap holds against a
+deliberately out-of-range request, and pulling the ZC wire latches `zc_lost`.
+
+---
+
+## M4 — Scale
+
+- `hx711` driver at 80 SPS with the critical-section read
+- Median-then-moving-average filter, flow rate by differentiation
+- Tare and two-point calibration, both persisted
+- Scale tab
+
+**Done when** the scale reads a known mass correctly after calibration and survives a power
+cycle with its calibration intact.
+
+---
+
+## M5 — Shots — **the MVP**
+
+- `shot` module: preinfusion, then extraction
+- Brew-by-time
+- Brew-by-weight with the `stop_lead_g` predictive stop
+- Measure the actual drip mass and set the lead
+- Start/Stop in the app, shot timer, live weight and flow
+- **Pump-power feed-forward on the heater** — with 850 W into ~100 ml, a shot is a large
+  thermal disturbance and feedback alone reacts too late. Tune `k_ff` against real shots.
+
+**Done when** a real shot stops on target weight within a gram or so, repeatably, and boiler
+temperature holds through the extraction instead of sagging.
+
+At this point the machine does everything that was asked of it.
+
+---
+
+## M6 — Steam mode
+
+- Mode switch retargets the PID to the top sensor and the steam setpoint
+- `reset()` on mode change so brew integral state does not carry over
+- Steam ceiling on the bottom sensor stays armed
+- `steam_forgotten` interlock
+- Mode control in the app
+
+**Done when** switching to steam heats to the steam setpoint, switching back settles at brew
+temperature without overshoot, and leaving steam on for ten minutes latches a fault.
+
+---
+
+## M7 — Temperature curves
+
+The last thing, as scoped.
+
+- Piecewise-linear profile representation, stored in NVS
+- A profile-following `temp_controller` implementation
+- Swap it in by changing which constructor `machine.c` calls
+- Profile editing in the app
+- Decide time-indexed versus weight-indexed against real shots
+
+**Done when** a declining brew profile is followed over the course of a shot and the change
+touched exactly one firmware file plus the app.
+
+If the vtable was designed correctly at M2, this milestone is small. If it turns out not to be,
+that is worth knowing — and the fix belongs in `temp_controller.h`, not in a special case
+inside `machine.c`.
+
+---
+
+## Deliberately not on this roadmap
+
+OTA, authentication, TLS, shot history, cloud sync, an Android build, pressure sensing, flow
+sensing, a group-head thermocouple, profile sharing.
+
+Several of these are good ideas. None of them are needed to pull good coffee, and the previous
+version of this project demonstrated what happens when they get added before the machine works
+properly.
+
+Android is the most likely first addition once the machine is in daily use — the app has no
+iOS-specific logic beyond the Info.plist keys and the `.local` resolution behaviour, both of
+which need checking rather than rewriting.

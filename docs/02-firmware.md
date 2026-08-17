@@ -1,0 +1,406 @@
+# 02 — Firmware
+
+ESP-IDF **v6.0.2**, ESP32-S3. Core 0 runs the machine, core 1 runs the network.
+
+## Layout
+
+```
+firmware/
+  CMakeLists.txt
+  sdkconfig.defaults
+  partitions.csv
+  main/
+    main.c                       init, spawn the two cores' tasks
+  components/
+    hal/                         device drivers — thin, no policy
+      max6675_pair.{c,h}         both sensors, one shared clock
+      ac_dimmer.{c,h}            ZC ISR + PSM accumulator
+      hx711.{c,h}                bit-bang scale
+      heater_ssr.{c,h}           slow-PWM output
+      hal_sim.c                  CONFIG_PHILCOINO_SIM stand-ins
+    machine/                     core 0 — real time
+      machine.{c,h}              state machine, owns all state
+      temp_controller.h          the swappable interface
+      temp_pid.{c,h}             first implementation
+      shot.{c,h}                 brew-by-time and brew-by-weight
+      safety.{c,h}               interlocks and fault latch
+    api/                         core 1 — networking
+      net.{c,h}                  Wi-Fi station + mDNS
+      http_api.{c,h}             REST handlers
+      ws_telemetry.{c,h}         10 Hz push
+      json.{c,h}                 serialise/parse the wire format
+    store/
+      config_store.{c,h}         NVS-backed settings
+  host-tests/                    PID, PSM and shot logic compiled natively
+```
+
+`hal/` knows about pins and timing but not about espresso. `machine/` knows about espresso but
+not about GPIO numbers. `api/` knows about neither — it moves bytes.
+
+## Tasks and cores
+
+| Task | Core | Prio | Period | Job |
+| --- | --- | --- | --- | --- |
+| `ctrl` | 0 | 10 | 250 ms | read both thermocouples, tick the controller, set heater duty |
+| `heater` | 0 | 9 | 10 ms | slow-PWM the SSR against duty over a 1 s window |
+| `scale` | 0 | 8 | ~12 ms | HX711 at 80 SPS, filter, derive flow rate |
+| ZC ISR | 0 | ISR | 120 Hz | PSM decision — IRAM-resident |
+| `httpd` | 1 | 5 | — | REST, via `httpd_config_t.core_id = 1` |
+| `telemetry` | 1 | 4 | 100 ms | snapshot state, push a WebSocket frame |
+
+`ctrl` runs at 250 ms because that is the MAX6675 conversion time — see below. The controller
+ticks on the same edge as the sensor read, so the PID always sees fresh data.
+
+### Cross-core data flow
+
+State flows **outward** and commands flow **inward**, and never the reverse:
+
+- The control core owns every piece of machine state. A `portMUX_TYPE`-guarded snapshot struct
+  is copied out for the telemetry task.
+- Commands arrive from the API on a single FreeRTOS queue consumed by `ctrl`.
+- **No networking task ever touches an actuator directly.** A REST handler that wants the pump
+  at 40 % posts a command; it does not call the dimmer.
+
+This keeps every actuator write on one task, on one core, which makes the safety module's job
+tractable — there is exactly one place that can turn the heater on.
+
+## ESP-IDF v6.0 specifics
+
+### Splitting the cores takes four moves, not one
+
+```
+CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_1=y    # Wi-Fi driver task otherwise defaults to core 0
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU1=y     # lwIP "tcpip" task otherwise has no affinity
+```
+
+plus `httpd_config_t.core_id = 1` at runtime, plus `xTaskCreatePinnedToCore(..., 0)` for each
+control task.
+
+> **Gotcha.** `esp_event_loop_create_default()` hardcodes `task_core_id = 0` and there is no
+> Kconfig option to change it. Wi-Fi and IP event handlers therefore run on the control core no
+> matter what the settings above say. Mitigation: keep those handlers trivial — set an
+> event-group bit and return. Building a custom event loop on core 1 is possible but not worth
+> the plumbing.
+
+> **Gotcha.** `esp_intr_alloc()` allocates the interrupt **on the core that calls it**. The
+> zero-cross ISR must be registered from inside the core-0 control task's init, not from
+> `app_main`.
+
+### WebSocket pushes must go through the work queue
+
+`esp_http_server` is explicitly **not thread-safe**. Pushing a frame from a task other than the
+server's own is only legal via `httpd_queue_work()`, which runs your callback inside the server
+task — and only there may `httpd_ws_send_frame_async()` be called.
+
+```c
+static void ws_send(void *arg) {
+    /* runs in the httpd task — safe */
+    httpd_ws_frame_t f = { .type = HTTPD_WS_TYPE_TEXT, .payload = buf, .len = len };
+    httpd_ws_send_frame_async(hd, fd, &f);
+}
+
+/* telemetry task, core 1 */
+size_t n = MAX_CLIENTS;
+int fds[MAX_CLIENTS];
+if (httpd_get_client_list(server, &n, fds) == ESP_OK) {
+    for (size_t i = 0; i < n; i++) {
+        if (httpd_ws_get_fd_info(server, fds[i]) == HTTPD_WS_CLIENT_WEBSOCKET) {
+            httpd_queue_work(server, ws_send, /* per-client arg */);
+        }
+    }
+}
+```
+
+`max_open_sockets` defaults to 7, but **3 are reserved internally** — that is 4 real clients.
+Set `lru_purge_enable = true` so a stale connection is dropped rather than a new one refused.
+
+Receiving a frame uses the two-call pattern: `httpd_ws_recv_frame(req, &pkt, 0)` fills
+`pkt.len`, then allocate and call again with the real length.
+
+### Flash writes stall non-IRAM interrupts
+
+Every `nvs_commit()` — every time a setpoint is saved — disables the flash cache for tens to
+hundreds of milliseconds. Any ISR that is not fully IRAM/DRAM-resident **stalls** for that
+whole window.
+
+The zero-cross ISR is hard real-time, so it must be:
+
+- `IRAM_ATTR`, registered with `ESP_INTR_FLAG_IRAM`
+- touching only DRAM — no `.rodata`, no PSRAM
+- calling only IRAM-resident functions, including indirectly
+
+A read-only lookup table in `.rodata`, accessed from an IRAM ISR, is the classic silent
+violation: it works until someone saves a setting mid-shot. PSM avoids the problem structurally
+— the ISR is an add, a compare and a GPIO write, with no table at all.
+
+### Other v6.0 deltas
+
+| Change | Effect |
+| --- | --- |
+| `esp_wifi_init()` no longer idempotent | Second call returns `ESP_ERR_INVALID_STATE` |
+| `esp_vfs_console` renamed `esp_stdio` | Console Kconfig moved |
+| In-tree `json` component removed | Use managed `espressif/cjson` |
+| mDNS out of tree | Managed component, `espressif/mdns` `^1.11.3` (no v2 exists) |
+| lwIP task renamed `tiT` → `tcpip` | Only matters if filtering task names |
+| Minimums raised | Python 3.10, CMake 3.22.1 |
+
+### sdkconfig essentials
+
+```
+# board
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y            # default is QUAD — must be set explicitly for N16R8
+CONFIG_SPIRAM_SPEED_80M=y           # 120M is documented as crash-prone with thermal swing
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# core split
+CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_1=y
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU1=y
+
+# websocket
+CONFIG_HTTPD_WS_SUPPORT=y           # defaults to n
+CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y  # don't silently drop telemetry on a burst
+```
+
+Leave `CONFIG_ESPTOOLPY_OCT_FLASH` **unset** — the N16R8 is quad flash with octal PSRAM. Seeing
+`dio` in the generated image header on the S3 is expected even when QIO is selected; the S3
+negotiates flash mode by other means.
+
+### Partition table
+
+No OTA in the MVP:
+
+```csv
+# Name,     Type, SubType,  Offset,   Size,  Flags
+nvs,        data, nvs,      0x9000,   0x6000,
+phy_init,   data, phy,      0xf000,   0x1000,
+factory,    app,  factory,  0x10000,  3M,
+```
+
+Adding OTA later means inserting an `otadata` partition (`data`, `ota`, `0x2000`) and replacing
+the single `factory` slot with `ota_0`/`ota_1`.
+
+---
+
+## Drivers
+
+### Dual MAX6675
+
+`spi_bus_config_t` has exactly **one `miso_io_num` per bus**, so two sensors on separate data
+lines cannot share a hardware SPI bus. Two SPI hosts do not rescue it either: the GPIO *output*
+matrix lets only one peripheral drive a given pad, so two masters cannot both drive GPIO4.
+(There is a theoretical hack running the second host as an SPI *slave* fed the clock through the
+input matrix, but it needs private headers, solves a CS synchronisation problem, and has no
+prior art. It is not worth it for two slow thermocouples.)
+
+**Bit-banging is the right answer, not a workaround.** The MAX6675 is read-only, has no minimum
+clock rate and no internal timeout, so a software clock at any speed is within spec — a
+stretched or jittery clock is harmless. Assert both chip selects together, toggle GPIO4, and
+sample GPIO5 and GPIO8 on the same edge. Sixteen iterations yields both temperatures in one
+pass.
+
+```c
+static void max6675_read_both(uint16_t *a, uint16_t *b) {
+    uint16_t da = 0, db = 0;
+    portDISABLE_INTERRUPTS();            /* keeps both channels bit-aligned */
+    gpio_set_level(TC_CS_BREW, 0);
+    gpio_set_level(TC_CS_STEAM, 0);
+    esp_rom_delay_us(1);
+    for (int i = 0; i < 16; i++) {
+        gpio_set_level(TC_SCK, 1);
+        esp_rom_delay_us(1);
+        da = (da << 1) | gpio_get_level(TC_SO_BREW);
+        db = (db << 1) | gpio_get_level(TC_SO_STEAM);
+        gpio_set_level(TC_SCK, 0);
+        esp_rom_delay_us(1);
+    }
+    gpio_set_level(TC_CS_BREW, 1);
+    gpio_set_level(TC_CS_STEAM, 1);
+    portENABLE_INTERRUPTS();
+    *a = da; *b = db;
+}
+```
+
+**Sample no faster than every 250 ms.** Conversion takes 220 ms worst case, and polling faster
+does not corrupt the reading — it returns a *stale repeated* one, which is worse, because it
+looks valid. A PID fed duplicated samples will see zero derivative and mistune itself.
+
+Enable pull-ups on both data pins and only trust a value while CS is low.
+
+### AC dimmer — PSM
+
+The pump is a vibratory solenoid. Chopping a half-cycle mid-conduction feeds it a sharp-edged
+current pulse that excites the plunger and makes it buzz. Instead, conduct or skip **whole
+mains cycles**, chosen by a Bresenham accumulator.
+
+**Decisions are made every second ZC edge, not every edge.** The ULKA has an internal series
+diode and therefore strokes once per *full* cycle; deciding at 120 Hz aliases against the mains
+polarity and kills the pump at exactly 50 % — see
+[01-hardware](01-hardware.md#the-ulka-is-a-half-wave-load--this-constrains-psm).
+
+```c
+static void IRAM_ATTR zc_isr(void *arg) {
+    s_last_zc_us = esp_timer_get_time();      /* missed-ZC watchdog */
+
+    /* Two ZC edges per full mains cycle; the pump only strokes once per
+       full cycle because of its internal diode. Decide on every 2nd edge
+       and hold the gate for the whole cycle — the pump's diode picks the
+       half it wants, so we never need to know the polarity. */
+    if (s_half ^= 1) return;                  /* skip the mid-cycle edge */
+
+    s_acc += s_power_pct;                     /* 0..90, already capped */
+    if (s_acc >= 100) {
+        s_acc -= 100;
+        gpio_set_level(DIM_PIN, 1);           /* conduct this whole cycle */
+    } else {
+        gpio_set_level(DIM_PIN, 0);           /* skip it */
+    }
+}
+```
+
+Power is `N_on / N_total` — **exactly linear, no correction curve at all**. Decision rate is
+60 Hz, so 50 % is 30 strokes/s and 90 % is 54. See [05-control](05-control.md#pump-psm) for why
+this beats phase-angle control here.
+
+> Holding the gate high across the zero crossing is deliberate, and it matches the board's
+> spec — DIM is documented as a logic *level* that turns the triac on and off, not an
+> edge-triggered pulse input. With the gate still asserted the triac would ordinarily conduct
+> the next half-cycle too, but the pump's diode blocks it, so no current flows. The triac simply
+> sees reverse voltage, which is normal for it.
+
+The DIM input draws **>10 mA**, which is above an ESP32-S3 GPIO's default drive. Set it
+explicitly during init, before arming the interrupt:
+
+```c
+gpio_set_drive_capability(DIM_PIN, GPIO_DRIVE_CAP_3);
+gpio_set_level(DIM_PIN, 0);                 /* low BEFORE the ISR is armed */
+```
+
+Boot and fault behaviour: DIM is driven low **before the interrupt is armed**. The 90 % cap is
+applied inside this driver, so no API path can exceed it. A missed-ZC watchdog (no edge for
+> 20 ms, i.e. more than ~2.4 half-cycles) forces DIM low and raises a fault.
+
+### HX711
+
+PD_SCK held high beyond **60 µs powers the chip down**, so the 24 data clocks plus the
+gain-select pulses run inside a critical section:
+
+```c
+static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+
+portENTER_CRITICAL(&s_mux);
+for (int i = 0; i < 24; i++) {
+    gpio_set_level(HX_SCK, 1);
+    esp_rom_delay_us(1);
+    data = (data << 1) | gpio_get_level(HX_DT);
+    gpio_set_level(HX_SCK, 0);
+    esp_rom_delay_us(1);
+}
+for (int i = 0; i < gain_pulses; i++) { /* 1..3 */ }
+portEXIT_CRITICAL(&s_mux);
+```
+
+At ~2 µs per half-bit the whole read is around 55 µs, giving roughly 25× margin on the per-pulse
+budget. `portENTER_CRITICAL` disables interrupts on the current core only, which is enough to
+stop a task switch or same-core ISR from stretching a pulse past the limit.
+
+> **The one real core-0 contention point.** `scale` shares core 0 with the zero-cross ISR, so
+> its critical section will occasionally delay a firing decision. PSM tolerates this far better
+> than phase control would — a late decision still conducts a whole clean half-cycle rather
+> than a mistimed partial one. Leave a comment in the code saying so, and if it ever does bite,
+> the fix is to drive the HX711 clock from a GPTimer state machine instead.
+
+### Heater SSR
+
+A 1 s window; on for `duty × 1 s`. The `heater` task ticks at **10 ms** and compares elapsed
+window time against the threshold. Duty is written by `ctrl` and read here — one writer, one
+reader.
+
+Enforce a **20 ms minimum on-time** and carry the unspent fraction into the next window, so a
+1–2 % duty during the approach to setpoint produces a real pulse every other window instead of
+being rounded away. Details and the rationale are in
+[05-control](05-control.md#minimum-on-time-and-dithering).
+
+---
+
+## State machine
+
+```
+                 ┌──────┐
+        ┌───────►│ IDLE │◄────────┐
+        │        └───┬──┘         │
+        │      mode  │  mode      │ shot ends
+        │      brew  │  steam     │ or stop
+        │            ▼            │
+   mode │        ┌───────┐    ┌───┴──────┐
+   idle │        │ BREW  ├───►│ EXTRACT  │
+        └────────┤       │    │          │
+                 └───────┘    └──────────┘
+                 ┌───────┐
+                 │ STEAM │
+                 └───────┘
+
+   any state ──── interlock trips ────► FAULT ──── /api/fault/clear ────► IDLE
+```
+
+| State | Heater | Pump |
+| --- | --- | --- |
+| `IDLE` | off | off |
+| `BREW` | PID to brew setpoint, bottom sensor | off |
+| `EXTRACT` | PID continues | preinfusion then extraction power |
+| `STEAM` | PID to steam setpoint, top sensor | off |
+| `FAULT` | **forced off every pass** | **forced off every pass** |
+
+## Safety interlocks
+
+All live in `safety.c`. All force heater duty to 0, pump to 0, and latch a fault.
+
+| Interlock | Trigger |
+| --- | --- |
+| Over-temperature | brew > 110 °C or steam > 165 °C, pre-offset |
+| Thermocouple open | MAX6675 bit 2 set |
+| Implausible reading | ≤ 0 °C, NaN, above 300 °C, or a > 50 °C jump between samples. The FTARB03-K probes are rated to 250 °C, so anything past 300 °C is a dead sensor, not a hot boiler. |
+| Sensor stale | no valid reading for > 2 s |
+| Runaway | > 95 % duty for > 120 s with < 5 °C rise |
+| Steam left on | steam mode idle > 10 min |
+| Missed zero-cross | no ZC edge for > 20 ms |
+| Task watchdog | control task fails to check in |
+| Boot / reset | SSR low and DIM low asserted **before** Wi-Fi starts |
+
+> **The fault path must actively drive the outputs low on every pass — not set a flag and trust
+> the next loop iteration to read it.** A fire-and-forget fault flag leaves the SSR in whatever
+> state the last PID output put it in, which for a runaway is exactly the wrong state. Write the
+> fault handler as a loop that re-asserts heater-off and pump-off each time round, and keep
+> feeding the watchdog inside it so the MCU does not reset out from under a legitimate fault.
+
+Faults latch. They clear only via `POST /api/fault/clear`, never automatically — an interlock
+that self-clears will oscillate and hide the underlying problem.
+
+The `pump_cap_pct` limit of 90 % is enforced in the dimmer driver, independently of any check
+in the API or the app.
+
+---
+
+## Simulator
+
+`CONFIG_PHILCOINO_SIM` swaps `hal/` for `hal_sim.c`, which models a first-order boiler with dead
+time and a fake scale that fills at a rate proportional to pump power. Everything above the HAL
+— the state machine, the PID, the safety module, the API, mDNS — runs unmodified.
+
+A bare ESP32-S3 with nothing wired to it then serves the real API, so the app is developed
+against the actual firmware rather than a second implementation that can drift. The cost is one
+conditional per HAL module.
+
+## Host tests
+
+`host-tests/` compiles the pure logic natively with no ESP-IDF dependency:
+
+- PID against a first-order-plus-dead-time plant — no overshoot from cold, no windup
+- PSM accumulator — average duty over a window matches the requested percentage
+- Shot termination — by time, by weight, and by weight with the predictive lead
+- MAX6675 word decoding, including the fault bit
+- Unit conversions and config clamping
+
+Run with `cmake -B build && cmake --build build && ctest`. This is where control logic gets
+debugged, not on a hot boiler.

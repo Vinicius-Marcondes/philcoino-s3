@@ -1,0 +1,402 @@
+# 05 — Control
+
+How the machine decides what to do with the heater and the pump.
+
+## The swappable controller interface
+
+You should be able to replace the temperature algorithm — PID today, a quadratic fit or a
+curve-follower tomorrow — without touching the state machine, the API, or the app. That means a
+vtable.
+
+```c
+/* components/machine/temp_controller.h */
+
+typedef struct {
+    float    setpoint_c;      /* target for the active mode               */
+    float    brew_c;          /* bottom sensor, offset already applied    */
+    float    steam_c;         /* top sensor, offset already applied       */
+    float    dt_s;            /* actual elapsed time since the last tick  */
+    bool     steam_mode;
+    uint8_t  pump_pct;        /* commanded pump power — feed-forward, since
+                                 flow is a known incoming cold-water load  */
+    uint32_t shot_elapsed_ms; /* 0 when not extracting — lets a
+                                 profile-following implementation
+                                 shape a curve over the shot              */
+} temp_input_t;
+
+typedef struct temp_controller_s temp_controller_t;
+
+typedef struct {
+    const char *name;
+    esp_err_t (*init) (temp_controller_t *self);
+    void      (*reset)(temp_controller_t *self);
+    float     (*update)(temp_controller_t *self, const temp_input_t *in);
+} temp_controller_api_t;
+
+struct temp_controller_s {
+    const temp_controller_api_t *api;
+    void *state;
+};
+
+temp_controller_t *temp_controller_pid(void);   /* v1 */
+```
+
+Three design points worth stating, because they are what make the seam actually hold:
+
+- **`update()` returns a heater duty (0.0–1.0), not a setpoint.** A controller that returned a
+  setpoint would force every implementation to be a two-stage cascade. Returning the actuator
+  value directly works equally well for bang-bang, PID, and profile-following.
+- **`dt_s` is measured, not assumed.** The caller passes the real elapsed time. A controller
+  that assumes a fixed tick silently mistunes itself when the loop rate changes.
+- **`shot_elapsed_ms` is in the input from day one**, even though the PID ignores it. It costs
+  nothing now and means a curve-following controller needs no interface change later.
+
+`machine.c` holds a `temp_controller_t *` and never learns which implementation it has.
+Swapping means changing which constructor is called. `reset()` is invoked on every mode change
+so integral state does not leak across a brew-to-steam transition.
+
+---
+
+## Heater: PID over slow PWM
+
+### Time-proportional output
+
+The SSR is driven with a **1 second window**, on for `duty × 1 s`. Phase-cutting a resistive
+heater against a boiler's thermal mass buys nothing and only adds EMI.
+
+#### Why 1 s, and not 500 ms or 2 s
+
+Not because of temperature ripple — that turns out not to be the deciding factor:
+
+```
+heating rate         850 W / 644 J/K      = 1.32 °C/s
+holding duty         ~40 W / 850 W        ≈ 4.7 %
+on-time per window   0.047 × 1000 ms      ≈ 47 ms
+ripple               1.26 °C/s × 47 ms    ≈ 0.06 °C
+```
+
+**~0.06 °C**, a quarter of one sensor LSB. At 2 s it would be 0.12 °C and at 500 ms 0.03 °C —
+all invisible. Holding duty is only ~5 %, so the on-pulse is short whatever the window length.
+
+The real constraint is **control lag**: a time-proportional window adds up to one window of
+effective dead time. Dead time here is already significant — ungrounded thermocouple plus
+boiler-metal conduction, expect 5–10 s. At 1 s the window contributes 10–20 % of that, the
+conventional target. At 2 s it would be 20–40 %, costing phase margin for no gain. At 500 ms
+there is nothing measurable to win and resolution halves.
+
+1 s it is. This also matches what espresso PID builds generally settle on.
+
+#### Granularity — how short can a pulse be
+
+Three limits stack, and the coarsest wins:
+
+| Limit | Value | Source |
+| --- | --- | --- |
+| Window ("cycle") | **1000 ms** | Chosen |
+| Heater task tick | **10 ms** | Ours — sets the real resolution at 1 % |
+| Mains quantum | 8.33 ms | A zero-cross SSR only switches at a zero crossing |
+
+A 10 ms tick puts our resolution just above the physical floor, which is the right place for it.
+(A 20 ms tick would also work — the difference is invisible, see below — but 10 ms costs nothing.)
+
+**The minimum pulse is thermally negligible:**
+
+```
+20 ms × 850 W   = 17 J
+17 J / 644 J/K  = 0.026 °C
+```
+
+One minimum-length pulse moves the boiler about **0.026 °C** — roughly a tenth of what a
+MAX6675 can resolve (0.25 °C). Quantisation is invisible to the sensor, so there is no case for
+a shorter window or a faster tick.
+
+#### Minimum on-time and dithering
+
+Near setpoint the heater is mostly replacing standing heat loss, plausibly 30–60 W, so holding
+duty settles around **4–7 %** — 40–70 ms per window, comfortably above the floor.
+
+The tight case is the **approach**, where derivative braking can briefly call for 1–2 % duty.
+That is 10–20 ms, right at the limit, and silently rounding it to zero every window would make
+the loop non-linear exactly where it should be best behaved.
+
+So: enforce a **minimum on-time of 20 ms** (≈2.4 mains half-cycles), and **carry the remainder
+into the next window** rather than discarding it.
+
+```c
+/* accumulate fractional demand so small duties still average correctly */
+s_credit_ms += duty * WINDOW_MS;
+if (s_credit_ms >= MIN_ON_MS) {
+    on_ms = (s_credit_ms > WINDOW_MS) ? WINDOW_MS : s_credit_ms;
+    s_credit_ms -= on_ms;
+} else {
+    on_ms = 0;                 /* too short to reproduce — save it for next window */
+}
+```
+
+A commanded 1 % duty then fires a 20 ms pulse every second window rather than a 10 ms pulse the
+SSR would reproduce inconsistently. Average power stays correct; only the instantaneous
+pattern changes, and the boiler cannot tell the difference at these energies.
+
+Apply the same floor to the **off** time: at 99 % duty, prefer a clean 100 % window over a 10 ms
+gap the SSR may not cleanly reproduce.
+
+### Loop rate
+
+**4 Hz**, ticked on the thermocouple read. The MAX6675 takes up to 220 ms to convert, so 250 ms
+is the floor; running the PID faster than the sensor updates just feeds it duplicated samples,
+which reads as zero derivative and mistunes the loop.
+
+### Form
+
+- **Derivative on measurement**, not on error. Otherwise a setpoint change — which is exactly
+  what a temperature curve does continuously — produces a derivative kick.
+- **Conditional-integration anti-windup**: stop accumulating while the output is saturated and
+  the error would push it further into saturation. This is not optional. A cold boiler holds
+  the SSR at 100 % for tens of seconds, and an unclamped integral will overshoot badly on the
+  first approach.
+- Output clamped to 0.0–1.0.
+
+### Parameterise gains in continuous time
+
+Express Kp, Ki, Kd in per-second units and discretise using the measured `dt_s`. Many hobby PID
+implementations use per-sample gains, which forces you to rescale Ki and Kd by hand whenever
+the loop rate changes — you see this in shared tuning values that come with a "at 1 Hz" caveat
+and a separate set for 10 Hz. That is a symptom of a rate-coupled implementation, and it is
+worth not building.
+
+### Feed-forward from pump power
+
+This machine is **850 W into ~100 ml**, so a shot is a big disturbance: a 36 g shot replaces
+36 % of the boiler's water with cold mains water. At 1.8 g/s the heat demand is about **550 W,
+roughly 65 % duty**, sustained for the whole extraction.
+
+Pure feedback finds that too late. The PID cannot react until the sensor has already sagged,
+and on a boiler this small the sag is large and most of the shot is over by the time the
+integral has caught up.
+
+The fix is cheap: **add a feed-forward term proportional to flow**, because you already know
+cold water is arriving — the pump power commanded it.
+
+```
+duty = clamp(pid_output + k_ff * pump_pct / 100, 0.0, 1.0)
+```
+
+Start with `k_ff` around **0.6**, which puts the term near the ~65 % figure above at full pump,
+and trim it against real shots. Two rules keep it honest:
+
+- The feed-forward term is **added outside the PID**, never fed into the integrator. Otherwise
+  it winds up and then overshoots once the pump stops.
+- It is bounded by the same 0.0–1.0 clamp and by every safety interlock. Feed-forward is an
+  optimisation, not an override.
+
+`pump_pct` is in `temp_input_t` for exactly this reason. A controller reaching into machine
+state to find it would defeat the point of the interface — everything the algorithm needs
+arrives as an argument.
+
+### Tuning
+
+**No gains are specified here, deliberately.** They depend on boiler mass, insulation, element
+wattage and sensor placement, and borrowed numbers from a different machine are worse than
+none. The route:
+
+1. From cold, drive the heater at a fixed duty (say 50 %) and log both sensors at 4 Hz until
+   steady state.
+2. Read dead time and time constant off the step response. Expect **more dead time than the
+   boiler alone would suggest** — the FTARB03-K probes are ungrounded, so the junction is
+   thermally isolated from the sheath and responds slowly. That lag sits in series with the
+   boiler-metal lag and with the 250 ms sampling interval, and it is the main thing limiting
+   how much derivative gain is useful.
+3. Seed with Ziegler–Nichols or Cohen–Coon.
+4. Hand-trim for no overshoot on the approach from cold, which is the demanding case.
+
+`host-tests/` runs the PID against a first-order-plus-dead-time plant natively, so the logic is
+proven before it meets a hot boiler. Debug control behaviour there, not on the machine.
+
+---
+
+## Per-sensor offsets
+
+Both thermocouples read boiler **metal**, not water, and neither sits where the coffee is. The
+bottom sensor lags the brew water; the top sits near the element and reads high.
+
+The fix is a fixed per-sensor offset, **subtracted at the point of reading**, before any other
+code sees the value. One corrected number then circulates through the PID, the safety module,
+the telemetry frame and the app — there is never a question of which reading you are looking at.
+
+Calibrate by comparing against a thermometer in the portafilter basket at steady state.
+
+The rigorous alternative is cascade control with a fast sensor at the group head, an inner loop
+and an outer loop. It is better and it is not worth it here: it needs another sensor and
+considerably more tuning, and a static offset is what most working machines use.
+
+---
+
+## Brew versus steam
+
+One heating element, one active loop. The mode selects which sensor is the controlled variable
+and which setpoint applies.
+
+| Mode | Controlled sensor | Typical setpoint |
+| --- | --- | --- |
+| Brew | bottom | ~93 °C |
+| Steam | top | ~135 °C |
+
+The **uncontrolled sensor still gets a hard ceiling**. In steam mode the loop is watching the
+top sensor, so nothing else would notice the bottom running away — and vice versa. Both
+ceilings are always armed, in both modes. See the interlock table in
+[02-firmware](02-firmware.md#safety-interlocks).
+
+`reset()` runs on every mode change so integral windup from brew does not carry into steam.
+
+---
+
+## Pump: PSM
+
+### Why not phase-angle control
+
+The pump is a **vibratory solenoid**, not a resistive load. Phase-angle control fires the triac
+partway into each half-cycle, so the pump receives a truncated, sharp-edged current pulse.
+That excites mechanical harmonics in the plunger — the buzzing that people complain about in
+dimmer-controlled vibe pumps.
+
+### What we do instead
+
+**Pulse-Skip Modulation.** Each mains **full cycle** is either conducted or skipped, chosen by
+a Bresenham accumulator:
+
+```
+on every SECOND zero cross:          # once per full mains cycle
+    acc += power_pct
+    if acc >= 100:
+        acc -= 100
+        conduct this whole cycle
+    else:
+        skip this whole cycle
+```
+
+Every conducted cycle delivers a complete, undistorted half-sine to the pump — gentler on the
+solenoid, and no chopped waveform to ring.
+
+**Full cycles, not half cycles.** The ULKA has an internal series diode, so it strokes once per
+full mains cycle. Deciding on every ZC edge would run the accumulator at twice the rate the
+pump can respond, and at 50 % the resulting `on, off, on, off…` pattern aliases exactly against
+the mains polarity — the pump would receive every stroke or none, depending on phase. Since
+50 % is this pump's minimum useful power, that is squarely in the operating range. See
+[01-hardware](01-hardware.md#the-ulka-is-a-half-wave-load--this-constrains-psm).
+
+### Power is exactly linear
+
+`power = N_on / N_total`. That is the whole formula. No RMS correction curve, no lookup table,
+no table that has to live in DRAM to survive a flash write. When the slider says 50 %, the pump
+gets 50 % of full power, exactly.
+
+This is also why the ISR is three integer operations, which makes keeping it IRAM-safe trivial.
+
+### The trade-off
+
+Control is quantised to **16.7 ms full cycles**, and a given average percentage is realised
+over a rolling window of roughly 100 cycles (~1.7 s). For a device that is physically a
+discrete click-per-stroke solenoid, this is not a real loss — the pump was never continuous to
+begin with. Gaggiuino models its pump in exactly these terms, as clicks per second.
+
+**Usable range is 50–90 %**, since below 50 % this pump buzzes without moving water. That is
+30–54 strokes/s. The app's slider starts at 50; 0 means off, not "very slow".
+
+### Recorded for reference: the phase-angle maths
+
+Kept here in case we ever drive a resistive load through this dimmer.
+
+For firing angle α, the delivered power fraction is:
+
+```
+P(α) = 1 − α/π + sin(2α)/(2π)
+```
+
+and the RMS voltage fraction is its square root. This is transcendental — **there is no
+closed-form inverse.** Building a percent-to-delay table means solving
+`f(α) = P(α) − P_target = 0` by Newton–Raphson, with `f'(α) = (cos(2α) − 1)/π`, seeded at
+`α₀ = π(1 − P)`; five to eight iterations converges comfortably.
+
+> Worth knowing: the widely-copied `acos(2x − 1)` formula found in ESPHome's `ac_dimmer` and
+> dozens of Arduino sketches, usually labelled "RMS compensation", actually linearises
+> **average rectified voltage**, not power. At α = 60° it targets 0.25 and delivers about
+> 0.196. It is fine for dimming a lamp, where perception is nonlinear anyway. It is not fine if
+> you care about delivered power.
+
+Any table like this must be `DRAM_ATTR` — a `.rodata` table read from an IRAM ISR breaks the
+moment someone saves a setting, because `nvs_commit()` disables the flash cache.
+
+---
+
+## Shot control
+
+### By time
+
+Start the timer, run preinfusion at `preinfusion_pct` for `preinfusion_s`, then `extract_pct`
+until `target` seconds elapse. Stop the pump.
+
+### By weight
+
+Tare on start, then stop when `weight_g >= target − stop_lead_g`.
+
+**The lead term matters.** Water is still in flight between the pump stopping and the last drop
+landing — in the group, in the portafilter, dripping from the spout. Without compensation every
+shot overshoots by a consistent amount. `stop_lead_g` is that amount, measured empirically:
+pull a few shots and note the grams that accumulate between pump-off and the scale settling.
+
+A fixed learned constant is the right complexity here. More sophisticated schemes model puck
+resistance from live pressure and flow to infer when liquid actually starts reaching the cup —
+that needs pressure and flow sensors this machine does not have.
+
+### Filtering versus latency
+
+The scale runs at 80 SPS. Heavier smoothing means less jitter but more lag, and lag directly
+costs you accuracy on the stop decision — the filter delay adds straight onto `stop_lead_g`.
+
+Start with a short median-then-moving-average (3–5 samples, ~40–60 ms of lag) and derive flow
+rate by differentiating the filtered signal. Only reach for a Kalman filter if the simple
+version proves noisy in practice.
+
+---
+
+## Temperature curves — the last piece
+
+Deferred to M7. The interface already carries `shot_elapsed_ms`, which is everything a
+profile-following controller needs, so this requires no interface change — only a new
+implementation and a new constructor.
+
+A brew temperature curve is usually **declining**: hotter at the start to get the puck going,
+cooler later to avoid pulling bitter compounds as extraction proceeds. Something like 96 °C at
+the start easing to 92 °C by the end of the shot.
+
+Three ways to parameterise it:
+
+| Option | Shape | Parameters |
+| --- | --- | --- |
+| **Piecewise-linear breakpoints** | `[(0 s, 96 °C), (8 s, 94 °C), (30 s, 92 °C)]`, interpolated | A small list |
+| **Exponential decay** | `T(t) = T_final + (T_start − T_final)·e^(−t/τ)` | Three numbers |
+| **Spline** | Smooth curve through control points | A list, plus complexity |
+
+**Recommendation: piecewise-linear.** It expresses every profile people actually pull,
+serialises to a tiny array in NVS, and the app UI is a list of points. Exponential decay is
+more compact but cannot express a mid-shot bump. A spline is smoother than the boiler's own
+response, so the extra fidelity is not observable.
+
+The same parameterisation works for **pump power profiling** — preinfusion, soak, ramp,
+declining extraction is just another piecewise-linear curve. One shape serves both, so build it
+once.
+
+Design the provider interface as nothing more than:
+
+```c
+float profile_setpoint_at(const profile_t *p, uint32_t elapsed_ms);
+```
+
+so a spline implementation can replace a linear one without any consumer noticing.
+
+### Open question for M7
+
+Whether the curve should be indexed by **time** or by **weight**. Time is simpler and is what
+the interface currently offers. Weight-indexed profiles arguably track extraction progress
+better, since a fast-flowing puck and a slow one reach the same point at different times.
+Decide with real shots, not in advance.

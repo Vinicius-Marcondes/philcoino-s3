@@ -1,0 +1,378 @@
+# 01 — Hardware
+
+## ⚠️ Safety first
+
+This project switches **mains voltage** into a **water-filled metal vessel**. Read this section
+before wiring anything.
+
+### Hardware backstops that must stay in place
+
+Firmware is not a safety device. It can crash, hang, or be flashed with a bug. The following
+are the only protections that survive that, and none of them may be removed:
+
+- **The machine's original thermal fuse and mechanical over-temperature thermostat must remain
+  in series with the heating element.** This is the single most important line in this
+  document. A solid-state relay fails **closed** far more often than it fails open — when that
+  happens, the mechanical thermostat is the only thing standing between the machine and a
+  boil-dry fire.
+- **Fuse the mains side.** Size it for the element plus pump.
+- **Bond the boiler and chassis to protective earth.** Verify continuity with a meter.
+- **Keep mains and low-voltage wiring physically separated.** Route thermocouple and load-cell
+  wiring away from the element and pump leads; both carry microvolt-level signals.
+- **Heatsink the SSR.** It dissipates ~11 W at full duty, and a counterfeit Fotek — which is
+  the likely case — is a 12–16 A part behind a 40 A label. An overheating SSR is a failing SSR,
+  and they fail *closed*.
+- The RobotDyn dimmer's zero-cross output is opto-isolated. Do not defeat that isolation.
+
+### Working on the machine
+
+Unplug it. Espresso machines hold pressurised hot water and mains-charged capacitors. Discharge
+and depressurise before opening. If you are not confident working with mains wiring, have an
+electrician do the mains side and keep yourself to the low-voltage half.
+
+---
+
+## ⚡ Logic levels — 3.3 V only
+
+**The ESP32-S3 is not 5 V tolerant.** Absolute maximum on any GPIO is VDD + 0.3 V ≈ 3.6 V.
+Both peripheral boards here will happily run at 5 V and will then drive 5 V into the ESP32.
+
+| Board | Power it at | What happens at 5 V |
+| --- | --- | --- |
+| MAX6675 breakouts (×2) | **3.3 V** | SO output swings to 5 V into GPIO5 / GPIO8 — damages the pins |
+| Dimmer logic side | **3.3 V** | ZC output drives GPIO6 at 5 V — damages the pin |
+
+The MAX6675 is specified for 3.0–5.5 V and works correctly at 3.3 V, so there is no reason to
+use 5 V. The dimmer explicitly supports 3.3 V logic. **Check with a meter before connecting
+anything to the ESP32.**
+
+One exception in the other direction: the dimmer's **DIM input needs >10 mA** of drive. That is
+within an ESP32-S3 GPIO's capability but is not the default, so set the drive strength
+explicitly:
+
+```c
+gpio_set_drive_capability(DIM_PIN, GPIO_DRIVE_CAP_3);   /* ~40 mA capability */
+```
+
+Because PSM holds the gate high for a whole conducted cycle rather than pulsing it, this
+current flows for 16.7 ms at a time — at 90 % power that is roughly 9–10 mA continuous through
+the optocoupler LED. Well within limits, but worth knowing it is a steady load, not a blip.
+
+## Board
+
+**ESP32-S3-N16R8**, 44-pin module — dual-core Xtensa LX7, 16 MB quad SPI flash, 8 MB **octal**
+PSRAM. Programmed and powered over native USB during development.
+
+## Pin map
+
+| Module | Signal | GPIO | Direction | Notes |
+| --- | --- | --- | --- | --- |
+| Boiler MAX6675 (bottom / brew) | SCK | 4 | out | **shared clock** |
+| | SO | 5 | in | pull-up enabled |
+| | CS | 7 | out | active low |
+| Steam MAX6675 (top / element) | SCK | 4 | out | **shared clock** |
+| | SO | 8 | in | pull-up enabled |
+| | CS | 9 | out | active low |
+| RobotDyn dimmer | ZC | 6 | in | interrupt, 120 Hz at 60 Hz mains |
+| | DIM / PSM | 10 | out | **must default low at boot** |
+| HX711 | DT / DOUT | 11 | in | data ready when low |
+| | SCK / PD_SCK | 12 | out | >60 µs high powers the chip down |
+| Heater SSR (Fotek SSR-40DA) | command | 21 | out | active high, 3–32 V input so 3.3 V drives it directly, **must default low at boot** |
+| Native USB | D− / D+ | 19 / 20 | — | reserved, do not reconfigure |
+
+### Pin map validation
+
+Checked against the ESP32-S3 GPIO table in ESP-IDF v6.0.2:
+
+- **No strapping pins are used.** The S3's strapping pins are GPIO0, 3, 45 and 46; none appear
+  above.
+- GPIO19/20 are correctly the USB-JTAG pair and are reserved.
+- All pins used are in the GPIO0–21 range, well clear of GPIO26–37 which the octal PSRAM and
+  flash consume.
+- GPIO4–12 are all ADC1/ADC2-capable and RTC-capable, but nothing here needs either.
+
+**The pin map is clean — no conflicts.** If the firmware ever reconfigures GPIO19/20, the board
+disappears from USB and recovery needs GPIO0 pulled low plus a reset.
+
+---
+
+## Peripherals
+
+### MAX6675 × 2 — K-type thermocouple readers
+
+Standard/generic MAX6675 breakout boards, with **FTARB03-K** probes — K-type, **ungrounded
+junction**, rated to **250 °C**
+([AliExpress 1005004948080451](https://pt.aliexpress.com/item/1005004948080451.html)).
+
+Two sensors on the same boiler: one on the **bottom**, used as the brew-water reference, and
+one on the **top** near the heating element and steam valve.
+
+Three consequences of these specific probes:
+
+- **Ungrounded is the right choice here.** The junction is isolated from the sheath, so bolting
+  a probe to an earthed boiler that also carries mains creates no ground loop into the MAX6675.
+  Given how close this wiring runs to the element, that isolation is worth having.
+- **Ungrounded is also slower.** The junction is thermally isolated from the sheath by an
+  insulating filler, which adds response lag on top of the boiler-metal lag the offsets already
+  correct for. On a 100 ml boiler with fast dynamics this extra dead time is not negligible —
+  expect it to show up in the step response at M2 and to limit how aggressive the derivative
+  term can usefully be.
+- **250 °C is a cable limit, not a junction limit.** That rating comes from the PTFE lead-wire
+  insulation. It is far above brew (93 °C) and steam (135 °C) setpoints, but the **top sensor
+  sits near the heating element** — route its cable away from direct element contact, and do
+  not let it rest against the element housing.
+
+Because the probe is only good to 250 °C, any reading above roughly 300 °C means a failed
+sensor rather than a hot boiler. The implausible-reading interlock is set accordingly — the
+MAX6675's nominal 1024 °C range is irrelevant to us.
+
+- 12-bit result, **0.25 °C resolution**, 0–1024 °C range (accuracy specified only to 700 °C)
+- Cold-junction compensation is **internal** — no external sensor needed
+- **Conversion takes 170 ms typical, 220 ms maximum**
+
+The two share a clock line (GPIO4) but have separate data lines and separate chip selects.
+They are read by **bit-banging**, not by the SPI peripheral — see
+[02-firmware](02-firmware.md#dual-max6675) for why, and how.
+
+Word layout, MSB first:
+
+| Bit | Meaning |
+| --- | --- |
+| D15 | Dummy sign bit, always 0 |
+| D14–D3 | 12-bit temperature. `°C = (word >> 3) × 0.25` |
+| **D2** | **Thermocouple open flag** — 1 means open circuit |
+| D1 | Device ID, always 0 |
+| D0 | Tri-state, ignore |
+
+Mounting notes: keep the IC itself away from radiated boiler heat, since its internal
+cold-junction reference is the dominant error source if the chip's own ambient drifts. Route
+thermocouple wire away from the boiler body near the chip.
+
+### RobotDyn AC dimmer — pump control
+
+RobotDyn-pattern single-channel AC dimmer, **8 A** variant, no UART/I²C — four pins: VCC, GND,
+ZC, DIM ([AliExpress 32802025086](https://pt.aliexpress.com/item/32802025086.html)).
+
+| Spec | Value |
+| --- | --- |
+| Triac | BTA16-600B / BTA24-600B |
+| Rating | 400–600 V, this board 8 A |
+| Isolation | Optocoupler, both directions |
+| Logic level | 3.3 V / 5 V / 12 V — **use 3.3 V**, see above |
+| DIM input | Logic level, ON/OFF of the triac gate (not edge-triggered) |
+| Signal current | **>10 mA** |
+| Mains frequency | 50/60 Hz |
+
+8 A is enormous overkill for a 48 W pump — that draws 0.44 A at 110 V. No heatsinking concerns.
+
+> Do not be tempted to put the 850 W heater through this board as well. At 110 V that is 7.7 A,
+> essentially at the board's 8 A limit, and phase/burst control of a resistive heater has no
+> benefit over the SSR. The heater stays on GPIO21's SSR.
+
+Two-signal interface: **ZC** pulses on every mains zero crossing, **DIM** gates the triac. The
+datasheet describes DIM as a *level* that turns the triac on and off, which is precisely what
+the PSM scheme below relies on — holding it high for a full cycle is the intended usage, not an
+abuse of a pulse input.
+
+At 60 Hz there are **120 zero crossings per second** — one per half-cycle, 8.33 ms apart.
+
+The pump is driven by **cycle-skipping (PSM)**, not phase-angle chopping. See
+[05-control](05-control.md#pump-psm) for the reasoning and the algorithm.
+
+#### The ULKA is a half-wave load — this constrains PSM
+
+ULKA vibratory pumps have an **internal series diode**. Current flows on one polarity only, so
+the pump makes **one stroke per full mains cycle** — 60 strokes/s at 60 Hz, not 120.
+
+This matters because the zero-cross signal fires at **120 Hz**, twice per full cycle. A PSM
+accumulator that decides on every ZC edge is deciding twice as often as the pump can respond,
+and at 50 % power it produces `on, off, on, off…` — period 2, exactly matching the mains
+polarity period. Depending on phase alignment the pump then receives either every stroke or
+**none at all**. Since 50 % is also this pump's minimum useful power, that failure lands
+squarely in the operating range.
+
+**Therefore: PSM decisions are made every second ZC edge, and the gate is held high for the
+whole full cycle.** The pump's own diode selects the half-cycle it wants, so the firmware never
+needs to know which polarity it is on. Decision rate is 60 Hz; 50 % power is 30 strokes/s and
+90 % is 54.
+
+> The common alternative, used in the Gaggiuino community, is a **hardware** fix: replace the
+> dimmer's bridge rectifier with a single diode so ZC fires once per full cycle. That works and
+> is arguably cleaner, but it means modifying the board. The software approach above needs no
+> modification and is reversible.
+
+> **Verify on first bring-up.** Confirm the pump actually runs at 50 % and that power scales
+> roughly linearly from 50 → 90 %. If the pump is dead or erratic at low settings, the
+> full-cycle grouping is the first thing to check.
+
+> **Unverified — measure this on first bring-up.** The exact polarity and width of the ZC pulse
+> varies between RobotDyn board revisions, and no authoritative datasheet was found. Put a
+> scope or logic analyser on GPIO6 before trusting the interrupt edge configuration, and write
+> defensive debounce regardless.
+
+Safety behaviour:
+- DIM is driven **low before the zero-cross interrupt is armed**, so a reset can never leave
+  the pump running.
+- The 90 % cap is enforced **inside the driver**, so no API path can exceed it.
+- No ZC edge for more than 20 ms raises a fault and forces DIM low.
+- A missed ZC fails safe: the triac simply is not triggered that half-cycle, so the pump is
+  under-driven, never over-driven.
+
+### HX711 — load cell amplifier
+
+24-bit ADC under the cup, for brew-by-weight.
+
+- DOUT goes low when a conversion is ready
+- 24 clock pulses shift out the result, two's complement, MSB first
+- 1–3 further pulses select gain/channel for the *next* conversion:
+  25 total = channel A gain 128, 26 = channel B gain 32, 27 = channel A gain 64
+- **PD_SCK held high for more than 60 µs powers the chip down.** This is also how you
+  deliberately power it down.
+- Run at **80 SPS** (RATE pin high), not the default 10 — stopping accurately on weight needs
+  the sample rate.
+
+The 60 µs constraint is why the read runs inside a critical section; see
+[02-firmware](02-firmware.md#hx711).
+
+### Heater SSR — Fotek SSR-40DA (or clone)
+
+A single solid-state relay on GPIO21, active high, switching the boiler element.
+Zero-cross switching, **3–32 V DC control input**, AC output.
+
+**Control at 3.3 V works directly.** 3.3 V is inside the specified input range, so the ESP32
+drives the SSR with no transistor or level shifter. It is near the bottom of the range, so set
+the GPIO drive capability explicitly as with the DIM pin.
+
+#### ⚠️ Assume the 40 A rating is fiction
+
+Fotek SSRs are heavily counterfeited. Teardowns repeatedly find a **BTA16-600 (16 A) triac
+inside — later batches downrated to ~12 A** — behind a 40 A label. Unless it came from an
+authorised distributor, size your expectations to **12 A, not 40 A**.
+
+That is still fine here, but only with heatsinking:
+
+| | |
+| --- | --- |
+| Load | 850 W / 110 V = **7.7 A** |
+| SSR forward drop at load | ~1.4 V |
+| **Dissipation at 100 % duty** | **~11 W** |
+| Dissipation at ~5 % holding duty | ~0.5 W |
+
+**A heatsink is mandatory, not advisory.** Counterfeit units are reported to run hot at around
+8 A bare, which is exactly this operating point. Use thermal paste and mount to a substantial
+finned heatsink or metal panel.
+
+The 11 W figure only applies at full duty — the ~60 s warm-up, and extended steam use. Steady
+holding is roughly twenty times gentler. Size for the transient anyway; espresso machine
+enclosures are already hot.
+
+> **SSRs fail closed.** A shorted triac means the element is on permanently with no way for the
+> firmware to intervene. This is the specific failure the machine's mechanical thermostat and
+> thermal fuse exist to catch, and the reason they must stay in circuit.
+
+**The two actuators are entirely separate.** The dimmer drives the pump and nothing else; the
+SSR drives the heater and nothing else. They share no mains path and no control logic.
+
+| Actuator | Load | Control |
+| --- | --- | --- |
+| Triac dimmer, GPIO6 + GPIO10 | Pump, 48 W | PSM cycle-skipping, 50–90 % |
+| SSR, GPIO21 | Heater, 850 W | Slow PWM, 1 s window, 0–100 % |
+
+Driven **time-proportionally** — a 1 s window, on for `duty × 1 s`. The SSR is electrically an
+on/off device, but this is *not* bang-bang thermostat control: proportional power comes from
+varying how much of each second it conducts.
+
+```
+duty 0.42  →  ████████░░░░░░░░░░░░   on 420 ms, off 580 ms, repeat
+duty 0.90  →  ██████████████████░░   on 900 ms, off 100 ms, repeat
+```
+
+That is what makes a PID meaningful here. True bang-bang on a boiler this small and fast would
+swing several degrees either side of setpoint.
+
+Note the SSR therefore switches about once per second, indefinitely. Normal for a solid-state
+relay; it would rapidly destroy a mechanical contactor. Phase-cutting a resistive
+heater against a boiler's thermal mass buys nothing and only adds EMI. At 60 Hz a 1 s window
+gives ~1.7 % resolution per whole mains cycle, which is far finer than the boiler can respond to.
+
+Most SSRs sold as "zero-cross" already synchronise their own switching internally, so software
+zero-cross alignment is optional. Check the part.
+
+---
+
+## Machine parameters
+
+These are not yet known and are needed for PID seeding and for the simulator's thermal model.
+Fill them in during bring-up rather than guessing:
+
+| Parameter | Value | Why it matters |
+| --- | --- | --- |
+| Heating element | **850 W** | Heating rate, PID gain scale |
+| Boiler water volume | **~100 ml** | Thermal capacity. Small — see below. |
+| Boiler metal | **~250 g aluminium** (working assumption) | The other half of the thermal capacity |
+| Pump | **ULKA 48 W, 110 V** — probably EP4FM | Half-wave. Drives the PSM design, see below. |
+| Pump minimum useful power | **50 %** | Below this it buzzes without moving water. `pump_min_pct = 50`. |
+| Machine make and model | *TBD* | Context only |
+| Drip mass after pump shutoff | *TBD* | Water in flight after the pump stops. Becomes `stop_lead_g`. |
+
+Only `stop_lead_g` is still needed, and it is measured in ten minutes during M5.
+
+Usable pump range is therefore **50–90 %** — a 40-point window, not 90. The app's slider should
+start at 50, not 0, and 0 should mean "off" rather than "very slow".
+
+### What 850 W into 100 ml implies
+
+Rough figures, good enough to size the control loop:
+
+| Quantity | Estimate |
+| --- | --- |
+| Water thermal mass | 0.1 kg × 4186 = **419 J/K** |
+| Plus boiler metal (assumed ~250 g aluminium) | ~225 J/K |
+| Total | **~650 J/K** |
+| Heating rate at full power | 850 / 650 ≈ **1.3 °C/s** |
+| Cold start, 20 → 93 °C | ~73 × 650 / 850 ≈ **56 s** |
+
+**This is a small, fast boiler**, and two consequences follow:
+
+1. **A shot is a large thermal disturbance.** A 36 g shot draws 36 % of the boiler's volume
+   through it as cold water. Reheating that costs ~11 kJ against ~25.5 kJ available over a 30 s
+   shot — so the element keeps up, but only at ~43 % average duty, with instantaneous demand
+   around **550 W (~65 % duty)** at 1.8 g/s. Feedback alone reacts too late; see the
+   feed-forward section in [05-control](05-control.md#feed-forward-from-pump-power).
+2. **Steam capacity is very limited.** 100 ml of water does not make much steam. Expect short
+   bursts and a rapid temperature drop. This is a property of the machine, not something the
+   firmware can fix.
+
+### How to measure the rest
+
+- **Time constant and dead time** — from cold, drive the heater at a fixed duty (say 50 %) and
+  log both sensors at 4 Hz until steady state. The resulting step response gives dead time and
+  time constant directly, which seeds the PID.
+- **Pump minimum** — ramp pump power up from 0 with a blind basket and note where water
+  actually starts moving rather than the pump merely buzzing.
+- **Drip mass** — pull a few shots, note the grams that accumulate between the pump stopping
+  and the scale settling. Average it.
+
+---
+
+## Bring-up order
+
+Wire and verify one subsystem at a time. Do not connect mains until the low-voltage side reads
+sensibly.
+
+0. **Check supply rails with a meter, before connecting any signal to the ESP32.** Every
+   peripheral's VCC must read **3.3 V**, not 5 V. This is the one mistake here that quietly
+   destroys GPIO pins rather than announcing itself.
+1. **Board alone** — flash, confirm USB console, confirm Wi-Fi and `philcoino.local`.
+2. **Thermocouples** — both read room temperature. Unplug one and confirm the open-circuit flag
+   is detected.
+3. **Scale** — reads zero, responds to a known mass, calibrates.
+4. **Dimmer, low voltage only** — confirm the ZC interrupt fires at 120 Hz with a scope on the
+   DIM output, before the pump is connected.
+5. **Mains, heater** — with the thermal fuse verified in circuit. Test every interlock
+   deliberately before leaving it unattended.
+6. **Mains, pump.**
+
+Never leave the machine heating unattended until the interlocks in
+[02-firmware](02-firmware.md#safety-interlocks) have each been triggered on purpose and
+observed to work.

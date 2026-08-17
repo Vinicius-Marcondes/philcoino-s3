@@ -1,0 +1,22 @@
+# ESP-IDF build output
+build/
+firmware/build/
+firmware/host-tests/build/
+
+# ESP-IDF generated config — contains Wi-Fi credentials, never commit
+sdkconfig
+sdkconfig.old
+
+# ESP-IDF component manager
+managed_components/
+dependencies.lock
+
+# caches
+.cache/
+compile_commands.json
+
+# node / bun
+node_modules/
+
+# macOS
+.DS_Store
