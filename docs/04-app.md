@@ -161,8 +161,11 @@ Hand-rolled, roughly forty lines — no library warrants a dependency here.
 - **Green open, amber only on the first attempt, red once an attempt has failed**, with
   `machine off` in the status line. Switching the machine off is a STATE, not an error: it
   belongs in the header, not in a banner that has to be dismissed. Background refetches are
-  therefore silent — only an explicit reload, or a command the user actually pressed, may raise
-  one.
+  therefore silent.
+- **A banner means the machine answered and refused** — 409 brew mode required, 400 bad target,
+  500 no scale. Those are actionable. An unreachable machine never raises one, and that is
+  enforced at a single point in the store rather than per caller, so it holds for every code
+  path instead of the ones somebody remembered.
 
 ### Telemetry rate
 

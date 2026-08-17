@@ -13,9 +13,15 @@ export default function RootLayout() {
     /* Load the saved host BEFORE connecting, or the first attempt goes to the
      * default and fails for anyone who had to fall back to a raw IP. */
     let cancelled = false;
-    hydrate().then(() => {
-      if (!cancelled) connect();
-    });
+    /* Catch, or a rejected hydrate surfaces as an unhandled promise rejection —
+     * a native error dialog, which is exactly the sort of thing this screen
+     * should never produce for a storage read. Connect regardless: the default
+     * host is better than not trying. */
+    hydrate()
+      .catch(() => undefined)
+      .then(() => {
+        if (!cancelled) connect();
+      });
     return () => {
       cancelled = true;
       disconnect();

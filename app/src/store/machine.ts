@@ -79,7 +79,18 @@ const closeSocket = () => {
 };
 
 export const useMachine = create<MachineState>((set, get) => {
+  /* Banners are for a machine that ANSWERED AND REFUSED — 409 brew mode
+   * required, 400 bad target, 500 no scale. Those tell the user something they
+   * can act on.
+   *
+   * A machine that cannot be reached is not one of those. It is the state the
+   * connection dot exists to show, and raising it here as well produced a
+   * dismissable error every time the machine was switched off. Suppressing it
+   * at this single point makes that true for EVERY caller, rather than for
+   * whichever ones were remembered — the previous attempt fixed one path and
+   * missed the rest. */
   const fail = (e: unknown) => {
+    if (e instanceof ApiFailure && e.unreachable) return;
     const msg = e instanceof ApiFailure ? e.message : "request failed";
     set({ lastError: msg });
   };
@@ -105,7 +116,9 @@ export const useMachine = create<MachineState>((set, get) => {
      * loop and looks dead for far longer than it is. */
     const delay = backoff * (0.5 + Math.random() * 0.5);
     attempt += 1;
-    set({ connection: "retrying" });
+    /* Drop any stale banner on the way down: whatever it said, the machine
+     * being gone is now the more accurate and more useful message. */
+    set({ connection: "retrying", lastError: null });
     retryTimer = setTimeout(() => get().connect(), delay);
   };
 

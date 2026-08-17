@@ -20,11 +20,19 @@ const SLOW_TIMEOUT_MS = 15000;
 
 export class ApiFailure extends Error {
   constructor(
+    /** HTTP status, or 0 when the machine could not be reached at all. */
     readonly status: number,
     message: string,
   ) {
     super(message);
     this.name = "ApiFailure";
+  }
+
+  /** The machine never answered — switched off, asleep, or off the network.
+   *  This is a CONNECTION STATE, not a command failure, and the difference
+   *  decides whether the user is shown a banner or just the status line. */
+  get unreachable() {
+    return this.status === 0;
   }
 }
 
