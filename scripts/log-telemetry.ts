@@ -72,10 +72,17 @@ setTimeout(async () => {
 function analyse(r: Frame[]) {
   /* Sample-to-sample noise while the heater is off and nothing is changing —
    * this is what a derivative term would amplify. */
-  const quiet = r.filter(x => x.heater === 0);
+  /* Only TEMPORALLY ADJACENT pairs. Filtering to heater-off samples and then
+   * diffing consecutive survivors compares readings 90 s apart across a heating
+   * run and reports the whole temperature rise as one "jump" — which is exactly
+   * the 18 C false alarm this produced on its first use. */
+  const quiet = r.filter((x, i) => x.heater === 0 && i > 0 && r[i - 1].heater === 0
+                                   && x.t - r[i - 1].t < 500);
   if (quiet.length > 20) {
     const d: number[] = [];
-    for (let i = 1; i < quiet.length; i++) d.push(Math.abs(quiet[i].brew_c - quiet[i - 1].brew_c));
+    for (let i = 1; i < quiet.length; i++) {
+      if (quiet[i].t - quiet[i - 1].t < 500) d.push(Math.abs(quiet[i].brew_c - quiet[i - 1].brew_c));
+    }
     d.sort((a, b) => a - b);
     console.log(`\nnoise (heater off, ${quiet.length} samples):`);
     console.log(`  median step ${d[d.length >> 1].toFixed(2)} C, p95 ${d[Math.floor(d.length * 0.95)].toFixed(2)} C, max ${d.at(-1)!.toFixed(2)} C`);
@@ -89,7 +96,11 @@ function analyse(r: Frame[]) {
   if (on < 0) { console.log("\nheater never ran — no step response to fit"); return; }
 
   const base = r[on].brew_c;
-  const moved = r.findIndex((x, i) => i > on && x.brew_c > base + 0.5);
+  /* Require a SUSTAINED rise. A single quantisation tick up and back down is
+   * not the plant responding, and on a 0.25 C-resolution sensor that happens. */
+  const moved = r.findIndex((x, i) =>
+    i > on && x.brew_c > base + 0.5 &&
+    r.slice(i, Math.min(i + 20, r.length)).every(y => y.brew_c >= base + 0.25));
   if (moved < 0) { console.log("\nheater ran but brew never moved >0.5 C"); return; }
 
   const deadMs = r[moved].t - r[on].t;
