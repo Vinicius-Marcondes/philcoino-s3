@@ -1,0 +1,33 @@
+# Philcoino-S3 — ESP32-S3-N16R8
+#
+# Symbol names verified against ESP-IDF v6.0.2 Kconfig. A misspelled symbol here
+# is SILENTLY IGNORED, so after changing anything, grep the generated sdkconfig
+# to confirm it actually applied.
+
+# --- flash: 16 MB, quad SPI (N16R8 is quad flash + octal PSRAM) ---
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# --- PSRAM: 8 MB octal. Default is QUAD, so OCT must be set explicitly. ---
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+# 120M is documented as crash-prone with temperature swing; 80M is the safe choice.
+CONFIG_SPIRAM_SPEED_80M=y
+
+# --- console over native USB (GPIO19/20) ---
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# --- partition table ---
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# --- core split: core 0 = machine control, core 1 = networking ---
+# Wi-Fi driver task defaults to core 0; lwIP defaults to no affinity.
+# NOTE: esp_event_loop_create_default() hardcodes core 0 with no Kconfig escape,
+# so Wi-Fi/IP event handlers still run on the control core. Keep them trivial.
+CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_1=y
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU1=y
+
+# --- HTTP server: WebSocket support is off by default ---
+CONFIG_HTTPD_WS_SUPPORT=y
+# Block rather than silently drop telemetry frames when the control socket is busy.
+CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y

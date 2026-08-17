@@ -12,16 +12,19 @@ firmware/
   main/
     main.c                       init, spawn the two cores' tasks
   components/
-    hal/                         device drivers — thin, no policy
+    philcoino_hal/               device drivers — thin, no policy
+      include/hal.h              the peripheral boundary
       max6675_pair.{c,h}         both sensors, one shared clock
       ac_dimmer.{c,h}            ZC ISR + PSM accumulator
       hx711.{c,h}                bit-bang scale
       heater_ssr.{c,h}           slow-PWM output
       hal_sim.c                  CONFIG_PHILCOINO_SIM stand-ins
+      sim_model.{c,h}            simulated physics — pure, host-testable
     machine/                     core 0 — real time
       machine.{c,h}              state machine, owns all state
       temp_controller.h          the swappable interface
-      temp_pid.{c,h}             first implementation
+      temp_bangbang.c            M0 placeholder
+      temp_pid.{c,h}             M2
       shot.{c,h}                 brew-by-time and brew-by-weight
       safety.{c,h}               interlocks and fault latch
     api/                         core 1 — networking
@@ -30,12 +33,22 @@ firmware/
       ws_telemetry.{c,h}         10 Hz push
       json.{c,h}                 serialise/parse the wire format
     store/
-      config_store.{c,h}         NVS-backed settings
-  host-tests/                    PID, PSM and shot logic compiled natively
+      config.{c,h}               settings struct + clamping — pure
+      config_store.{c,h}         NVS persistence
+  host-tests/                    pure logic compiled natively
 ```
 
-`hal/` knows about pins and timing but not about espresso. `machine/` knows about espresso but
-not about GPIO numbers. `api/` knows about neither — it moves bytes.
+`philcoino_hal/` knows about pins and timing but not about espresso. `machine/` knows about
+espresso but not about GPIO numbers. `api/` knows about neither — it moves bytes.
+
+> The component is **not** called `hal`. ESP-IDF ships its own component with that name, and
+> shadowing it breaks any IDF component that depends on the real one (`esp_https_ota` fails
+> first). The header is still `hal.h` and the functions are still `hal_*`; only the component
+> directory carries the prefix.
+
+Two components are split so their logic can be host-tested with no ESP-IDF coupling:
+`config.c` away from `config_store.c`, and `sim_model.c` away from `hal_sim.c`. In both cases
+the pure half holds the rules worth testing and the other half holds the platform calls.
 
 ## Tasks and cores
 

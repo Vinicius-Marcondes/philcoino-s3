@@ -1,0 +1,45 @@
+/* The peripheral boundary.
+ *
+ * Everything above this line talks espresso; everything below talks GPIO.
+ * CONFIG_PHILCOINO_SIM selects hal_sim.c (a modelled boiler and scale) over
+ * hal_real.c (the actual drivers) at build time — see docs/02-firmware.md.
+ *
+ * Temperatures returned here are RAW. Per-sensor offsets are applied one layer
+ * up, in machine.c, so exactly one corrected number circulates through the
+ * system (docs/05-control.md).
+ */
+
+#ifndef PHILCOINO_HAL_H
+#define PHILCOINO_HAL_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "esp_err.h"
+
+esp_err_t hal_init(void);
+
+/* Read both thermocouples. In the real driver these are clocked out together
+ * on a shared clock, so they always come as a pair.
+ *
+ * A fault flag means the thermocouple reads open-circuit; the corresponding
+ * temperature is then meaningless. Returns ESP_OK even when a fault is set —
+ * the read succeeded, the sensor is what is broken. */
+esp_err_t hal_read_temps(float *brew_raw_c, float *steam_raw_c,
+                         bool *brew_fault, bool *steam_fault);
+
+/* The SSR is an on/off device; the heater task does the time-proportional
+ * modulation. Safe to call at any rate. */
+void hal_heater_set(bool on);
+
+/* Pump power as an already-resolved percentage. The driver applies its own
+ * hard cap regardless of what is passed here. */
+void hal_pump_set_pct(uint8_t pct);
+
+/* Filtered weight in grams, already scaled and tared. */
+esp_err_t hal_read_weight(float *grams);
+
+/* Zero the scale at the current reading. */
+void hal_scale_tare(void);
+
+#endif /* PHILCOINO_HAL_H */

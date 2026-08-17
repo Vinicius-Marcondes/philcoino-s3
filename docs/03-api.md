@@ -29,6 +29,13 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 
 ### `GET /api/config`
 
+> The response below shows a **calibrated** machine. Four of these fields are
+> per-machine measurements and ship as "uncalibrated" from the factory, because
+> inheriting someone else's calibration is worse than having none:
+> `brew_offset_c` and `steam_offset_c` default to **0.0**, `stop_lead_g` to
+> **0.0**, and `scale_factor` to **1.0** (not 0 — weight is derived by dividing
+> by it). Everything else defaults to the value shown.
+
 ```json
 {
   "brew_setpoint_c": 93.0,

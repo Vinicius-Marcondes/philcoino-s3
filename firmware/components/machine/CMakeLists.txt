@@ -1,0 +1,5 @@
+idf_component_register(
+    SRCS "machine.c" "temp_bangbang.c"
+    INCLUDE_DIRS "include"
+    REQUIRES store philcoino_hal esp_timer
+)

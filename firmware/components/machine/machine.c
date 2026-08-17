@@ -1,0 +1,311 @@
+#include "machine.h"
+
+#include <string.h>
+
+#include "config_store.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "hal.h"
+#include "temp_controller.h"
+
+static const char *TAG = "machine";
+
+/* Timing — docs/02-firmware.md. The control period is set by the MAX6675's
+ * 220 ms worst-case conversion: polling faster returns a stale repeat, which
+ * a PID would read as zero derivative. */
+#define CTRL_PERIOD_MS      250
+#define HEATER_TICK_MS       10
+#define HEATER_WINDOW_MS   1000
+#define HEATER_MIN_ON_MS     20   /* ~2.4 mains half-cycles; below this a
+                                     zero-cross SSR reproduces pulses badly */
+
+#define CTRL_CORE             0
+#define CTRL_PRIO            10
+#define HEATER_PRIO           9
+#define CMD_QUEUE_LEN         8
+
+static portMUX_TYPE       s_lock = portMUX_INITIALIZER_UNLOCKED;
+static machine_snapshot_t s_snap;
+static float              s_heater_duty;      /* written by ctrl, read by heater */
+static QueueHandle_t      s_cmds;
+static philcoino_config_t s_cfg;
+static temp_controller_t *s_ctrl;
+static volatile bool      s_cfg_dirty;
+
+const char *machine_mode_str(machine_mode_t mode)
+{
+    switch (mode) {
+        case MACHINE_MODE_IDLE:  return "idle";
+        case MACHINE_MODE_BREW:  return "brew";
+        case MACHINE_MODE_STEAM: return "steam";
+        case MACHINE_MODE_FAULT: return "fault";
+        default:                 return "idle";
+    }
+}
+
+bool machine_mode_from_str(const char *s, machine_mode_t *out)
+{
+    if (s == NULL) {
+        return false;
+    }
+    if (strcmp(s, "idle") == 0)  { *out = MACHINE_MODE_IDLE;  return true; }
+    if (strcmp(s, "brew") == 0)  { *out = MACHINE_MODE_BREW;  return true; }
+    if (strcmp(s, "steam") == 0) { *out = MACHINE_MODE_STEAM; return true; }
+    /* "fault" is deliberately not settable from outside. */
+    return false;
+}
+
+void machine_get_snapshot(machine_snapshot_t *out)
+{
+    portENTER_CRITICAL(&s_lock);
+    *out = s_snap;
+    portEXIT_CRITICAL(&s_lock);
+}
+
+esp_err_t machine_post_command(const machine_cmd_t *cmd)
+{
+    if (xQueueSend(s_cmds, cmd, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    return ESP_OK;
+}
+
+void machine_config_changed(void)
+{
+    s_cfg_dirty = true;
+}
+
+static float active_setpoint(machine_mode_t mode, const philcoino_config_t *cfg)
+{
+    switch (mode) {
+        case MACHINE_MODE_BREW:  return cfg->brew_setpoint_c;
+        case MACHINE_MODE_STEAM: return cfg->steam_setpoint_c;
+        default:                 return 0.0f;
+    }
+}
+
+static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode, uint8_t *pump_pct)
+{
+    switch (cmd->type) {
+        case MACHINE_CMD_SET_MODE:
+            if (*mode == MACHINE_MODE_FAULT) {
+                break;              /* a latched fault must be cleared explicitly */
+            }
+            if (*mode != cmd->mode) {
+                *mode = cmd->mode;
+                /* Integral state from brew must not carry into steam. */
+                s_ctrl->api->reset(s_ctrl);
+                if (*mode == MACHINE_MODE_IDLE) {
+                    *pump_pct = 0;
+                }
+                ESP_LOGI(TAG, "mode -> %s", machine_mode_str(*mode));
+            }
+            break;
+
+        case MACHINE_CMD_SET_PUMP:
+            if (*mode == MACHINE_MODE_FAULT) {
+                break;
+            }
+            *pump_pct = config_resolve_pump_pct(&s_cfg, cmd->pump_pct);
+            break;
+
+        case MACHINE_CMD_CLEAR_FAULT:
+            if (*mode == MACHINE_MODE_FAULT) {
+                *mode = MACHINE_MODE_IDLE;
+                *pump_pct = 0;
+                s_ctrl->api->reset(s_ctrl);
+                ESP_LOGI(TAG, "fault cleared");
+            }
+            break;
+
+        case MACHINE_CMD_TARE:
+            hal_scale_tare();
+            break;
+    }
+}
+
+/* Core 0. Reads sensors, ticks the controller, drives the pump, publishes
+ * the snapshot. The only place actuators are commanded. */
+static void ctrl_task(void *arg)
+{
+    (void)arg;
+
+    machine_mode_t mode      = MACHINE_MODE_IDLE;
+    uint8_t        pump_pct  = 0;
+    float          last_weight = 0.0f;
+    int64_t        last_us   = esp_timer_get_time();
+
+    TickType_t wake = xTaskGetTickCount();
+
+    for (;;) {
+        machine_cmd_t cmd;
+        while (xQueueReceive(s_cmds, &cmd, 0) == pdTRUE) {
+            apply_command(&cmd, &mode, &pump_pct);
+        }
+
+        if (s_cfg_dirty) {
+            s_cfg_dirty = false;
+            config_store_get(&s_cfg);
+        }
+
+        const int64_t now = esp_timer_get_time();
+        const float   dt  = (float)(now - last_us) / 1e6f;
+        last_us = now;
+
+        float brew_raw = 0.0f, steam_raw = 0.0f;
+        bool  brew_fault = false, steam_fault = false;
+        const esp_err_t rerr = hal_read_temps(&brew_raw, &steam_raw, &brew_fault, &steam_fault);
+
+        /* Offsets are applied here, once, so a single corrected number
+         * circulates through the controller, telemetry and the app. */
+        const float brew_c  = brew_raw  - s_cfg.brew_offset_c;
+        const float steam_c = steam_raw - s_cfg.steam_offset_c;
+
+        float weight = last_weight;
+        hal_read_weight(&weight);
+        const float flow = (dt > 0.0f) ? (weight - last_weight) / dt : 0.0f;
+        last_weight = weight;
+
+        /* M0 has no safety module — that is M2. The one thing worth honouring
+         * now is a driver that cannot read at all, which is how hal_real
+         * reports "not implemented". */
+        const char *fault = NULL;
+        if (rerr != ESP_OK || brew_fault || steam_fault) {
+            fault = "tc_open_brew";
+            mode  = MACHINE_MODE_FAULT;
+        }
+
+        float duty = 0.0f;
+        const float setpoint = active_setpoint(mode, &s_cfg);
+
+        if (mode == MACHINE_MODE_BREW || mode == MACHINE_MODE_STEAM) {
+            const temp_input_t in = {
+                .setpoint_c      = setpoint,
+                .brew_c          = brew_c,
+                .steam_c         = steam_c,
+                .dt_s            = dt,
+                .steam_mode      = (mode == MACHINE_MODE_STEAM),
+                .pump_pct        = pump_pct,
+                .shot_elapsed_ms = 0,      /* shots are M5 */
+            };
+            duty = s_ctrl->api->update(s_ctrl, &in);
+        } else {
+            s_ctrl->api->reset(s_ctrl);
+        }
+
+        if (mode == MACHINE_MODE_FAULT) {
+            duty     = 0.0f;
+            pump_pct = 0;
+        }
+
+        hal_pump_set_pct(pump_pct);
+
+        portENTER_CRITICAL(&s_lock);
+        s_heater_duty         = duty;
+        s_snap.uptime_ms      = (uint32_t)(now / 1000);
+        s_snap.mode           = mode;
+        s_snap.fault          = fault;
+        s_snap.brew_c         = brew_c;
+        s_snap.steam_c        = steam_c;
+        s_snap.setpoint_c     = setpoint;
+        s_snap.heater_duty    = duty;
+        s_snap.pump_pct       = pump_pct;
+        s_snap.weight_g       = weight;
+        s_snap.flow_gs        = flow;
+        s_snap.shot_active    = false;
+        s_snap.shot_elapsed_ms = 0;
+        s_snap.shot_by        = "time";
+        s_snap.shot_target    = 0.0f;
+        portEXIT_CRITICAL(&s_lock);
+
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(CTRL_PERIOD_MS));
+    }
+}
+
+/* Core 0. Turns a duty fraction into SSR on-time over a 1 s window.
+ *
+ * The credit accumulator matters near setpoint: derivative braking will ask
+ * for 1-2 % duty, which is 10-20 ms — at or below what a zero-cross SSR
+ * reproduces cleanly. Rounding that to zero every window would make the loop
+ * non-linear exactly where it should be smoothest, so the unspent fraction is
+ * banked and spent as a real pulse in a later window. See docs/05-control.md.
+ */
+static void heater_task(void *arg)
+{
+    (void)arg;
+
+    uint32_t elapsed_ms = 0;
+    uint32_t on_ms      = 0;
+    float    credit_ms  = 0.0f;
+
+    TickType_t wake = xTaskGetTickCount();
+
+    for (;;) {
+        if (elapsed_ms == 0) {
+            portENTER_CRITICAL(&s_lock);
+            const float duty = s_heater_duty;
+            portEXIT_CRITICAL(&s_lock);
+
+            credit_ms += duty * (float)HEATER_WINDOW_MS;
+
+            if (credit_ms >= (float)HEATER_MIN_ON_MS) {
+                on_ms = (credit_ms > (float)HEATER_WINDOW_MS)
+                            ? HEATER_WINDOW_MS
+                            : (uint32_t)credit_ms;
+                credit_ms -= (float)on_ms;
+
+                /* A sliver of off-time is as unreproducible as a sliver of
+                 * on-time; prefer a clean full window and repay the debt. */
+                if (HEATER_WINDOW_MS - on_ms < HEATER_MIN_ON_MS) {
+                    credit_ms -= (float)(HEATER_WINDOW_MS - on_ms);
+                    on_ms = HEATER_WINDOW_MS;
+                }
+            } else {
+                on_ms = 0;
+            }
+        }
+
+        hal_heater_set(elapsed_ms < on_ms);
+
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(HEATER_TICK_MS));
+        elapsed_ms += HEATER_TICK_MS;
+        if (elapsed_ms >= HEATER_WINDOW_MS) {
+            elapsed_ms = 0;
+        }
+    }
+}
+
+esp_err_t machine_start(void)
+{
+    config_store_get(&s_cfg);
+
+    s_cmds = xQueueCreate(CMD_QUEUE_LEN, sizeof(machine_cmd_t));
+    if (s_cmds == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    s_ctrl = temp_controller_bangbang();
+    ESP_ERROR_CHECK(s_ctrl->api->init(s_ctrl));
+    ESP_LOGI(TAG, "controller: %s", s_ctrl->api->name);
+
+    s_snap.mode    = MACHINE_MODE_IDLE;
+    s_snap.fault   = NULL;
+    s_snap.shot_by = "time";
+
+    /* Both pinned to core 0 — networking gets core 1. Note that any interrupt
+     * allocated by a driver must also be allocated from a core-0 task, since
+     * esp_intr_alloc() binds to the calling core (relevant from M1). */
+    if (xTaskCreatePinnedToCore(ctrl_task, "ctrl", 4096, NULL,
+                                CTRL_PRIO, NULL, CTRL_CORE) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (xTaskCreatePinnedToCore(heater_task, "heater", 2560, NULL,
+                                HEATER_PRIO, NULL, CTRL_CORE) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    return ESP_OK;
+}

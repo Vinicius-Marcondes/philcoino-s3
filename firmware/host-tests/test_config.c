@@ -1,0 +1,165 @@
+/* Tests for the pure config logic — defaults, clamping, pump resolution.
+ *
+ * The pump rules are the ones worth guarding: the 90 % cap is a safety limit,
+ * and the 50 % minimum encodes a physical fact about the ULKA pump (below it
+ * the solenoid buzzes without moving water).
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static int g_failures;
+
+#define CHECK(cond)                                                        \
+    do {                                                                   \
+        if (!(cond)) {                                                     \
+            printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);         \
+            g_failures++;                                                  \
+        }                                                                  \
+    } while (0)
+
+#define CHECK_EQF(a, b)                                                    \
+    do {                                                                   \
+        if (fabsf((a) - (b)) > 1e-4f) {                                    \
+            printf("FAIL %s:%d  %s == %s  (%f vs %f)\n",                   \
+                   __FILE__, __LINE__, #a, #b, (double)(a), (double)(b));  \
+            g_failures++;                                                  \
+        }                                                                  \
+    } while (0)
+
+static philcoino_config_t defaults(void)
+{
+    philcoino_config_t c;
+    config_set_defaults(&c);
+    return c;
+}
+
+static void test_defaults_are_legal(void)
+{
+    philcoino_config_t a = defaults();
+    philcoino_config_t b = a;
+    config_clamp(&b);
+    /* Clamping the defaults must not change them, or the defaults are wrong. */
+    CHECK(memcmp(&a, &b, sizeof(a)) == 0);
+}
+
+static void test_defaults_uncalibrated(void)
+{
+    philcoino_config_t c = defaults();
+    /* Calibration is per-machine; we must not ship someone else's numbers. */
+    CHECK_EQF(c.brew_offset_c, 0.0f);
+    CHECK_EQF(c.steam_offset_c, 0.0f);
+    CHECK_EQF(c.stop_lead_g, 0.0f);
+    /* But scale_factor must never be zero — weight divides by it. */
+    CHECK(fabsf(c.scale_factor) > 1e-6f);
+}
+
+static void test_pump_cap_is_hard(void)
+{
+    philcoino_config_t c = defaults();
+
+    c.pump_cap_pct = 100;
+    config_clamp(&c);
+    CHECK(c.pump_cap_pct == PHILCOINO_PUMP_CAP_MAX_PCT);
+
+    c.pump_cap_pct = 255;
+    config_clamp(&c);
+    CHECK(c.pump_cap_pct == PHILCOINO_PUMP_CAP_MAX_PCT);
+}
+
+static void test_pump_min_cannot_exceed_cap(void)
+{
+    philcoino_config_t c = defaults();
+    c.pump_cap_pct = 60;
+    c.pump_min_pct = 80;
+    config_clamp(&c);
+    CHECK(c.pump_min_pct <= c.pump_cap_pct);
+}
+
+static void test_pump_resolution(void)
+{
+    philcoino_config_t c = defaults();   /* min 50, cap 90 */
+
+    /* Off is off — never nudged up to the minimum. */
+    CHECK(config_resolve_pump_pct(&c, 0) == 0);
+    CHECK(config_resolve_pump_pct(&c, -5) == 0);
+
+    /* Non-zero but below the minimum means "on, slowly" — honour the intent. */
+    CHECK(config_resolve_pump_pct(&c, 1) == 50);
+    CHECK(config_resolve_pump_pct(&c, 49) == 50);
+
+    /* Inside the window, passed through. */
+    CHECK(config_resolve_pump_pct(&c, 50) == 50);
+    CHECK(config_resolve_pump_pct(&c, 70) == 70);
+    CHECK(config_resolve_pump_pct(&c, 90) == 90);
+
+    /* Above the cap, clamped. */
+    CHECK(config_resolve_pump_pct(&c, 91) == 90);
+    CHECK(config_resolve_pump_pct(&c, 1000) == 90);
+}
+
+static void test_setpoints_stay_below_cutoffs(void)
+{
+    philcoino_config_t c = defaults();
+
+    c.brew_setpoint_c = 200.0f;
+    c.steam_setpoint_c = 200.0f;
+    config_clamp(&c);
+    /* Must land below the safety cutoffs (110 brew, 165 steam), otherwise the
+     * machine would fault as soon as it reached its own setpoint. */
+    CHECK(c.brew_setpoint_c < 110.0f);
+    CHECK(c.steam_setpoint_c < 165.0f);
+
+    c.brew_setpoint_c = -50.0f;
+    config_clamp(&c);
+    CHECK(c.brew_setpoint_c >= PHILCOINO_BREW_SETPOINT_MIN);
+}
+
+static void test_garbage_is_survivable(void)
+{
+    /* Simulates a corrupt NVS blob: every field nonsense. Clamping must
+     * produce something usable rather than propagating NaN into the PID. */
+    philcoino_config_t c;
+    memset(&c, 0xFF, sizeof(c));
+    config_clamp(&c);
+
+    CHECK(!isnan(c.brew_setpoint_c));
+    CHECK(!isnan(c.steam_setpoint_c));
+    CHECK(!isnan(c.brew_offset_c));
+    CHECK(!isnan(c.scale_factor));
+    CHECK(fabsf(c.scale_factor) > 1e-6f);
+    CHECK(c.pump_cap_pct <= PHILCOINO_PUMP_CAP_MAX_PCT);
+    CHECK(c.pump_min_pct <= c.pump_cap_pct);
+}
+
+static void test_clamp_is_idempotent(void)
+{
+    philcoino_config_t c;
+    memset(&c, 0xFF, sizeof(c));
+    config_clamp(&c);
+    philcoino_config_t once = c;
+    config_clamp(&c);
+    CHECK(memcmp(&once, &c, sizeof(c)) == 0);
+}
+
+int main(void)
+{
+    test_defaults_are_legal();
+    test_defaults_uncalibrated();
+    test_pump_cap_is_hard();
+    test_pump_min_cannot_exceed_cap();
+    test_pump_resolution();
+    test_setpoints_stay_below_cutoffs();
+    test_garbage_is_survivable();
+    test_clamp_is_idempotent();
+
+    if (g_failures) {
+        printf("%d check(s) failed\n", g_failures);
+        return 1;
+    }
+    printf("config: all checks passed\n");
+    return 0;
+}

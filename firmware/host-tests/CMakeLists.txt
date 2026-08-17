@@ -1,0 +1,35 @@
+# Native tests for the pure logic in the firmware — no ESP-IDF, no hardware.
+#
+#   cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure
+#
+# Only files that are genuinely free of ESP-IDF dependencies can be listed here.
+# That constraint is why config.c is split from config_store.c.
+
+cmake_minimum_required(VERSION 3.16)
+project(philcoino_host_tests C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+add_compile_options(-Wall -Wextra -Werror)
+
+enable_testing()
+
+set(STORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../components/store)
+set(HAL_DIR   ${CMAKE_CURRENT_SOURCE_DIR}/../components/philcoino_hal)
+
+add_executable(test_config
+    test_config.c
+    ${STORE_DIR}/config.c
+)
+target_include_directories(test_config PRIVATE ${STORE_DIR}/include)
+target_link_libraries(test_config PRIVATE m)
+add_test(NAME config COMMAND test_config)
+
+add_executable(test_boiler
+    test_boiler.c
+    ${HAL_DIR}/sim_model.c
+)
+target_include_directories(test_boiler PRIVATE ${HAL_DIR}/include)
+target_link_libraries(test_boiler PRIVATE m)
+add_test(NAME boiler COMMAND test_boiler)

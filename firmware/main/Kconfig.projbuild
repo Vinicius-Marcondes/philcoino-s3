@@ -1,0 +1,35 @@
+menu "Philcoino"
+
+config PHILCOINO_WIFI_SSID
+    string "Wi-Fi SSID"
+    default ""
+    help
+        SSID of the network the controller joins.
+        Stored in sdkconfig, which is gitignored.
+
+config PHILCOINO_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+    help
+        WPA2 password for the above network.
+        Stored in sdkconfig, which is gitignored — do not put it in
+        sdkconfig.defaults, which is committed.
+
+config PHILCOINO_HOSTNAME
+    string "mDNS hostname"
+    default "philcoino"
+    help
+        Advertised over mDNS, so the machine is reachable as
+        <hostname>.local without knowing its IP.
+
+config PHILCOINO_SIM
+    bool "Simulate hardware"
+    default y
+    help
+        Replace the peripheral drivers with a modelled boiler and scale, so
+        the firmware runs on a bare ESP32-S3 with nothing wired to it.
+
+        Everything above the HAL — state machine, controller, safety, API —
+        runs unmodified. Turn this off once real drivers exist (M1).
+
+endmenu
