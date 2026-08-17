@@ -120,6 +120,28 @@ running succeeds and does nothing.
 Manual pump power, for flushing and for testing. Clamped to `pump_cap_pct`. Ignored during an
 active shot, which owns the pump.
 
+### `POST /api/heater`
+
+```json
+{ "duty": 0.40, "seconds": 120 }
+```
+
+**Open-loop heater at a fixed duty**, for step tests and for driving a known power while
+exercising interlocks. The controller is bypassed; the safety layer is not.
+
+Deliberately fenced, because it is a hole in the control loop:
+
+- `duty` 0.0–1.0; anything outside returns `400`
+- `seconds` is **capped at 300** and the run **expires on its own**, so a dropped connection
+  cannot leave the element on
+- only from `idle` (or from `manual` itself) — returns `409` from brew or steam, so open-loop
+  power cannot silently replace a running control loop
+- `409` if a fault is latched
+- every interlock still gates it, and the heater-task deadman still applies
+- `{"duty":0,"seconds":0}` cancels immediately
+
+While active, `mode` reports `manual` so the app can show it plainly.
+
 ### `POST /api/scale/tare`
 
 Zeroes the scale. Averages several readings, so it takes a moment.
@@ -182,7 +204,7 @@ is purged when an eighth connects.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `t` | int | Milliseconds since boot. Monotonic; use it to order frames and detect gaps. |
-| `mode` | string | `idle`, `brew`, `steam`, or `fault` |
+| `mode` | string | `idle`, `brew`, `steam`, `manual` (open-loop heater), or `fault` |
 | `fault` | string \| null | Fault code when latched, otherwise `null` |
 | `sim` | bool | **True when the peripherals are simulated.** The app must show this prominently — a plausible 93 °C that is actually a simulation is dangerous on a machine that heats water. |
 | `brew_c` | float | Bottom sensor, **offset applied** |

@@ -198,6 +198,45 @@ static esp_err_t post_clear_fault(httpd_req_t *req)
     return post_command(req, &cmd);
 }
 
+/* Open-loop heater, for step tests and for driving a known power while
+ * exercising interlocks. Deliberately fenced: idle-only, time-capped,
+ * self-cancelling, and the safety layer still gates it. */
+static esp_err_t post_heater(httpd_req_t *req)
+{
+    char body[128];
+    if (read_body(req, body, sizeof(body)) != ESP_OK) {
+        return ESP_FAIL;
+    }
+
+    double duty = 0.0, seconds = 0.0;
+    if (!json_get_number(body, "duty", &duty)) {
+        return send_error(req, HTTPD_400_BAD_REQUEST,
+                          "expected {\"duty\":0.0-1.0,\"seconds\":n}");
+    }
+    (void)json_get_number(body, "seconds", &seconds);   /* 0 cancels */
+
+    if (duty < 0.0 || duty > 1.0) {
+        return send_error(req, HTTPD_400_BAD_REQUEST, "duty must be 0.0-1.0");
+    }
+
+    machine_snapshot_t s;
+    machine_get_snapshot(&s);
+    if (s.mode == MACHINE_MODE_FAULT) {
+        return send_status(req, HTTP_409_CONFLICT, "fault latched, clear it first");
+    }
+    /* Only from idle or from manual itself. Refusing to interrupt brew or steam
+     * keeps open-loop power from silently replacing a running control loop. */
+    if (s.mode != MACHINE_MODE_IDLE && s.mode != MACHINE_MODE_MANUAL) {
+        return send_status(req, HTTP_409_CONFLICT, "only from idle");
+    }
+
+    const machine_cmd_t cmd = {
+        .type = MACHINE_CMD_MANUAL_DUTY,
+        .manual = { .duty = (float)duty, .seconds = (uint32_t)seconds },
+    };
+    return post_command(req, &cmd);
+}
+
 /* Endpoints the contract defines but M0 cannot honour. Answering 501 rather
  * than 404 keeps the full API surface visible and makes the milestone
  * boundary explicit to the app. */
@@ -242,6 +281,7 @@ static const httpd_uri_t k_routes[] = {
     { .uri = "/api/config",          .method = HTTP_PATCH, .handler = patch_config },
     { .uri = "/api/mode",            .method = HTTP_POST,  .handler = post_mode },
     { .uri = "/api/pump",            .method = HTTP_POST,  .handler = post_pump },
+    { .uri = "/api/heater",          .method = HTTP_POST,  .handler = post_heater },
     { .uri = "/api/scale/tare",      .method = HTTP_POST,  .handler = post_tare },
     { .uri = "/api/fault/clear",     .method = HTTP_POST,  .handler = post_clear_fault },
     /* M4 / M5 */

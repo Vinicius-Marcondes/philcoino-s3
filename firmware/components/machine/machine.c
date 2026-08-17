@@ -30,6 +30,10 @@ static const char *TAG = "machine";
  * that a dead control task cannot leave the element on. */
 #define HEATER_DEADMAN_MS  1000
 
+/* Open-loop manual duty is a deliberate hole in the control loop, so it is
+ * fenced: it expires on its own, and it cannot be asked for a long run. */
+#define MANUAL_MAX_SECONDS  300u
+
 #define CTRL_CORE             0
 #define CTRL_PRIO            10
 #define HEATER_PRIO           9
@@ -50,6 +54,8 @@ static safety_state_t     s_safety;
  * proven on a barely-warm boiler rather than by overheating one. */
 static const safety_limits_t s_limits = SAFETY_LIMITS_DEFAULT;
 static volatile bool      s_cfg_dirty;
+static float              s_manual_duty;
+static uint32_t           s_manual_until_ms;
 
 #if CONFIG_PHILCOINO_FAULT_INJECT
 static volatile machine_inject_t s_inject = MACHINE_INJECT_NONE;
@@ -73,6 +79,7 @@ const char *machine_mode_str(machine_mode_t mode)
         case MACHINE_MODE_IDLE:  return "idle";
         case MACHINE_MODE_BREW:  return "brew";
         case MACHINE_MODE_STEAM: return "steam";
+        case MACHINE_MODE_MANUAL: return "manual";
         case MACHINE_MODE_FAULT: return "fault";
         default:                 return "idle";
     }
@@ -86,7 +93,9 @@ bool machine_mode_from_str(const char *s, machine_mode_t *out)
     if (strcmp(s, "idle") == 0)  { *out = MACHINE_MODE_IDLE;  return true; }
     if (strcmp(s, "brew") == 0)  { *out = MACHINE_MODE_BREW;  return true; }
     if (strcmp(s, "steam") == 0) { *out = MACHINE_MODE_STEAM; return true; }
-    /* "fault" is deliberately not settable from outside. */
+    /* "fault" and "manual" are deliberately not settable here — manual has its
+     * own endpoint carrying a duty and a time limit, and a fault must be
+     * cleared rather than mode-switched away from. */
     return false;
 }
 
@@ -163,6 +172,27 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
 
         case MACHINE_CMD_TARE:
             phal_scale_tare();
+            break;
+
+        case MACHINE_CMD_MANUAL_DUTY:
+            if (*mode == MACHINE_MODE_FAULT) {
+                break;
+            }
+            if (cmd->manual.seconds == 0 || cmd->manual.duty <= 0.0f) {
+                if (*mode == MACHINE_MODE_MANUAL) {
+                    *mode = MACHINE_MODE_IDLE;
+                    ESP_LOGI(TAG, "manual duty cancelled");
+                }
+                break;
+            }
+            s_manual_duty = cmd->manual.duty > 1.0f ? 1.0f : cmd->manual.duty;
+            s_manual_until_ms = (uint32_t)(esp_timer_get_time() / 1000)
+                              + (cmd->manual.seconds > MANUAL_MAX_SECONDS
+                                     ? MANUAL_MAX_SECONDS : cmd->manual.seconds) * 1000u;
+            *mode = MACHINE_MODE_MANUAL;
+            *pump_pct = 0;
+            ESP_LOGW(TAG, "MANUAL duty %.2f for %us — open loop, interlocks still active",
+                     (double)s_manual_duty, (unsigned)cmd->manual.seconds);
             break;
     }
 }
@@ -263,7 +293,18 @@ static void ctrl_task(void *arg)
         const float setpoint = active_setpoint(mode, &s_cfg);
         duty = 0.0f;
 
-        if (mode == MACHINE_MODE_BREW || mode == MACHINE_MODE_STEAM) {
+        if (mode == MACHINE_MODE_MANUAL) {
+            /* Open loop. The controller is bypassed; the safety layer above is
+             * not, and the deadman below is not. Expires on its own so a lost
+             * connection cannot leave the element running. */
+            if ((uint32_t)(now / 1000) >= s_manual_until_ms) {
+                mode = MACHINE_MODE_IDLE;
+                duty = 0.0f;
+                ESP_LOGI(TAG, "manual duty expired");
+            } else {
+                duty = s_manual_duty;
+            }
+        } else if (mode == MACHINE_MODE_BREW || mode == MACHINE_MODE_STEAM) {
             const temp_input_t in = {
                 .setpoint_c      = setpoint,
                 .brew_c          = brew_c,

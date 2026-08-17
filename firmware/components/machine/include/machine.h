@@ -21,6 +21,10 @@ typedef enum {
     MACHINE_MODE_BREW,
     MACHINE_MODE_STEAM,
     MACHINE_MODE_FAULT,
+    /* Open-loop heater at a fixed duty, for step tests and for driving a known
+     * power while exercising interlocks. Time-limited and self-cancelling; the
+     * controller is bypassed but the safety layer is NOT. */
+    MACHINE_MODE_MANUAL,
 } machine_mode_t;
 
 /* Everything the API layer can observe. Mirrors the telemetry frame in
@@ -54,6 +58,7 @@ typedef enum {
     MACHINE_CMD_SET_PUMP,
     MACHINE_CMD_CLEAR_FAULT,
     MACHINE_CMD_TARE,
+    MACHINE_CMD_MANUAL_DUTY,
 } machine_cmd_type_t;
 
 typedef struct {
@@ -61,6 +66,10 @@ typedef struct {
     union {
         machine_mode_t mode;
         int            pump_pct;   /* pre-resolution; clamped by the machine */
+        struct {
+            float    duty;         /* 0.0 .. 1.0 */
+            uint32_t seconds;      /* clamped; 0 cancels */
+        } manual;
     };
 } machine_cmd_t;
 
