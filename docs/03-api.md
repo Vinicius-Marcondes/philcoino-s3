@@ -148,8 +148,10 @@ fault is still present — a thermocouple that is still open cannot be cleared p
 protocol-level pongs. Commands go over REST. This keeps the firmware trivial — no request
 correlation, no RPC framing, no command parsing on the socket.
 
-At most **4 concurrent clients** (`max_open_sockets` is 7 with 3 reserved internally). The
-least-recently-used connection is purged when a fifth connects.
+At most **7 concurrent clients**. `max_open_sockets` is 10 with 3 reserved internally by the
+server, which in turn requires `CONFIG_LWIP_MAX_SOCKETS=16` — `httpd_start()` rejects the whole
+config if `max_open_sockets` exceeds the lwIP pool minus 3. The least-recently-used connection
+is purged when an eighth connects.
 
 ### Telemetry frame
 

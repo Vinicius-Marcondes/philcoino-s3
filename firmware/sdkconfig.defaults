@@ -31,3 +31,10 @@ CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU1=y
 CONFIG_HTTPD_WS_SUPPORT=y
 # Block rather than silently drop telemetry frames when the control socket is busy.
 CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y
+
+# httpd_config_t.max_open_sockets cannot exceed CONFIG_LWIP_MAX_SOCKETS - 3
+# (the server reserves 3 internally), and httpd_start() rejects the config
+# outright if it does. The default pool of 10 would leave only 7/4 usable.
+# 16 costs a few hundred bytes per slot and leaves room for the phone and a
+# laptop to be connected at once.
+CONFIG_LWIP_MAX_SOCKETS=16

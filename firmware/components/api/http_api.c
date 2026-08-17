@@ -228,8 +228,10 @@ esp_err_t http_api_start(httpd_handle_t *out)
 
     /* Pin the server to the networking core — the machine owns core 0. */
     cfg.core_id = HTTPD_CORE;
-    /* Default is 7 with 3 reserved internally, so 4 real clients. Raise it a
-     * little: the app opens a WebSocket and issues REST calls alongside it. */
+    /* The server reserves 3 sockets internally, and httpd_start() REJECTS the
+     * whole config if this exceeds CONFIG_LWIP_MAX_SOCKETS - 3. We raise that
+     * pool to 16 in sdkconfig.defaults, so 10 here leaves 7 real clients —
+     * enough for the phone plus a laptop debugging alongside it. */
     cfg.max_open_sockets = 10;
     cfg.lru_purge_enable = true;
     /* Routes above, plus /ws registered by ws_telemetry_start(). */
