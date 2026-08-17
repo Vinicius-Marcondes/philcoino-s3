@@ -3,6 +3,7 @@ import { StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
 import type { Config } from "../../api/types";
+import { parseDecimal } from "../../format";
 import { DEFAULT_HOST, useMachine } from "../../store/machine";
 import { useTheme } from "../../theme";
 
@@ -47,7 +48,7 @@ function Field({
         editable={editable}
         onChangeText={setText}
         onBlur={() => {
-          const v = Number(text);
+          const v = parseDecimal(text);
           if (Number.isFinite(v) && v !== value) onCommit(v);
           else setText(value === undefined ? "" : String(value));
         }}

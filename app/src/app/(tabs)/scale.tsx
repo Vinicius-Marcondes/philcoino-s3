@@ -2,6 +2,7 @@ import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
+import { parseDecimal } from "../../format";
 import { useMachine } from "../../store/machine";
 import { useTheme } from "../../theme";
 
@@ -24,7 +25,7 @@ export default function Scale() {
     }
   };
 
-  const knownG = Number(known);
+  const knownG = parseDecimal(known);
   const knownValid = Number.isFinite(knownG) && knownG > 0;
 
   return (
