@@ -100,15 +100,35 @@ interlock has been triggered *on purpose* and observed to cut the heater.
 
 ---
 
-## M3 — Pump
+## M3 — Pump ✅ (firmware)
 
-- `ac_dimmer` PSM driver, ZC ISR in IRAM, missed-ZC watchdog
-- 90 % cap enforced inside the driver
-- `POST /api/pump` and a manual power control in the app
-- Measure `pump_min_pct` — where the pump actually moves water rather than buzzing
+- [x] `ac_dimmer` PSM driver, ZC ISR in IRAM
+- [x] Pump deadman — the M2 heater hazard in a different costume
+- [x] `zc_lost` interlock on a periodic timer, independent of both core-0 tasks
+- [x] 90 % cap enforced inside the driver
+- [x] `POST /api/pump`
+- [ ] `pump_min_pct` — **deferred to M4**, where the scale can weigh flow per level
+- [ ] App control — **app pass**
 
-**Done when** pump power ramps smoothly from the app with no buzzing, the cap holds against a
-deliberately out-of-range request, and pulling the ZC wire latches `zc_lost`.
+### Measured ZC signal
+
+120 pulses/s, gap 8335 µs [8330–8343], ~480 µs wide, push-pull output. Exactly one per mains
+half-cycle at 60 Hz.
+
+The first probe read **zero edges**, and the cause was not wiring: the dimmer's mains sense sits
+downstream of the pump switch, which was off. Worth remembering before chasing a fault.
+
+### Verified on hardware
+
+Clamping exact (100→90, 10→50, 0→0, 60→60). Pump moves ~7 ml/s. `zc_lost` latched when the
+pump switch was cut mid-run — functionally the same as pulling the ZC wire, since both remove
+the dimmer's mains sense — and the driver forced the gate low before the fault was even
+reported.
+
+> **Pump tests must be single short pulses, not ramps.** An automated 7-step ramp holding each
+> level 6 s put 350 ml through the machine before it could be stopped, and had to be killed at
+> the pump switch. At ~7 ml/s an unattended sequence empties a tank quickly.
+> `scripts/pump-step.ts` runs one level, capped at 8 s, and stops the pump on Ctrl-C.
 
 ---
 
