@@ -12,9 +12,8 @@ scoped.
 
 Everything except the machine. **Firmware done**; the app half moves to its own pass.
 
-Built and verified: clean `idf.py build` for esp32s3, host tests green, and the telemetry
-serialiser field-checked against [03-api.md](03-api.md). On-device verification
-(`scripts/smoke-test.sh`, `scripts/ws-probe.ts`) is pending a board.
+Built and **verified on hardware**: 15/15 smoke tests, telemetry at exactly 10.0 Hz, NVS
+persistence confirmed across a power cycle.
 
 Three things the implementation taught us, now recorded in [02-firmware.md](02-firmware.md):
 
@@ -22,6 +21,11 @@ Three things the implementation taught us, now recorded in [02-firmware.md](02-f
   closed-source Wi-Fi blob `libpp.a`. Ours is `philcoino_hal` with `phal_*` functions.
 - **`httpd_err_code_t` has no 409 or 503** — it only covers statuses the server generates while
   parsing. Those are set with `httpd_resp_set_status()` instead.
+- **`max_open_sockets` is bounded by `CONFIG_LWIP_MAX_SOCKETS - 3`**; exceeding it makes
+  `httpd_start()` reject the entire config. Crash-looped the board until the pool was raised.
+- **The native USB port cannot reset the chip from the host** — DTR maps to GPIO0 internally,
+  and macOS asserts it on CDC open, so every host reset lands in download mode. Console moved to
+  UART0; flash and monitor over the bridge port. See [01-hardware.md](01-hardware.md).
 - A **bang-bang placeholder** sits behind `temp_controller.h` so the vtable is exercised now;
   M2 changes one constructor call.
 
@@ -32,7 +36,7 @@ Three things the implementation taught us, now recorded in [02-firmware.md](02-f
 - [x] WebSocket telemetry pushing at 10 Hz via `httpd_queue_work`
 - [x] `CONFIG_PHILCOINO_SIM` with a first-order boiler model and a fake scale
 - [x] Host tests for config clamping and the boiler model
-- [ ] On-device verification (needs a board)
+- [x] On-device verification
 - [ ] Expo app: connection handling, host override, Live tab — **separate pass**
 
 **Done when** a bare ESP32-S3 with nothing wired to it appears as `philcoino.local`,
@@ -43,17 +47,37 @@ solid, and all of it can be built on a desk with no machine present.
 
 ---
 
-## M1 — Thermocouples
+## M1 — Thermocouples ✅
 
-- `max6675_pair` bit-bang driver, 250 ms sampling
-- Offset application at the point of reading
-- Open-circuit and implausible-reading detection feeding the fault latch
-- Settings tab: setpoints and offsets
+- [x] Dual MAX6675 shared-clock bit-bang driver, 250 ms sampling
+- [x] Offsets applied at the point of reading; raw values exposed for calibration
+- [x] `safety.c` with all sensor-derived interlocks (pulled forward from M2)
+- [x] Host tests: word decoding and every interlock
+- [ ] Settings tab — **app pass**
 
-**Done when** both real temperatures appear in the app, and unplugging a thermocouple latches
-`tc_open_*` within a couple of seconds.
+**Verified on hardware.** Both probes read room temperature and drift independently;
+`tc_open_brew` latched on unplug, survived reconnection, and cleared on request; offset of 5 °C
+moved `brew_c` by exactly −5.00 with raw unchanged; smoke test 14/14.
 
-Do this before anything that applies heat.
+### Measured: the boiler's step response
+
+Switching the machine on gave us M2's tuning data for free:
+
+| t | brew | steam |
+| --- | --- | --- |
+| 0 s | 21.00 | 21.50 |
+| 54 s | 21.75 | **36.00** |
+| 72 s | 38.50 | 47.00 |
+| peak | 38.50 | **65.75** |
+
+The steam probe rose 14 °C before the brew probe moved at all, and brew peaked roughly 20 s
+after steam had already begun falling. **That dead time is much larger than a textbook estimate**
+and is the main constraint on derivative gain — the brew sensor, which is the controlled variable
+in brew mode, is the slow one. Design against overshoot.
+
+Sensor noise at rest is 2–3 LSBs (0.5–0.75 °C). At 4 Hz that reads as ±2 °C/s of phantom rate of
+change. M1 ships unfiltered deliberately so this could be measured honestly; revisit as a
+median-of-3 at M2, judged against a real loop rather than added blind.
 
 ---
 
