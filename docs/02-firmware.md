@@ -214,26 +214,34 @@ sample GPIO5 and GPIO8 on the same edge. Sixteen iterations yields both temperat
 pass.
 
 ```c
-static void max6675_read_both(uint16_t *a, uint16_t *b) {
-    uint16_t da = 0, db = 0;
-    portDISABLE_INTERRUPTS();            /* keeps both channels bit-aligned */
-    gpio_set_level(TC_CS_BREW, 0);
-    gpio_set_level(TC_CS_STEAM, 0);
-    esp_rom_delay_us(1);
-    for (int i = 0; i < 16; i++) {
-        gpio_set_level(TC_SCK, 1);
-        esp_rom_delay_us(1);
-        da = (da << 1) | gpio_get_level(TC_SO_BREW);
-        db = (db << 1) | gpio_get_level(TC_SO_STEAM);
-        gpio_set_level(TC_SCK, 0);
-        esp_rom_delay_us(1);
-    }
-    gpio_set_level(TC_CS_BREW, 1);
-    gpio_set_level(TC_CS_STEAM, 1);
-    portENABLE_INTERRUPTS();
-    *a = da; *b = db;
+/* Implemented in components/philcoino_hal/max6675.c */
+gpio_set_level(PIN_TC_CS_BREW, 0);
+gpio_set_level(PIN_TC_CS_STEAM, 0);
+esp_rom_delay_us(10);
+for (int i = 15; i >= 0; i--) {
+    gpio_set_level(PIN_TC_SCK, 0);
+    esp_rom_delay_us(2);
+    wb |= (uint16_t)gpio_get_level(PIN_TC_SO_BREW)  << i;   /* sample while LOW */
+    ws |= (uint16_t)gpio_get_level(PIN_TC_SO_STEAM) << i;
+    gpio_set_level(PIN_TC_SCK, 1);
+    esp_rom_delay_us(2);
 }
+gpio_set_level(PIN_TC_SCK, 0);
+gpio_set_level(PIN_TC_CS_BREW, 1);
+gpio_set_level(PIN_TC_CS_STEAM, 1);
 ```
+
+**Sample while the clock is LOW, before any rising edge.** CS going low presents D15, and each
+subsequent *falling* edge shifts the next bit out. This ordering is what Adafruit's and
+RobTillaart's drivers both use. Sampling on the other side of the clock is the classic MAX6675
+bug: it yields a value that looks fine at room temperature and is wrong once things are hot.
+
+**No critical section.** An earlier draft of this document wrapped the read in
+`portDISABLE_INTERRUPTS()` to "keep both channels bit-aligned". That is unnecessary — both
+channels are sampled in the same loop iteration, so they cannot drift apart, and the part has no
+internal timeout, so preemption mid-read is harmless. Both reference libraries bit-bang with
+interrupts live. This matters from M3 onward: the zero-cross ISR shares this core and must not
+be blocked by a sensor read.
 
 **Sample no faster than every 250 ms.** Conversion takes 220 ms worst case, and polling faster
 does not corrupt the reading — it returns a *stale repeated* one, which is worse, because it

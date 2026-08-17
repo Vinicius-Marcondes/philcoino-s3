@@ -35,9 +35,15 @@ char *json_telemetry(const machine_snapshot_t *s)
         cJSON_AddNullToObject(root, "fault");
     }
 
-    cJSON_AddNumberToObject(root, "brew_c",     round_to(s->brew_c, 2));
-    cJSON_AddNumberToObject(root, "steam_c",    round_to(s->steam_c, 2));
-    cJSON_AddNumberToObject(root, "setpoint_c", round_to(s->setpoint_c, 2));
+    cJSON_AddBoolToObject(root, "sim", s->sim);
+
+    cJSON_AddNumberToObject(root, "brew_c",      round_to(s->brew_c, 2));
+    cJSON_AddNumberToObject(root, "steam_c",     round_to(s->steam_c, 2));
+    /* Uncorrected sensor values, for calibrating the offsets against a
+     * reference thermometer without having to zero and restore them. */
+    cJSON_AddNumberToObject(root, "brew_raw_c",  round_to(s->brew_raw_c, 2));
+    cJSON_AddNumberToObject(root, "steam_raw_c", round_to(s->steam_raw_c, 2));
+    cJSON_AddNumberToObject(root, "setpoint_c",  round_to(s->setpoint_c, 2));
     cJSON_AddNumberToObject(root, "heater",     round_to(s->heater_duty, 3));
     cJSON_AddNumberToObject(root, "pump_pct",   (double)s->pump_pct);
     cJSON_AddNumberToObject(root, "weight_g",   round_to(s->weight_g, 2));

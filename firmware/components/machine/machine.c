@@ -3,12 +3,14 @@
 #include <string.h>
 
 #include "config_store.h"
+#include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "phal.h"
+#include "safety.h"
 #include "temp_controller.h"
 
 static const char *TAG = "machine";
@@ -33,6 +35,7 @@ static float              s_heater_duty;      /* written by ctrl, read by heater
 static QueueHandle_t      s_cmds;
 static philcoino_config_t s_cfg;
 static temp_controller_t *s_ctrl;
+static safety_state_t     s_safety;
 static volatile bool      s_cfg_dirty;
 
 const char *machine_mode_str(machine_mode_t mode)
@@ -120,6 +123,9 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                  * the operator learns the fault is real rather than stale. */
                 *mode  = MACHINE_MODE_IDLE;
                 *fault = NULL;
+                /* Drop the stale baseline too, or the jump check compares
+                 * against a reading from before the fault and re-trips. */
+                safety_reset(&s_safety);
                 *pump_pct = 0;
                 s_ctrl->api->reset(s_ctrl);
                 ESP_LOGI(TAG, "fault cleared");
@@ -178,24 +184,26 @@ static void ctrl_task(void *arg)
         const float flow = (dt > 0.0f) ? (weight - last_weight) / dt : 0.0f;
         last_weight = weight;
 
-        /* M0 has no safety module — that is M2. The one thing worth honouring
-         * now is a sensor that cannot be read, which is also how hal_real
-         * reports "not implemented".
+        /* safety.c decides; we latch. Faults LATCH deliberately: once set, the
+         * code stays until cleared explicitly, even if the condition goes away.
+         * An interlock that self-clears oscillates and hides the real problem.
          *
-         * Faults LATCH: once set, the code stays until the fault is cleared
-         * explicitly, even if the underlying condition goes away. An interlock
-         * that self-clears oscillates and hides the real problem. */
+         * Because safety_check() reports on every call while a condition
+         * persists, clearing a fault that is still present re-latches on the
+         * very next tick — which is what we want. */
         if (fault == NULL) {
-            if (brew_fault) {
-                fault = "tc_open_brew";
-            } else if (steam_fault) {
-                fault = "tc_open_steam";
-            } else if (rerr != ESP_OK) {
-                fault = "tc_stale";
-            }
+            const safety_input_t sin = {
+                .brew_c     = brew_c,
+                .steam_c    = steam_c,
+                .brew_open  = brew_fault,
+                .steam_open = steam_fault,
+                .read_ok    = (rerr == ESP_OK),
+                .now_ms     = (uint32_t)(now / 1000),
+            };
+            fault = safety_check(&s_safety, &sin);
             if (fault != NULL) {
                 mode = MACHINE_MODE_FAULT;
-                ESP_LOGE(TAG, "FAULT: %s", fault);
+                ESP_LOGE(TAG, "FAULT: %s  (brew=%.2f steam=%.2f)", fault, brew_c, steam_c);
             }
         }
 
@@ -231,6 +239,8 @@ static void ctrl_task(void *arg)
         s_snap.fault          = fault;
         s_snap.brew_c         = brew_c;
         s_snap.steam_c        = steam_c;
+        s_snap.brew_raw_c     = brew_raw;
+        s_snap.steam_raw_c    = steam_raw;
         s_snap.setpoint_c     = setpoint;
         s_snap.heater_duty    = duty;
         s_snap.pump_pct       = pump_pct;
@@ -312,9 +322,16 @@ esp_err_t machine_start(void)
     ESP_ERROR_CHECK(s_ctrl->api->init(s_ctrl));
     ESP_LOGI(TAG, "controller: %s", s_ctrl->api->name);
 
+    safety_reset(&s_safety);
+
     s_snap.mode    = MACHINE_MODE_IDLE;
     s_snap.fault   = NULL;
     s_snap.shot_by = "time";
+#if CONFIG_PHILCOINO_SIM
+    s_snap.sim = true;
+#else
+    s_snap.sim = false;
+#endif
 
     /* Both pinned to core 0 — networking gets core 1. Note that any interrupt
      * allocated by a driver must also be allocated from a core-0 task, since

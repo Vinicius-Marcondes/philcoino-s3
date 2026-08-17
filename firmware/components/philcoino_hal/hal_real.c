@@ -1,54 +1,69 @@
 /* Real peripheral drivers — built when CONFIG_PHILCOINO_SIM is off.
  *
- * Stubs until M1. The pin map is in docs/01-hardware.md; the driver approaches
- * (shared-clock bit-bang for the MAX6675 pair, PSM cycle-skipping for the
- * dimmer, critical-section bit-bang for the HX711) are in docs/02-firmware.md.
+ * M1 implements the thermocouples. The dimmer (M3), scale (M4) and heater SSR
+ * (M2) are not wired yet, so they no-op rather than erroring: a build with only
+ * the thermocouples connected must run, otherwise there is no way to bring the
+ * hardware up one subsystem at a time.
  *
- * Building with CONFIG_PHILCOINO_SIM=n compiles, but the machine will fault on
- * the first sensor read — which is the correct behaviour for a controller with
- * no working thermocouples.
+ * Pin map: pins.h. Driver rationale: docs/02-firmware.md.
  */
 
 #include "phal.h"
 
 #include "esp_log.h"
+#include "max6675.h"
 
 static const char *TAG = "hal_real";
 
 esp_err_t phal_init(void)
 {
-    ESP_LOGE(TAG, "real drivers are not implemented yet (M1) — build with CONFIG_PHILCOINO_SIM=y");
-    return ESP_ERR_NOT_SUPPORTED;
+    ESP_LOGI(TAG, "real hardware: thermocouples only (heater/pump/scale land in M2-M4)");
+    return max6675_init();
 }
 
 esp_err_t phal_read_temps(float *brew_raw_c, float *steam_raw_c,
-                         bool *brew_fault, bool *steam_fault)
+                          bool *brew_fault, bool *steam_fault)
 {
-    *brew_raw_c  = 0.0f;
-    *steam_raw_c = 0.0f;
-    /* Report both sensors as faulted rather than handing back plausible
-     * zeroes — a controller must never mistake "no driver" for "cold boiler". */
-    *brew_fault  = true;
-    *steam_fault = true;
-    return ESP_ERR_NOT_SUPPORTED;
+    max6675_reading_t b, s;
+    const esp_err_t err = max6675_read_pair(&b, &s);
+    if (err != ESP_OK) {
+        *brew_raw_c = *steam_raw_c = 0.0f;
+        *brew_fault = *steam_fault = true;
+        return err;
+    }
+
+    /* An unreadable word and an open thermocouple are different faults, but
+     * both mean "this channel's temperature cannot be trusted", which is what
+     * the flag communicates upward. max6675.c logs the raw word so the two can
+     * still be told apart when diagnosing. */
+    *brew_fault  = !b.valid || b.open_circuit;
+    *steam_fault = !s.valid || s.open_circuit;
+
+    *brew_raw_c  = b.valid ? b.temp_c : 0.0f;
+    *steam_raw_c = s.valid ? s.temp_c : 0.0f;
+
+    return ESP_OK;
 }
+
+/* --- not yet wired ------------------------------------------------------- */
 
 void phal_heater_set(bool on)
 {
-    (void)on;
+    (void)on;   /* M2 */
 }
 
 void phal_pump_set_pct(uint8_t pct)
 {
-    (void)pct;
+    (void)pct;  /* M3 */
 }
 
 esp_err_t phal_read_weight(float *grams)
 {
-    *grams = 0.0f;
-    return ESP_ERR_NOT_SUPPORTED;
+    *grams = 0.0f;   /* M4 */
+    return ESP_OK;
 }
 
 void phal_scale_tare(void)
 {
+    /* M4 */
 }

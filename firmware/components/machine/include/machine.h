@@ -29,8 +29,12 @@ typedef struct {
     machine_mode_t mode;
     const char    *fault;        /* NULL when healthy; a stable code otherwise */
 
+    bool           sim;          /* true when the peripherals are simulated */
+
     float          brew_c;       /* offset applied */
     float          steam_c;      /* offset applied */
+    float          brew_raw_c;   /* straight off the sensor, for calibration */
+    float          steam_raw_c;
     float          setpoint_c;   /* active target, 0 when idle */
     float          heater_duty;  /* 0.0 .. 1.0 */
     uint8_t        pump_pct;

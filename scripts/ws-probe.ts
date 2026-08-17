@@ -38,8 +38,11 @@ const SHAPE: Record<string, string> = {
   t: "number",
   mode: "string",
   fault: "object", // null, or a string when latched
+  sim: "boolean",
   brew_c: "number",
   steam_c: "number",
+  brew_raw_c: "number",
+  steam_raw_c: "number",
   setpoint_c: "number",
   heater: "number",
   pump_pct: "number",

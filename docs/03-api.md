@@ -160,8 +160,11 @@ is purged when an eighth connects.
   "t": 184320,
   "mode": "brew",
   "fault": null,
+  "sim": false,
   "brew_c": 93.1,
   "steam_c": 118.4,
+  "brew_raw_c": 95.6,
+  "steam_raw_c": 118.4,
   "setpoint_c": 93.0,
   "heater": 0.42,
   "pump_pct": 68,
@@ -181,8 +184,11 @@ is purged when an eighth connects.
 | `t` | int | Milliseconds since boot. Monotonic; use it to order frames and detect gaps. |
 | `mode` | string | `idle`, `brew`, `steam`, or `fault` |
 | `fault` | string \| null | Fault code when latched, otherwise `null` |
+| `sim` | bool | **True when the peripherals are simulated.** The app must show this prominently — a plausible 93 °C that is actually a simulation is dangerous on a machine that heats water. |
 | `brew_c` | float | Bottom sensor, **offset applied** |
 | `steam_c` | float | Top sensor, **offset applied** |
+| `brew_raw_c` | float | Bottom sensor, **uncorrected**. For calibrating `brew_offset_c` against a reference thermometer without zeroing and restoring the offset. |
+| `steam_raw_c` | float | Top sensor, uncorrected |
 | `setpoint_c` | float | Active target for the current mode |
 | `heater` | float | Duty 0.0–1.0 |
 | `pump_pct` | int | Current pump power |
@@ -193,8 +199,10 @@ is purged when an eighth connects.
 | `shot.by` | string | `weight` or `time` |
 | `shot.target` | float | Grams or seconds |
 
-Sensor values are the **offset-corrected** ones. Raw readings are not exposed; the offset is
-applied at the point of reading so that exactly one number circulates through the system.
+`brew_c`/`steam_c` are the **offset-corrected** values — the offset is applied at the point of
+reading, so exactly one corrected number circulates through the controller, safety and the app.
+The `*_raw_c` pair is reported alongside purely for calibration and for judging sensor noise;
+nothing in the control path consumes it.
 
 ### Fault codes
 
@@ -204,7 +212,7 @@ applied at the point of reading so that exactly one number circulates through th
 | `overtemp_steam` | Top sensor above the hard ceiling |
 | `tc_open_brew` | Bottom thermocouple open circuit |
 | `tc_open_steam` | Top thermocouple open circuit |
-| `tc_implausible` | Reading ≤ 0 °C, above 300 °C (probe is rated to 250 °C), NaN, or an impossible jump |
+| `tc_implausible` | Reading ≤ 0 °C, above 300 °C (probe is rated to 250 °C), NaN, or a jump over 50 °C between samples |
 | `tc_stale` | No valid reading for over 2 s |
 | `runaway` | Full duty with no temperature rise |
 | `steam_forgotten` | Steam mode idle over 10 minutes |

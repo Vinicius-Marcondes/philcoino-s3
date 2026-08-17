@@ -90,6 +90,9 @@ curl -s "${BASE}/api/state" | grep -q '"pump_pct":0' \
   && ok "0% stays off" || bad "0 should mean off"
 
 echo "== simulated boiler heats =="
+if ! curl -s -m 10 "${BASE}/api/state" | grep -q '"sim":true'; then
+  echo "  skip  real hardware (sim=false) — nothing heats without the SSR (M2)"
+else
 before=$(curl -s "${BASE}/api/state" | sed -n 's/.*"brew_c":\([0-9.-]*\).*/\1/p')
 curl -s -X POST -H 'content-type: application/json' -d '{"mode":"brew"}' "${BASE}/api/mode" >/dev/null
 echo "  heating for 20 s from ${before} C ..."
@@ -100,6 +103,7 @@ awk -v a="$before" -v b="$after" 'BEGIN { exit !(b > a + 5) }' \
   && ok "boiler warmed" || bad "boiler did not warm (${before} -> ${after})"
 
 curl -s -X POST -H 'content-type: application/json' -d '{"mode":"idle"}' "${BASE}/api/mode" >/dev/null
+fi
 
 echo
 echo "${PASS} passed, ${FAIL} failed"

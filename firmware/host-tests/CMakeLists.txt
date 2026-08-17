@@ -33,3 +33,21 @@ add_executable(test_boiler
 target_include_directories(test_boiler PRIVATE ${HAL_DIR}/include)
 target_link_libraries(test_boiler PRIVATE m)
 add_test(NAME boiler COMMAND test_boiler)
+
+set(MACHINE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../components/machine)
+
+add_executable(test_max6675
+    test_max6675.c
+    ${HAL_DIR}/max6675_decode.c
+)
+target_include_directories(test_max6675 PRIVATE ${HAL_DIR}/include)
+target_link_libraries(test_max6675 PRIVATE m)
+add_test(NAME max6675 COMMAND test_max6675)
+
+add_executable(test_safety
+    test_safety.c
+    ${MACHINE_DIR}/safety.c
+)
+target_include_directories(test_safety PRIVATE ${MACHINE_DIR}/include)
+target_link_libraries(test_safety PRIVATE m)
+add_test(NAME safety COMMAND test_safety)
