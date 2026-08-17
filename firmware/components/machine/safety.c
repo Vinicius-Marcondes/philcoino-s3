@@ -102,6 +102,14 @@ const char *safety_check(safety_state_t *s, const safety_input_t *in,
         s->hot_running = false;
     }
 
+    /* 5b. Zero-cross lost while pumping. Only meaningful when we are actually
+     *     asking for pump power: a machine sitting idle has no zero crossings
+     *     to miss, and faulting on that would be noise. The driver has already
+     *     forced the gate low by the time this is reported. */
+    if (in->pumping && in->zc_lost) {
+        return "zc_lost";
+    }
+
     /* 6. Steam left on and forgotten. Tracked on dwell in steam mode, not on
      *    temperature, so it fires even if the thermostat is holding nicely. */
     if (in->steam_mode) {

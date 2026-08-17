@@ -1,5 +1,5 @@
 idf_component_register(
     SRCS "net.c" "json.c" "http_api.c" "ws_telemetry.c"
     INCLUDE_DIRS "include"
-    REQUIRES store machine esp_wifi esp_netif esp_event esp_http_server
+    REQUIRES store machine philcoino_hal esp_wifi esp_netif esp_event esp_http_server
 )

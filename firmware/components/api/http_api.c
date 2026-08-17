@@ -16,6 +16,9 @@
 #include "json_api.h"
 #include "machine.h"
 #include "sdkconfig.h"
+#if CONFIG_PHILCOINO_FAULT_INJECT
+#include "zc_probe.h"
+#endif
 
 static const char *TAG = "http";
 
@@ -273,6 +276,30 @@ static esp_err_t post_inject(httpd_req_t *req)
 }
 #endif
 
+#if CONFIG_PHILCOINO_FAULT_INJECT
+/* Measures the zero-cross signal without driving anything. The RobotDyn pulse
+ * polarity and width vary by board revision and are unverified in our docs, and
+ * the alternative to measuring is discovering the truth by firing a triac at
+ * the wrong moment. */
+static esp_err_t get_zc(httpd_req_t *req)
+{
+    zc_stats_t z;
+    if (zc_probe_run(1000, &z) != ESP_OK) {
+        return send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "probe failed");
+    }
+    char body[340];
+    snprintf(body, sizeof(body),
+             "{\"present\":%s,\"edges_per_s\":%.1f,\"rising\":%u,\"falling\":%u,"
+             "\"high_us_mean\":%u,\"gap_us_mean\":%u,\"gap_us_min\":%u,\"gap_us_max\":%u,"
+             "\"expect\":\"120 edges/s at 60Hz; ~16667us between same-polarity edges\"}",
+             z.present ? "true" : "false", (double)z.edges_per_s,
+             (unsigned)z.rising, (unsigned)z.falling, (unsigned)z.high_us_mean,
+             (unsigned)z.gap_us_mean, (unsigned)z.gap_us_min, (unsigned)z.gap_us_max);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, body);
+}
+#endif
+
 /* ---- registration ----------------------------------------------------- */
 
 static const httpd_uri_t k_routes[] = {
@@ -290,6 +317,7 @@ static const httpd_uri_t k_routes[] = {
     { .uri = "/api/shot/stop",       .method = HTTP_POST,  .handler = not_implemented },
 #if CONFIG_PHILCOINO_FAULT_INJECT
     { .uri = "/api/debug/inject",    .method = HTTP_POST,  .handler = post_inject },
+    { .uri = "/api/debug/zc",        .method = HTTP_GET,   .handler = get_zc },
 #endif
 };
 

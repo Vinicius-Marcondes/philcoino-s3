@@ -36,6 +36,10 @@ void phal_heater_set(bool on);
  * hard cap regardless of what is passed here. */
 void phal_pump_set_pct(uint8_t pct);
 
+/* True when the mains zero-cross signal has stopped. A gate left high with no
+ * zero crossings keeps the triac conducting, so this feeds the fault path. */
+bool phal_pump_zc_lost(void);
+
 /* Filtered weight in grams, already scaled and tared. */
 esp_err_t phal_read_weight(float *grams);
 

@@ -235,10 +235,18 @@ needs to know which polarity it is on. Decision rate is 60 Hz; 50 % power is 30 
 > roughly linearly from 50 → 90 %. If the pump is dead or erratic at low settings, the
 > full-cycle grouping is the first thing to check.
 
-> **Unverified — measure this on first bring-up.** The exact polarity and width of the ZC pulse
-> varies between RobotDyn board revisions, and no authoritative datasheet was found. Put a
-> scope or logic analyser on GPIO6 before trusting the interrupt edge configuration, and write
-> defensive debounce regardless.
+**MEASURED on this board** (M3, via `GET /api/debug/zc`):
+
+| Property | Value |
+| --- | --- |
+| Pulse rate | **120 /s** — one per mains half-cycle at 60 Hz, as expected |
+| Gap, same-polarity edges | **8335 µs** [8330–8343], i.e. very stable |
+| Pulse width (high) | **~480–540 µs** |
+| Output drive | **Push-pull** — works with no pull-up; adding one skews the width |
+
+> **If the probe ever reports no edges, check the pump switch before the wiring.** The dimmer's
+> mains sense is downstream of it, so with that switch off there are no zero crossings to
+> detect at all. That is what an initial zero reading turned out to mean here — not a fault.
 
 Safety behaviour:
 - DIM is driven **low before the zero-cross interrupt is armed**, so a reset can never leave

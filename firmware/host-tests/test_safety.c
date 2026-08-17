@@ -43,7 +43,7 @@ static safety_input_t healthy(uint32_t t_ms)
     safety_input_t in = {
         .brew_c = 22.0f, .steam_c = 23.0f,
         .brew_open = false, .steam_open = false,
-        .read_ok = true, .steam_mode = false,
+        .read_ok = true, .zc_lost = false, .pumping = false, .steam_mode = false,
         .heating = false, .duty = 0.0f, .now_ms = t_ms,
     };
     return in;
@@ -434,6 +434,22 @@ static void test_leaving_steam_mode_resets_the_dwell(void)
     CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
 }
 
+static void test_zc_lost_only_matters_while_pumping(void)
+{
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(1000);
+
+    /* Idle machine, no zero crossings: not a fault. Faulting here would trip
+     * every machine that simply is not using its pump. */
+    in.zc_lost = true; in.pumping = false;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+
+    /* Pumping with no zero crossings: the triac cannot be controlled. */
+    safety_reset(&st);
+    in.pumping = true;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), "zc_lost");
+}
+
 int main(void)
 {
     test_normal_operation_is_silent();
@@ -460,6 +476,7 @@ int main(void)
     test_runaway_when_full_duty_produces_no_rise();
     test_no_runaway_while_actually_heating();
     test_runaway_window_resets_when_duty_drops();
+    test_zc_lost_only_matters_while_pumping();
     test_steam_forgotten();
     test_leaving_steam_mode_resets_the_dwell();
 

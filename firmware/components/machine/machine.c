@@ -274,6 +274,8 @@ static void ctrl_task(void *arg)
                 .brew_open  = brew_fault,
                 .steam_open = steam_fault,
                 .read_ok    = (rerr == ESP_OK),
+                .zc_lost    = phal_pump_zc_lost(),
+                .pumping    = (pump_pct > 0),
                 .steam_mode = (mode == MACHINE_MODE_STEAM),
                 /* The duty we have BEEN applying, not the one about to be
                  * computed — runaway asks "has the heat we already commanded

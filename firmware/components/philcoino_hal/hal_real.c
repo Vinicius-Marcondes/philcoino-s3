@@ -12,6 +12,7 @@
 
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "ac_dimmer.h"
 #include "heater_ssr.h"
 #include "max6675.h"
 #include "pins.h"
@@ -37,21 +38,13 @@ esp_err_t phal_init(void)
      * to be a half-open steam valve, not this pin. The fix stands on its own
      * merits regardless.) A 10 kohm pull-down at the DIM input would cover the
      * pre-boot window, as fitted on the SSR. */
-    const gpio_config_t dim_off = {
-        .pin_bit_mask = BIT64(PIN_DIMMER_OUT),
-        .mode         = GPIO_MODE_OUTPUT,
-        .pull_down_en = GPIO_PULLDOWN_ENABLE,
-        .pull_up_en   = GPIO_PULLUP_DISABLE,
-        .intr_type    = GPIO_INTR_DISABLE,
-    };
-    err = gpio_config(&dim_off);
+    /* The dimmer driver drives DIM low before arming its interrupt. */
+    err = ac_dimmer_init();
     if (err != ESP_OK) {
         return err;
     }
-    gpio_set_level(PIN_DIMMER_OUT, 0);
-    ESP_LOGI(TAG, "dimmer DIM (GPIO%d) driven LOW — pump stays off until M3", PIN_DIMMER_OUT);
 
-    ESP_LOGI(TAG, "real hardware: thermocouples + heater SSR (pump/scale land in M3-M4)");
+    ESP_LOGI(TAG, "real hardware: thermocouples + heater SSR + pump dimmer (scale lands in M4)");
     return max6675_init();
 }
 
@@ -88,7 +81,12 @@ void phal_heater_set(bool on)
 
 void phal_pump_set_pct(uint8_t pct)
 {
-    (void)pct;  /* M3 */
+    ac_dimmer_set_pct(pct);
+}
+
+bool phal_pump_zc_lost(void)
+{
+    return ac_dimmer_zc_lost();
 }
 
 esp_err_t phal_read_weight(float *grams)

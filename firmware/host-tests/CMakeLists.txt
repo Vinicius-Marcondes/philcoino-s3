@@ -59,3 +59,10 @@ add_executable(test_pid
 target_include_directories(test_pid PRIVATE ${MACHINE_DIR}/include)
 target_link_libraries(test_pid PRIVATE m)
 add_test(NAME pid COMMAND test_pid)
+
+add_executable(test_psm
+    test_psm.c
+    ${HAL_DIR}/psm.c
+)
+target_include_directories(test_psm PRIVATE ${HAL_DIR}/include)
+add_test(NAME psm COMMAND test_psm)

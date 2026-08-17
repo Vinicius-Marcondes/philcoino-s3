@@ -71,6 +71,8 @@ typedef struct {
     bool     brew_open;   /* MAX6675 D2, or the reading was not valid */
     bool     steam_open;
     bool     read_ok;     /* the transaction itself succeeded */
+    bool     zc_lost;     /* mains zero-cross signal has stopped */
+    bool     pumping;     /* pump commanded above zero */
     bool     steam_mode;  /* selects which brew-probe ceiling applies */
     bool     heating;     /* heater duty > 0 — enables the runaway check */
     float    duty;        /* commanded heater duty, 0.0 .. 1.0 */
