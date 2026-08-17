@@ -53,6 +53,25 @@ addressing the wrong cause entirely. It is a good tool for **ranking** options a
 other and a bad one for **absolute** predictions.
 **When:** Every time it is used. Treat its numbers as relative, then measure.
 
+### `pump_min_pct` = 50 is confirmed usable, not proven minimal
+**Why:** At 50 % the pump delivers 2.30 g/s, which is ample, so we chose not to probe below it.
+The physical threshold where flow actually starts is still unknown. Only matters if a gentler
+preinfusion is ever wanted.
+**When:** If M5 or M7 profiling wants flow below 2.3 g/s. Lower the floor in config and
+re-measure with `scripts/pump-step.ts`.
+
+### Flow rate needs its own smoothing, separate from weight
+**Why:** Weight is clean — 0.22 g noise band — but differentiating it produces **±0.3 g/s of
+phantom flow on a stationary scale**. Weight can be trusted directly; flow cannot.
+**When:** M5, where flow rate drives the shot display and possibly the stop decision.
+
+### Moving the load cell or its cables invalidates calibration
+**Why:** Cable tension pulls on the cell body. Repositioning the scale under the machine shifted
+the reading enough to need a full recalibration. The factor came back within 0.07 %, so the
+sensor is sound — but the tare and factor must both be redone after any mechanical change.
+**When:** After moving the scale, rerouting its cable, or anything that changes what the cell
+is resting on.
+
 ### HX711 runs at 10 SPS, not 80
 **Why:** RATE is grounded on this breakout. 100 ms between samples is 0.2 g of quantisation at
 2 g/s, plus ~400 ms of settling after a step. Fine for espresso; the constraint shows up when
