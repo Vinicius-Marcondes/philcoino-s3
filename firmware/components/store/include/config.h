@@ -38,6 +38,7 @@ typedef struct {
     float   shot_target_g;
     float   shot_target_s;
     float   scale_factor;       /* HX711 counts per gram                  */
+    int32_t scale_offset;       /* tare, in raw counts                    */
     float   stop_lead_g;        /* stop early to allow for drip           */
 
     /* PID gains, continuous-time units — see temp_pid.h. In config rather than

@@ -14,7 +14,12 @@
 #include "config_store.h"
 #include "esp_log.h"
 #include "json_api.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "hx711.h"
 #include "machine.h"
+#include "phal.h"
+#include "scale_filter.h"
 #include "sdkconfig.h"
 #if CONFIG_PHILCOINO_FAULT_INJECT
 #include "zc_probe.h"
@@ -189,10 +194,76 @@ static esp_err_t post_pump(httpd_req_t *req)
     return post_command(req, &cmd);
 }
 
+/* Averages several readings rather than taking one. A tare from a single
+ * sample bakes in whatever noise that sample happened to carry, and the tare
+ * is the reference every later weight is measured against. */
+static int32_t average_raw(int n)
+{
+    int64_t sum = 0;
+    for (int i = 0; i < n; i++) {
+        sum += phal_scale_raw();
+        vTaskDelay(pdMS_TO_TICKS(120));   /* one HX711 conversion at 10 SPS */
+    }
+    return (int32_t)(sum / n);
+}
+
 static esp_err_t post_tare(httpd_req_t *req)
 {
-    const machine_cmd_t cmd = { .type = MACHINE_CMD_TARE };
-    return post_command(req, &cmd);
+    if (!phal_scale_present()) {
+        return send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                          "no scale readings — is the HX711 connected?");
+    }
+    philcoino_config_t c;
+    config_store_get(&c);
+    c.scale_offset = average_raw(8);
+    if (config_store_save(&c) != ESP_OK) {
+        return send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "save failed");
+    }
+    machine_config_changed();
+
+    char body[128];
+    snprintf(body, sizeof(body), "{\"ok\":true,\"offset\":%ld}", (long)c.scale_offset);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, body);
+}
+
+static esp_err_t post_calibrate(httpd_req_t *req)
+{
+    char body[128];
+    if (read_body(req, body, sizeof(body)) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    double known = 0.0;
+    if (!json_get_number(body, "known_g", &known)) {
+        return send_error(req, HTTPD_400_BAD_REQUEST, "expected {\"known_g\":...}");
+    }
+    if (!phal_scale_present()) {
+        return send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no scale readings");
+    }
+
+    philcoino_config_t c;
+    config_store_get(&c);
+    const int32_t at_mass = average_raw(8);
+
+    float factor = 0.0f;
+    if (!scale_derive_factor(at_mass, c.scale_offset, (float)known, &factor)) {
+        /* Almost always means the mass is not actually on the cell. Saying so
+         * beats storing a factor that makes every later reading absurd. */
+        return send_error(req, HTTPD_400_BAD_REQUEST,
+                          "reading unchanged from tare — is the weight on the scale?");
+    }
+    c.scale_factor = factor;
+    if (config_store_save(&c) != ESP_OK) {
+        return send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "save failed");
+    }
+    machine_config_changed();
+
+    char out[192];
+    snprintf(out, sizeof(out),
+             "{\"ok\":true,\"scale_factor\":%.3f,\"offset\":%ld,\"raw_at_mass\":%ld}",
+             (double)factor, (long)c.scale_offset, (long)at_mass);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, out);
 }
 
 static esp_err_t post_clear_fault(httpd_req_t *req)
@@ -277,6 +348,30 @@ static esp_err_t post_inject(httpd_req_t *req)
 #endif
 
 #if CONFIG_PHILCOINO_FAULT_INJECT
+/* Raw scale state, and the ACTUAL conversion rate — RATE is strapped on the
+ * breakout and we would otherwise be assuming 10 SPS from convention. */
+static esp_err_t get_scale(httpd_req_t *req)
+{
+    const uint32_t c0 = hx711_conversions();
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    const uint32_t c1 = hx711_conversions();
+
+    philcoino_config_t cfg;
+    config_store_get(&cfg);
+    float g = 0.0f;
+    phal_read_weight(&g);
+
+    char body[256];
+    snprintf(body, sizeof(body),
+             "{\"present\":%s,\"conversions_per_s\":%u,\"raw\":%ld,"
+             "\"offset\":%ld,\"factor\":%.3f,\"grams\":%.2f}",
+             phal_scale_present() ? "true" : "false", (unsigned)(c1 - c0),
+             (long)phal_scale_raw(), (long)cfg.scale_offset,
+             (double)cfg.scale_factor, (double)g);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, body);
+}
+
 /* Measures the zero-cross signal without driving anything. The RobotDyn pulse
  * polarity and width vary by board revision and are unverified in our docs, and
  * the alternative to measuring is discovering the truth by firing a triac at
@@ -312,12 +407,13 @@ static const httpd_uri_t k_routes[] = {
     { .uri = "/api/scale/tare",      .method = HTTP_POST,  .handler = post_tare },
     { .uri = "/api/fault/clear",     .method = HTTP_POST,  .handler = post_clear_fault },
     /* M4 / M5 */
-    { .uri = "/api/scale/calibrate", .method = HTTP_POST,  .handler = not_implemented },
+    { .uri = "/api/scale/calibrate", .method = HTTP_POST,  .handler = post_calibrate },
     { .uri = "/api/shot/start",      .method = HTTP_POST,  .handler = not_implemented },
     { .uri = "/api/shot/stop",       .method = HTTP_POST,  .handler = not_implemented },
 #if CONFIG_PHILCOINO_FAULT_INJECT
     { .uri = "/api/debug/inject",    .method = HTTP_POST,  .handler = post_inject },
     { .uri = "/api/debug/zc",        .method = HTTP_GET,   .handler = get_zc },
+    { .uri = "/api/debug/scale",     .method = HTTP_GET,   .handler = get_scale },
 #endif
 };
 

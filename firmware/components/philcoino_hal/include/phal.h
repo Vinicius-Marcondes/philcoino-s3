@@ -46,4 +46,9 @@ esp_err_t phal_read_weight(float *grams);
 /* Zero the scale at the current reading. */
 void phal_scale_tare(void);
 
+/* Raw plumbing between the scale task (core 1) and everything else. */
+void    phal_scale_publish_raw(int32_t raw);
+int32_t phal_scale_raw(void);
+bool    phal_scale_present(void);
+
 #endif /* PHILCOINO_PHAL_H */

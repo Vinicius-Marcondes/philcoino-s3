@@ -11,7 +11,9 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "phal.h"
+#include "hx711.h"
 #include "safety.h"
+#include "scale_filter.h"
 #include "temp_controller.h"
 
 static const char *TAG = "machine";
@@ -35,6 +37,16 @@ static const char *TAG = "machine";
 #define MANUAL_MAX_SECONDS  300u
 
 #define CTRL_CORE             0
+/* The scale lives on the OTHER core. Its HX711 read sits in a critical
+ * section, and portENTER_CRITICAL() disables interrupts on the calling core
+ * only — so keeping it off core 0 means it can never delay the zero-cross
+ * ISR. At 10 SPS the read is ~0.55 ms/s, so this is cheap insurance rather
+ * than a necessity, but it removes the interaction instead of bounding it. */
+#define SCALE_CORE            1
+#define SCALE_PRIO            3
+/* HX711 at 10 SPS: poll faster than that so no conversion waits long, but not
+ * so fast that we spin. */
+#define SCALE_POLL_MS        20
 #define CTRL_PRIO            10
 #define HEATER_PRIO           9
 #define CMD_QUEUE_LEN         8
@@ -442,6 +454,26 @@ static void heater_task(void *arg)
     }
 }
 
+/* Core 1. Polls the HX711, filters, and publishes. Deliberately does nothing
+ * else: this is the only task allowed to hold a critical section for tens of
+ * microseconds, and giving it other work would make that harder to reason
+ * about. */
+static void scale_task(void *arg)
+{
+    (void)arg;
+    median3_t filt;
+    median3_reset(&filt);
+
+    TickType_t wake = xTaskGetTickCount();
+    for (;;) {
+        int32_t raw;
+        if (hx711_read(&raw) == ESP_OK) {
+            phal_scale_publish_raw(median3_push(&filt, raw));
+        }
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(SCALE_POLL_MS));
+    }
+}
+
 esp_err_t machine_start(void)
 {
     config_store_get(&s_cfg);
@@ -477,6 +509,12 @@ esp_err_t machine_start(void)
                                 HEATER_PRIO, NULL, CTRL_CORE) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
+#if !CONFIG_PHILCOINO_SIM
+    if (xTaskCreatePinnedToCore(scale_task, "scale", 2560, NULL,
+                                SCALE_PRIO, NULL, SCALE_CORE) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+#endif
 
     return ESP_OK;
 }

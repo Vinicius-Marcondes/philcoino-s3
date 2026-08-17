@@ -66,3 +66,11 @@ add_executable(test_psm
 )
 target_include_directories(test_psm PRIVATE ${HAL_DIR}/include)
 add_test(NAME psm COMMAND test_psm)
+
+add_executable(test_scale
+    test_scale.c
+    ${HAL_DIR}/scale_filter.c
+)
+target_include_directories(test_scale PRIVATE ${HAL_DIR}/include)
+target_link_libraries(test_scale PRIVATE m)
+add_test(NAME scale COMMAND test_scale)

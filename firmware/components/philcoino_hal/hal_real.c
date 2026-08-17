@@ -11,9 +11,12 @@
 #include "phal.h"
 
 #include "driver/gpio.h"
+#include "config_store.h"
 #include "esp_log.h"
 #include "ac_dimmer.h"
 #include "heater_ssr.h"
+#include "hx711.h"
+#include "scale_filter.h"
 #include "max6675.h"
 #include "pins.h"
 
@@ -44,7 +47,12 @@ esp_err_t phal_init(void)
         return err;
     }
 
-    ESP_LOGI(TAG, "real hardware: thermocouples + heater SSR + pump dimmer (scale lands in M4)");
+    err = hx711_init();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    ESP_LOGI(TAG, "real hardware: thermocouples + heater SSR + pump dimmer + scale");
     return max6675_init();
 }
 
@@ -89,13 +97,42 @@ bool phal_pump_zc_lost(void)
     return ac_dimmer_zc_lost();
 }
 
+/* Latest filtered raw reading, published by the scale task on core 1 and read
+ * by the control loop on core 0. int32 writes are atomic on this target, so a
+ * plain volatile is enough — no lock needed for a single word. */
+static volatile int32_t s_scale_raw;
+static volatile bool    s_scale_seen;
+
+void phal_scale_publish_raw(int32_t raw)
+{
+    s_scale_raw  = raw;
+    s_scale_seen = true;
+}
+
+int32_t phal_scale_raw(void)
+{
+    return s_scale_raw;
+}
+
+bool phal_scale_present(void)
+{
+    return s_scale_seen;
+}
+
 esp_err_t phal_read_weight(float *grams)
 {
-    *grams = 0.0f;   /* M4 */
+    if (!s_scale_seen) {
+        *grams = 0.0f;
+        return ESP_ERR_NOT_FOUND;      /* no conversion yet: absent or unpowered */
+    }
+    philcoino_config_t cfg;
+    config_store_get(&cfg);
+    *grams = scale_to_grams(s_scale_raw, cfg.scale_offset, cfg.scale_factor);
     return ESP_OK;
 }
 
 void phal_scale_tare(void)
 {
-    /* M4 */
+    /* Handled by the API layer, which averages several readings. A tare taken
+     * from one sample would bake in whatever noise that sample carried. */
 }

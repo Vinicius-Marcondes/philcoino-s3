@@ -40,6 +40,7 @@ void config_set_defaults(philcoino_config_t *cfg)
     cfg->shot_target_s = 30.0f;
 
     cfg->scale_factor = 1.0f;   /* uncalibrated; 1.0 rather than 0 so nothing divides by zero */
+    cfg->scale_offset = 0;
     cfg->stop_lead_g  = 0.0f;   /* unmeasured until a few real shots exist (M5) */
 
     /* Seeded from the MEASURED plant (M2): 18 s dead time, 0.63 C/s per unit
