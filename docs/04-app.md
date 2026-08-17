@@ -192,6 +192,10 @@ Three things the machine grew after this document was written, now in the app:
   string — `zc_lost` meaning "the pump switch is probably off" is not something to rediscover
   while standing at a stopped machine.
 - **Steam PID fields** in Settings, separate from the brew set.
+- **A preinfusion on/off switch.** The firmware disables preinfusion with a duration of zero —
+  `shot.c` falls straight through to extraction — but exposing only the number means the user has
+  to *know* that 0 is the off switch. The toggle writes it for them and remembers the duration to
+  restore, so no config field and no migration were needed for it.
 
 One thing in this spec that is **not** built: the pump slider referenced under *Safety note*
 below. Manual pump control has no place in the three screens, and `/api/pump` is a

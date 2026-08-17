@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
 import type { Config } from "../../api/types";
@@ -66,6 +66,32 @@ function Field({
   );
 }
 
+/** A labelled switch. Used where a setting is genuinely on/off rather than a
+ *  number, so the user is not expected to know that some magic value disables
+ *  a feature. */
+function Toggle({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  const t = useTheme();
+  return (
+    <View style={s.field}>
+      <View style={{ flex: 1 }}>
+        <Text style={[s.label, { color: t.text }]}>{label}</Text>
+        {hint ? <Text style={[s.hint, { color: t.dim }]}>{hint}</Text> : null}
+      </View>
+      <Switch value={value} onValueChange={onChange} />
+    </View>
+  );
+}
+
 export default function Settings() {
   const t = useTheme();
   const cfg = useMachine((x) => x.config);
@@ -78,6 +104,16 @@ export default function Settings() {
   useEffect(() => setHostText(host), [host]);
 
   const set = (k: Key) => (v: number) => patch({ [k]: v } as Partial<Config>);
+
+  /* Preinfusion is disabled by a duration of zero — that is how the firmware
+   * reads it, and shot.c falls straight through to extraction. Exposing only
+   * the number would mean the user had to KNOW that 0 is the off switch, so the
+   * toggle writes it for them and remembers what to restore. */
+  const preinfusionOn = (cfg?.preinfusion_s ?? 0) > 0;
+  const [lastPreinfusionS, setLastPreinfusionS] = useState(6);
+  useEffect(() => {
+    if (cfg && cfg.preinfusion_s > 0) setLastPreinfusionS(cfg.preinfusion_s);
+  }, [cfg?.preinfusion_s]);
 
   return (
     <Screen>
@@ -121,8 +157,26 @@ export default function Settings() {
 
         <Card>
           <Text style={[s.h, { color: t.text }]}>Shot</Text>
-          <Field label="Preinfusion power" value={cfg?.preinfusion_pct} onCommit={set("preinfusion_pct")} suffix="%" />
-          <Field label="Preinfusion time" value={cfg?.preinfusion_s} onCommit={set("preinfusion_s")} suffix="s" />
+          <Toggle
+            label="Preinfusion"
+            hint="Wets the puck at low power before extraction proper."
+            value={preinfusionOn}
+            onChange={(on) => patch({ preinfusion_s: on ? lastPreinfusionS || 6 : 0 })}
+          />
+          <Field
+            label="Preinfusion power"
+            value={cfg?.preinfusion_pct}
+            onCommit={set("preinfusion_pct")}
+            editable={preinfusionOn}
+            suffix="%"
+          />
+          <Field
+            label="Preinfusion time"
+            value={cfg?.preinfusion_s}
+            onCommit={set("preinfusion_s")}
+            editable={preinfusionOn}
+            suffix="s"
+          />
           <Field label="Extraction power" value={cfg?.extract_pct} onCommit={set("extract_pct")} suffix="%" />
           <Field label="Default target" value={cfg?.shot_target_g} onCommit={set("shot_target_g")} suffix="g" />
           <Field
