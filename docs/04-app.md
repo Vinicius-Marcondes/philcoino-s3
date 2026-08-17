@@ -158,6 +158,11 @@ Hand-rolled, roughly forty lines — no library warrants a dependency here.
 - On return to `active`, reconnect **immediately** without waiting out the backoff, and refetch
   `/api/state` so the UI is correct before the first frame arrives.
 - The connection dot reflects real socket state. It never shows green optimistically.
+- **Green open, amber only on the first attempt, red once an attempt has failed**, with
+  `machine off` in the status line. Switching the machine off is a STATE, not an error: it
+  belongs in the header, not in a banner that has to be dismissed. Background refetches are
+  therefore silent — only an explicit reload, or a command the user actually pressed, may raise
+  one.
 
 ### Telemetry rate
 

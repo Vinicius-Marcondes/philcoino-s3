@@ -12,10 +12,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useMachine, type Connection } from "../store/machine";
 import { state, useTheme } from "../theme";
 
+/* Amber is only for the first attempt, when we genuinely do not know yet. Once
+ * an attempt has failed the machine is not answering, and saying so in red is
+ * more useful than an optimistic amber that never resolves. */
 const DOT: Record<Connection, string> = {
   open: state.ok,
   connecting: state.warn,
-  retrying: state.warn,
+  retrying: state.bad,
   offline: state.bad,
 };
 
@@ -34,7 +37,12 @@ export function Header({ title }: { title?: string }) {
       <Text style={[s.headerText, { color: t.text }]} numberOfLines={1}>
         {title ?? host}
       </Text>
-      {connection === "retrying" ? <ActivityIndicator size="small" color={t.dim} /> : null}
+      {connection === "connecting" ? <ActivityIndicator size="small" color={t.dim} /> : null}
+      {/* A machine that is switched off is a STATE, not an error — it belongs
+          in the status line, not in a banner that has to be dismissed. */}
+      {connection === "retrying" || connection === "offline" ? (
+        <Text style={[s.status, { color: state.bad }]}>machine off</Text>
+      ) : null}
       {/* A plausible 93 C that is actually a simulation is dangerous on a
           machine that heats water, so this is loud rather than subtle. */}
       {sim ? (
@@ -130,6 +138,7 @@ export const s = StyleSheet.create({
   },
   dot: { width: 10, height: 10, borderRadius: 5 },
   headerText: { flex: 1, fontSize: 15, fontVariant: ["tabular-nums"] },
+  status: { fontSize: 13, fontWeight: "600" },
   simBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 },
   simText: { fontSize: 11, fontWeight: "700", color: "#000" },
 

@@ -36,7 +36,9 @@ interface MachineState {
   setHost: (host: string) => Promise<void>;
   connect: () => void;
   disconnect: () => void;
-  refreshConfig: () => Promise<void>;
+  /** loud: surface failures as a banner. Background refetches stay quiet —
+   *  a machine that is switched off is a STATE, not an error. */
+  refreshConfig: (loud?: boolean) => Promise<void>;
 
   setMode: (mode: SelectableMode) => Promise<void>;
   startShot: (target?: number) => Promise<void>;
@@ -141,7 +143,7 @@ export const useMachine = create<MachineState>((set, get) => {
         .state(host)
         .then((t) => set((s) => ({ telemetry: s.telemetry ?? t })))
         .catch(() => undefined);
-      get().refreshConfig().catch(() => undefined);
+      get().refreshConfig().catch(() => undefined);   /* quiet: see above */
 
       const ws = new WebSocket(wsUrl(host));
       socket = ws;
@@ -175,11 +177,15 @@ export const useMachine = create<MachineState>((set, get) => {
       set({ connection: "offline" });
     },
 
-    refreshConfig: async () => {
+    refreshConfig: async (loud = false) => {
       try {
         set({ config: await api.config(get().host) });
       } catch (e) {
-        fail(e);
+        /* Silent by default. This runs on every reconnect attempt, so raising a
+         * banner here meant switching the machine off produced an endless
+         * stream of errors for something the connection dot already says
+         * plainly. Only an explicit "reload" should be able to complain. */
+        if (loud) fail(e);
       }
     },
 

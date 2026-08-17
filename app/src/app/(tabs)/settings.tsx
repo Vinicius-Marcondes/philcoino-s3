@@ -228,7 +228,7 @@ export default function Settings() {
           <Field label="kd" value={cfg?.pid_steam_kd} onCommit={set("pid_steam_kd")} />
         </Card>
 
-        <Button label="Reload from machine" onPress={refresh} />
+        <Button label="Reload from machine" onPress={() => refresh(true)} />
       </Body>
     </Screen>
   );
