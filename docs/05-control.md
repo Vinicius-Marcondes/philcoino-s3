@@ -429,12 +429,18 @@ that needs pressure and flow sensors this machine does not have.
 
 ### Filtering versus latency
 
-The scale runs at 80 SPS. Heavier smoothing means less jitter but more lag, and lag directly
+The scale runs at **10 SPS** (RATE grounded on this breakout, measured not assumed).
+Heavier smoothing means less jitter but more lag, and lag directly
 costs you accuracy on the stop decision — the filter delay adds straight onto `stop_lead_g`.
 
-Start with a short median-then-moving-average (3–5 samples, ~40–60 ms of lag) and derive flow
-rate by differentiating the filtered signal. Only reach for a Kalman filter if the simple
-version proves noisy in practice.
+At 10 SPS every averaged sample is 100 ms of lag — 0.2 g at 2 g/s — so filtering is expensive
+here in a way it would not be at 80 SPS. **Median-of-3 only**, which kills single-sample spikes
+for one sample of delay. Measured noise band is 0.22 g, and the load cell is mechanically
+isolated from the machine, so pump vibration does not couple in.
+
+Flow rate is the part that needs more care: differentiating a 0.22 g noise band produces
+±0.3 g/s of phantom flow on a stationary scale. Weight is clean enough to use directly; flow
+will need its own smoothing at M5.
 
 ---
 

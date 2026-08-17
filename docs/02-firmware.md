@@ -56,7 +56,7 @@ the pure half holds the rules worth testing and the other half holds the platfor
 | --- | --- | --- | --- | --- |
 | `ctrl` | 0 | 10 | 250 ms | read both thermocouples, tick the controller, set heater duty |
 | `heater` | 0 | 9 | 10 ms | slow-PWM the SSR against duty over a 1 s window |
-| `scale` | 0 | 8 | ~12 ms | HX711 at 80 SPS, filter, derive flow rate |
+| `scale` | **1** | 3 | 20 ms | HX711 at 10 SPS, median-of-3, publish raw |
 | ZC ISR | 0 | ISR | 120 Hz | PSM decision — IRAM-resident |
 | `httpd` | 1 | 5 | — | REST, via `httpd_config_t.core_id = 1` |
 | `telemetry` | 1 | 4 | 100 ms | snapshot state, push a WebSocket frame |
@@ -326,8 +326,14 @@ At ~2 µs per half-bit the whole read is around 55 µs, giving roughly 25× marg
 budget. `portENTER_CRITICAL` disables interrupts on the current core only, which is enough to
 stop a task switch or same-core ISR from stretching a pulse past the limit.
 
-> **The one real core-0 contention point.** `scale` shares core 0 with the zero-cross ISR, so
-> its critical section will occasionally delay a firing decision. PSM tolerates this far better
+> **Moved to core 1 in M4.** This originally sat on core 0 and was called the one real
+> contention point, because `portENTER_CRITICAL()` would occasionally delay the zero-cross ISR.
+> Once M3 actually put that ISR on core 0, the cheaper answer was to move the scale instead:
+> the critical section only disables interrupts on the *calling* core, so the interaction is
+> removed rather than bounded. At 10 SPS the read is ~0.55 ms/s, so this is insurance, not
+> rescue — but it costs nothing.
+>
+> (Historic note, kept because the reasoning still applies if anything moves back: PSM tolerates this far better
 > than phase control would — a late decision still conducts a whole clean half-cycle rather
 > than a mistimed partial one. Leave a comment in the code saying so, and if it ever does bite,
 > the fix is to drive the HX711 clock from a GPTimer state machine instead.

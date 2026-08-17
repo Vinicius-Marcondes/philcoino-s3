@@ -132,15 +132,36 @@ reported.
 
 ---
 
-## M4 — Scale
+## M4 — Scale ✅ (firmware)
 
-- `hx711` driver at 80 SPS with the critical-section read
-- Median-then-moving-average filter, flow rate by differentiation
-- Tare and two-point calibration, both persisted
-- Scale tab
+- [x] `hx711` driver, critical-section read, **on core 1** so it cannot delay the ZC ISR
+- [x] Median-of-3 filter — deliberately light, see below
+- [x] Tare and two-point calibration, both persisted in NVS
+- [x] `pump_min_pct` confirmed usable at 50 %
+- [ ] Scale tab — **app pass**
 
-**Done when** the scale reads a known mass correctly after calibration and survives a power
-cycle with its calibration intact.
+### Measured
+
+| | |
+| --- | --- |
+| Sample rate | **11 conv/s** — confirms 10 SPS, not the 80 the docs assumed |
+| Scale factor | 663.972 counts/g |
+| **Reproducibility across a physical move** | **0.07 %** (664.465 → 663.972) |
+| Noise band | 0.22 g |
+| Return to zero after removing the mass | +0.28 g |
+| Calibration survives power cycle | yes |
+| Flow at 50 % pump | **2.30 g/s** |
+
+The reproducibility figure is the strongest evidence here. Two independent calibrations, with
+the cell repositioned and its cables rerouted in between, agreed to better than a tenth of a
+percent. Reading back the mass you calibrated *against* only proves the arithmetic round-trips.
+
+**`pump_min_pct` = 50 is confirmed usable, not proven minimal.** 50 % delivers 2.30 g/s, which
+is ample; we chose not to probe below it. If a gentler preinfusion is ever wanted, the floor can
+be lowered and re-measured.
+
+**The load cell is mechanically isolated** — it sits on a support around the drip tray without
+touching the machine, so pump vibration does not couple into the reading. Worth preserving.
 
 ---
 

@@ -258,6 +258,12 @@ Safety behaviour:
 
 ### HX711 — load cell amplifier
 
+> **The load cell is mechanically isolated from the machine.** It sits on a support that
+> straddles the drip tray without touching the chassis, so pump vibration does not couple into
+> the reading. That is a deliberate choice and worth preserving — bolting the cell to the frame
+> would put a mechanical shaker in direct contact with a microvolt-level sensor, and no amount
+> of filtering fully recovers from that. Measured noise band is 0.22 g.
+
 24-bit ADC under the cup, for brew-by-weight.
 
 - DOUT goes low when a conversion is ready
@@ -266,8 +272,10 @@ Safety behaviour:
   25 total = channel A gain 128, 26 = channel B gain 32, 27 = channel A gain 64
 - **PD_SCK held high for more than 60 µs powers the chip down.** This is also how you
   deliberately power it down.
-- Run at **80 SPS** (RATE pin high), not the default 10 — stopping accurately on weight needs
-  the sample rate.
+- **This board runs at 10 SPS** — RATE is grounded, as most cheap breakouts ship. Measured at
+  11 conversions/s rather than assumed. 100 ms between samples is 0.2 g of quantisation at
+  2 g/s, and ~400 ms of settling after a step. Fine for espresso; it bounds brew-by-weight, and
+  lifting the RATE pin is a solder job if M5 proves it too coarse.
 
 The 60 µs constraint is why the read runs inside a critical section; see
 [02-firmware](02-firmware.md#hx711).
