@@ -60,10 +60,22 @@ preinfusion is ever wanted.
 **When:** If M5 or M7 profiling wants flow below 2.3 g/s. Lower the floor in config and
 re-measure with `scripts/pump-step.ts`.
 
-### Flow rate needs its own smoothing, separate from weight
-**Why:** Weight is clean — 0.22 g noise band — but differentiating it produces **±0.3 g/s of
-phantom flow on a stationary scale**. Weight can be trusted directly; flow cannot.
-**When:** M5, where flow rate drives the shot display and possibly the stop decision.
+### Flow rate needs its own smoothing, separate from weight — CONFIRMED, and worse than expected
+**Why:** Weight is clean and monotonic. Flow is not. Measured during a real 80 g pour at
+4.64 g/s, the reported `flow_gs` swung **−0.31 to 6.50 around a 4.62 mean — about ±40 %**.
+Sample-to-sample weight delta had a 0.613 g standard deviation, which at 10 SPS reads as 6 g/s
+of apparent noise. Differentiating a 0.22 g band at 100 ms intervals simply cannot produce a
+usable rate without smoothing.
+**When:** M5. Weight can drive the stop decision directly; flow needs a filter before it is
+shown or used for anything.
+
+### Drip after the pump stops is ~4 g, and it scales with flow rate
+**Why:** Measured: stopped at 80.61 g, settled at **84.65 g**. On an 80 g pour that is 5 %; on a
+36 g shot the same 4 g would be **11 % overshoot** — ask for 36, get 40. This is what
+`stop_lead_g` is for, and it is far larger than a guess would have suggested.
+**Caveat:** measured with FREE FLOW and no puck. A real shot is pressurised, so bleed-down after
+the pump stops will differ — probably more. Re-measure with a puck before trusting the number.
+**When:** M5, before brew-by-weight can be accurate.
 
 ### Moving the load cell or its cables invalidates calibration
 **Why:** Cable tension pulls on the cell body. Repositioning the scale under the machine shifted

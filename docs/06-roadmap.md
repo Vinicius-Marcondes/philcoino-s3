@@ -151,6 +151,9 @@ reported.
 | Return to zero after removing the mass | +0.28 g |
 | Calibration survives power cycle | yes |
 | Flow at 50 % pump | **2.30 g/s** |
+| Flow at 90 % pump | **4.64 g/s** (~12 % above linear) |
+| Stop precision at target | 0.61 g late |
+| **Drip after stop** | **+4.04 g** — free flow, no puck |
 
 The reproducibility figure is the strongest evidence here. Two independent calibrations, with
 the cell repositioned and its cables rerouted in between, agreed to better than a tenth of a
