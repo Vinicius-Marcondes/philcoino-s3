@@ -213,6 +213,50 @@ setpoint, which is precisely what derivative action on a plant with stored-energ
 overshoot provides. **Kd earns its place here** — earlier notes suggesting it might be
 optional were written before this was measured.
 
+### Shipped gains, and how they were reached
+
+```
+kp 0.05   ki 0.0004   kd 0.40   kff 0.60
+derivative filter 3 s     steam override band 65 C
+```
+
+Chosen by simulating the measured plant, then re-checking the survivors against
+plants that *differ* from it (+50 % dead time, ±25 % thermal mass, quantisation
+noise), then corrected twice by hardware. Measured results:
+
+| Test | Result |
+| --- | --- |
+| Holding 93 °C | **93.09 °C mean, ±0.6 °C**, 4 % duty |
+| Setpoint step 93 → 96 | tracked in 46 s, overshoot **+1.5 °C**, no derivative kick |
+| Steam margin, steady state | 41 °C below the ceiling |
+
+Three things hardware taught us that the model did not:
+
+1. **The derivative must be filtered.** Unfiltered, sensor quantisation alone
+   destabilises the loop — 0.25 °C over a 0.25 s sample reads as 1 °C/s, duty
+   bounces randomly and averages ~50 %, and the simulated boiler reached 110 °C.
+   A 3 s filter costs nothing against 18 s of dead time.
+2. **The steam probe is a hard constraint on brew mode.** At full duty it runs
+   68 °C ahead of the boiler and hit its 140 °C ceiling while brew was still
+   20 °C below setpoint — brew mode could not reach setpoint at all. Solved with
+   an override selector; see below.
+3. **The model under-predicted peak steam twice.** It said 121.9 °C where the
+   machine gave 136.75 °C, because the gradient keeps widening 15–20 s after
+   duty is cut rather than the 8 s assumed. The override band was sized from
+   measurement, not from the model.
+
+> At the maximum settable setpoint of 96 °C, a step overshoots to ~97.5 °C —
+> only 2.5 °C under the cutoff. Comfortable at 93–94 °C; tight at 96.
+
+### The steam override selector
+
+The PID asks for duty based on the brew probe; a limiter throttles as the steam
+probe approaches its ceiling; the lower of the two wins. Self-balancing, because
+throttling shrinks the gradient — warm-up slows down instead of faulting.
+
+Inactive in steam mode, where the steam probe *is* the controlled variable and
+an override would fight itself.
+
 ### Tuning
 
 **No gains are specified here, deliberately.** They depend on boiler mass, insulation, element
