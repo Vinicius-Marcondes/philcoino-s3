@@ -26,7 +26,7 @@ re-running `expo run:ios --device` re-signs it.
 ## Discovery and connection
 
 **No Bonjour library.** iOS routes `.local` hostnames through mDNSResponder at the OS level, so
-`fetch('http://philcoino.local/api/state')` and `new WebSocket('ws://philcoino.local/ws')`
+`fetch('http://philcoino-s3.local/api/state')` and `new WebSocket('ws://philcoino-s3.local/ws')`
 resolve against the ESP32's own mDNS responder without any discovery code. That removes
 `react-native-zeroconf` and the native module it drags in from the project entirely.
 
@@ -59,14 +59,14 @@ ios: {
 
 The iOS Local Network permission prompt is documented as firing inconsistently across recent
 iOS versions. So the host is a **persisted, user-editable field**, defaulting to
-`philcoino.local`, stored in AsyncStorage.
+`philcoino-s3.local`, stored in AsyncStorage.
 
 A raw IP address bypasses both the Local Network permission and ATS entirely, which makes it a
 genuinely reliable fallback rather than a workaround. If `.local` misbehaves, typing
 `192.168.1.x` will work.
 
 > **Measured against the real device during M0:** `.local` resolution is resolver-specific, not
-> universal. `curl` and macOS resolve `philcoino.local` fine because they call `getaddrinfo`,
+> universal. `curl` and macOS resolve `philcoino-s3.local` fine because they call `getaddrinfo`,
 > but **Bun's WebSocket client silently fails** on it — it uses its own resolver, never consults
 > mDNS, and the socket simply never opens with no error. `scripts/ws-probe.ts` works around this
 > by resolving with `dns.lookup()` first and connecting by IP.
@@ -86,7 +86,7 @@ The default screen and the one that matters.
 
 ```
 ┌─────────────────────────────┐
-│  ●  philcoino.local         │   connection dot: green / amber / red
+│  ●  philcoino-s3.local         │   connection dot: green / amber / red
 ├─────────────────────────────┤
 │                             │
 │      93.1 °C                │   brew temp, large

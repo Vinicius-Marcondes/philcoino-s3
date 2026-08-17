@@ -412,7 +412,7 @@ sensibly.
 0. **Check supply rails with a meter, before connecting any signal to the ESP32.** Every
    peripheral's VCC must read **3.3 V**, not 5 V. This is the one mistake here that quietly
    destroys GPIO pins rather than announcing itself.
-1. **Board alone** — flash, confirm USB console, confirm Wi-Fi and `philcoino.local`.
+1. **Board alone** — flash, confirm USB console, confirm Wi-Fi and `philcoino-s3.local`.
 2. **Thermocouples** — both read room temperature. Unplug one and confirm the open-circuit flag
    is detected.
 3. **Scale** — reads zero, responds to a known mass, calibrates.

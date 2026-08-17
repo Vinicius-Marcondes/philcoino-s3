@@ -15,7 +15,7 @@ import type { Config, SelectableMode, Telemetry } from "../api/types";
 export type Connection = "connecting" | "open" | "retrying" | "offline";
 
 const HOST_KEY = "philcoino.host";
-export const DEFAULT_HOST = "philcoino.local";
+export const DEFAULT_HOST = "philcoino-s3.local";
 
 /* Backoff with jitter. The floor is short because the common case is the
  * machine rebooting after a flash and coming back in seconds; the ceiling stops

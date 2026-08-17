@@ -15,7 +15,7 @@
 
 import { lookup } from "node:dns/promises";
 
-const host = process.argv[2] ?? "philcoino.local";
+const host = process.argv[2] ?? "philcoino-s3.local";
 const pct = Number(process.argv[3]);
 const seconds = Math.min(Number(process.argv[4] ?? 3), 8);   // hard cap
 

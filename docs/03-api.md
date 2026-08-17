@@ -4,7 +4,19 @@
 TypeScript types file in the app and one C serialiser in the firmware. Change one, change all
 three, in the same commit.
 
-Base URL: `http://philcoino.local` (mDNS hostname `philcoino`, service `_http._tcp`, port 80).
+Base URL: `http://philcoino-s3.local` (mDNS hostname `philcoino-s3`, service `_http._tcp`,
+port 80).
+
+> The name is `philcoino-s3`, not `philcoino`, and the reason is worth knowing. Something else
+> on the network already answered to the bare name, so Bonjour's conflict resolution renamed the
+> device to `philcoino-2.local` at boot. The machine was then unreachable under the name every
+> client had been told to use — **silently**, because the rename happens device-side and nothing
+> reports it. If a `.local` name ever stops working, check what the service record actually
+> points at before suspecting the client:
+>
+> ```sh
+> dns-sd -L "Philcoino Espresso" _http._tcp local
+> ```
 
 No authentication, no TLS, no versioning. Local network only, one user. JSON throughout,
 `Content-Type: application/json`.
@@ -298,7 +310,7 @@ fault is still present — a thermocouple that is still open cannot be cleared p
 
 ## WebSocket
 
-`ws://philcoino.local/ws`
+`ws://philcoino-s3.local/ws`
 
 **Server-push only.** The server sends telemetry at 10 Hz; the client sends nothing but
 protocol-level pongs. Commands go over REST. This keeps the firmware trivial — no request
@@ -390,12 +402,12 @@ When `fault` is non-null, the heater and pump are off and stay off until
 
 The device advertises:
 
-- hostname `philcoino` → resolvable as `philcoino.local`
+- hostname `philcoino-s3` → resolvable as `philcoino-s3.local`
 - service `_http._tcp` on port 80
 - TXT records: `fw` (firmware version), `dev` (`philcoino-s3`)
 
 iOS resolves `.local` names through mDNSResponder at the OS level, so the app needs no Bonjour
-library — a plain `fetch()` or `WebSocket` against `philcoino.local` works, provided the
+library — a plain `fetch()` or `WebSocket` against `philcoino-s3.local` works, provided the
 Info.plist keys in [04-app](04-app.md) are present.
 
 ## Keeping the three copies in sync

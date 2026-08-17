@@ -13,7 +13,7 @@
 
 import { lookup } from "node:dns/promises";
 
-const host = process.argv[2] ?? "philcoino.local";
+const host = process.argv[2] ?? "philcoino-s3.local";
 const outPath = process.argv[3] ?? "telemetry.csv";
 const seconds = Number(process.argv[4] ?? 180);
 

@@ -8,7 +8,7 @@
 
 set -uo pipefail
 
-HOST="${1:-philcoino.local}"
+HOST="${1:-philcoino-s3.local}"
 BASE="http://${HOST}"
 PASS=0
 FAIL=0

@@ -8,7 +8,7 @@
 
 import { lookup } from "node:dns/promises";
 
-const host = process.argv[2] ?? "philcoino.local";
+const host = process.argv[2] ?? "philcoino-s3.local";
 const SECONDS = 5;
 
 /* Bun's WebSocket client does not resolve .local names — it uses its own

@@ -17,10 +17,17 @@ config PHILCOINO_WIFI_PASSWORD
 
 config PHILCOINO_HOSTNAME
     string "mDNS hostname"
-    default "philcoino"
+    default "philcoino-s3"
     help
         Advertised over mDNS, so the machine is reachable as
         <hostname>.local without knowing its IP.
+
+        Deliberately NOT the bare "philcoino": something else on the
+        network already answered to that, so Bonjour conflict resolution
+        renamed the device to philcoino-2.local at boot. The machine then
+        was not reachable under the name every client had been told to
+        use, and nothing reported it — the rename is silent and happens
+        device-side. Pick a name nothing will contest.
 
 config PHILCOINO_SIM
     bool "Simulate hardware"

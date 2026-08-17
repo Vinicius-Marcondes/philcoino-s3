@@ -25,7 +25,7 @@ import { writeFileSync } from "node:fs";
 /* How much room a setpoint must leave under whatever ceiling is armed. */
 const REQUIRED_HEADROOM_C = 10;
 
-const host = process.argv[2] ?? "philcoino.local";
+const host = process.argv[2] ?? "philcoino-s3.local";
 const setpoint = Number(process.argv[3]);
 const outPath = process.argv[4] ?? `steam-${setpoint}.csv`;
 

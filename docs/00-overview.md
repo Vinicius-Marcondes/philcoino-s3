@@ -46,7 +46,7 @@ version of this project grew and then had to carry.
        │MAX6675 │ │ scale │ │heater│ │ pump  │
        └────────┘ └───────┘ └──────┘ └───────┘
                                                     ┌──────────────┐
-                        philcoino.local  ◄──────────┤  iOS app     │
+                        philcoino-s3.local  ◄──────────┤  iOS app     │
                         HTTP + WebSocket            └──────────────┘
 ```
 

@@ -30,7 +30,7 @@ Three things the implementation taught us, now recorded in [02-firmware.md](02-f
   M2 changes one constructor call.
 
 - [x] ESP-IDF project, `sdkconfig.defaults`, partition table, both cores' tasks spawned
-- [x] Wi-Fi station, mDNS advertising `philcoino.local`
+- [x] Wi-Fi station, mDNS advertising `philcoino-s3.local`
 - [x] `GET /api/state`, `GET`/`PATCH /api/config`, NVS-backed config store
 - [x] Remaining contract endpoints answering 501, so the API surface is visible
 - [x] WebSocket telemetry pushing at 10 Hz via `httpd_queue_work`
@@ -39,8 +39,12 @@ Three things the implementation taught us, now recorded in [02-firmware.md](02-f
 - [x] On-device verification
 - [x] Expo app: connection handling, host override, Live tab — **built, not yet run on device**
 
-**Done when** a bare ESP32-S3 with nothing wired to it appears as `philcoino.local`,
-`curl http://philcoino.local/api/state` returns JSON, and telemetry streams at 10 Hz.
+**Done when** a bare ESP32-S3 with nothing wired to it appears as `philcoino-s3.local`,
+`curl http://philcoino-s3.local/api/state` returns JSON, and telemetry streams at 10 Hz.
+
+> Originally `philcoino`. Something else on the network answered to that name, so the device
+> silently renamed itself to `philcoino-2.local` and was unreachable under the name every client
+> had been told to use. Found only when the app could not connect. See docs/03-api.md.
 
 This milestone is worth doing carefully. Everything after it is easier if the plumbing is
 solid, and all of it can be built on a desk with no machine present.

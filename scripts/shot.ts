@@ -13,7 +13,7 @@
 
 import { lookup } from "node:dns/promises";
 
-const host = process.argv[2] ?? "philcoino.local";
+const host = process.argv[2] ?? "philcoino-s3.local";
 const target = Number(process.argv[3] ?? 30);
 
 if (!Number.isFinite(target) || target <= 0 || target > 200) {

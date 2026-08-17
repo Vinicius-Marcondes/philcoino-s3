@@ -89,7 +89,7 @@ Native, no hardware, no ESP-IDF. Covers the config clamping rules and the boiler
 bun scripts/ws-probe.ts              # 10 Hz telemetry + contract check
 ```
 
-Both take an optional hostname if `philcoino.local` does not resolve.
+Both take an optional hostname if `philcoino-s3.local` does not resolve.
 
 ### App
 
