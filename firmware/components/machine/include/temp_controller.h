@@ -48,8 +48,15 @@ struct temp_controller_s {
     void *state;
 };
 
-/* M0 placeholder. Not a serious controller — it exists to prove the seam and
- * to give the simulator something to do. */
+/* The real controller (M2). Gains come from config, so tuning does not need a
+ * reflash. See temp_pid.h and docs/05-control.md. */
+temp_controller_t *temp_controller_pid(void);
+
+/* M0/M1 placeholder, kept for bring-up and for A/B comparison during tuning.
+ *
+ * NOT usable at production limits: it runs full duty right up to setpoint and
+ * then cuts, and this boiler coasts ~7 C on stored element energy. From a 93 C
+ * setpoint that lands on the 100 C cutoff and faults on every warm-up. */
 temp_controller_t *temp_controller_bangbang(void);
 
 #endif /* PHILCOINO_TEMP_CONTROLLER_H */

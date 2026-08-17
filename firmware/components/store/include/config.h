@@ -20,9 +20,9 @@
 #define PHILCOINO_PUMP_CAP_MAX_PCT   90
 
 #define PHILCOINO_BREW_SETPOINT_MIN  20.0f
-#define PHILCOINO_BREW_SETPOINT_MAX  105.0f   /* below the 110 C brew cutoff */
+#define PHILCOINO_BREW_SETPOINT_MAX  96.0f    /* 4 C under the 100 C brew cutoff */
 #define PHILCOINO_STEAM_SETPOINT_MIN 100.0f
-#define PHILCOINO_STEAM_SETPOINT_MAX 160.0f   /* below the 165 C steam cutoff */
+#define PHILCOINO_STEAM_SETPOINT_MAX 137.0f   /* 3 C under the 140 C steam cutoff */
 #define PHILCOINO_OFFSET_ABS_MAX     20.0f
 
 typedef struct {
@@ -39,6 +39,13 @@ typedef struct {
     float   shot_target_s;
     float   scale_factor;       /* HX711 counts per gram                  */
     float   stop_lead_g;        /* stop early to allow for drip           */
+
+    /* PID gains, continuous-time units — see temp_pid.h. In config rather than
+     * compiled in, so tuning does not need a reflash per iteration. */
+    float   pid_kp;             /* duty per °C          */
+    float   pid_ki;             /* duty per (°C·s)      */
+    float   pid_kd;             /* duty per (°C/s)      */
+    float   pid_kff;            /* duty per unit pump   */
 } philcoino_config_t;
 
 /* Factory defaults.

@@ -449,7 +449,7 @@ esp_err_t machine_start(void)
         return ESP_ERR_NO_MEM;
     }
 
-    s_ctrl = temp_controller_bangbang();
+    s_ctrl = temp_controller_pid();
     ESP_ERROR_CHECK(s_ctrl->api->init(s_ctrl));
     ESP_LOGI(TAG, "controller: %s", s_ctrl->api->name);
 

@@ -82,6 +82,10 @@ char *json_config(const philcoino_config_t *c)
     cJSON_AddNumberToObject(root, "shot_target_s",    round_to(c->shot_target_s, 2));
     cJSON_AddNumberToObject(root, "scale_factor",     round_to(c->scale_factor, 4));
     cJSON_AddNumberToObject(root, "stop_lead_g",      round_to(c->stop_lead_g, 2));
+    cJSON_AddNumberToObject(root, "pid_kp",           round_to(c->pid_kp, 4));
+    cJSON_AddNumberToObject(root, "pid_ki",           round_to(c->pid_ki, 5));
+    cJSON_AddNumberToObject(root, "pid_kd",           round_to(c->pid_kd, 4));
+    cJSON_AddNumberToObject(root, "pid_kff",          round_to(c->pid_kff, 4));
 
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -127,6 +131,10 @@ esp_err_t json_apply_config_patch(const char *body, philcoino_config_t *cfg)
     patch_f(root,  "shot_target_s",    &cfg->shot_target_s);
     patch_f(root,  "scale_factor",     &cfg->scale_factor);
     patch_f(root,  "stop_lead_g",      &cfg->stop_lead_g);
+    patch_f(root,  "pid_kp",           &cfg->pid_kp);
+    patch_f(root,  "pid_ki",           &cfg->pid_ki);
+    patch_f(root,  "pid_kd",           &cfg->pid_kd);
+    patch_f(root,  "pid_kff",          &cfg->pid_kff);
 
     cJSON_Delete(root);
     return ESP_OK;

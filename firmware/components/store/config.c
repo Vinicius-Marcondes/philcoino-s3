@@ -41,6 +41,34 @@ void config_set_defaults(philcoino_config_t *cfg)
 
     cfg->scale_factor = 1.0f;   /* uncalibrated; 1.0 rather than 0 so nothing divides by zero */
     cfg->stop_lead_g  = 0.0f;   /* unmeasured until a few real shots exist (M5) */
+
+    /* Seeded from the MEASURED plant (M2): 18 s dead time, 0.63 C/s per unit
+     * duty. Ziegler-Nichols would give Kp ~0.106 and ~25% overshoot; against
+     * 7 C of headroom under the cutoff that faults on every warm-up, so these
+     * are deliberately detuned to roughly half.
+     *
+     * Chosen by simulating the measured plant across a grid and then checking
+     * the survivors against plants that differ from what we measured — because
+     * the real one will. These hold under +50% dead time, +/-25% thermal mass,
+     * and sensor quantisation noise. Cold start peaks 94.3 C against a 100 C
+     * cutoff and settles exactly on setpoint in about 2.5 minutes.
+     *
+     *   kp  0.05   -> 20 C of error commands full duty
+     *   ki  0.0002 -> deliberately small. At 0.001 the integral accumulates
+     *                 during the long approach and pushes the peak past the
+     *                 cutoff: simulated 100.6 C, i.e. a fault on every warm-up.
+     *   kd  0.40   -> backs power off early enough to absorb the ~7 C of
+     *                 stored-energy overshoot. Safe only because the derivative
+     *                 is filtered — see PID_DERIV_TAU_S in temp_pid.c.
+     *   kff 0.60   -> at full pump, ~60% duty of anticipated cold-water load
+     *
+     * Faster gains exist (kp 0.10 / kd 1.0 reaches setpoint 25 s sooner) but
+     * degrade worse when the dead time is longer than measured, which is the
+     * parameter we know least precisely. Slow and boring wins here. */
+    cfg->pid_kp  = 0.05f;
+    cfg->pid_ki  = 0.0002f;
+    cfg->pid_kd  = 0.40f;
+    cfg->pid_kff = 0.60f;
 }
 
 void config_clamp(philcoino_config_t *cfg)
@@ -77,6 +105,13 @@ void config_clamp(philcoino_config_t *cfg)
     }
 
     cfg->stop_lead_g = clampf(cfg->stop_lead_g, 0.0f, 20.0f);
+
+    /* Generous bounds — tuning needs room — but not unbounded: a negative gain
+     * inverts the loop into a heater that runs away from setpoint. */
+    cfg->pid_kp  = clampf(cfg->pid_kp,  0.0f, 1.0f);
+    cfg->pid_ki  = clampf(cfg->pid_ki,  0.0f, 0.1f);
+    cfg->pid_kd  = clampf(cfg->pid_kd,  0.0f, 20.0f);
+    cfg->pid_kff = clampf(cfg->pid_kff, 0.0f, 1.0f);
 }
 
 uint8_t config_resolve_pump_pct(const philcoino_config_t *cfg, int pct)

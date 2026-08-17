@@ -4,9 +4,9 @@
  *
  * The WebSocket pushes at 10 Hz, which is 30x what HTTP polling managed and the
  * only way to see anything shorter than a few seconds. Every characterisation
- * and tuning run should go through this rather than through curl — polling at
- * 0.33 Hz is what made an earlier trace look like the brew probe lagged by tens
- * of seconds when it actually lagged by three.
+ * and tuning run should go through this rather than through curl: 0.33 Hz
+ * polling produced two wrong conclusions in a row — a phantom 5.5 C sensor dip
+ * that does not exist, and a dead-time estimate off by a factor of five.
  *
  * Prints a live summary and a step-response fit at the end.
  */

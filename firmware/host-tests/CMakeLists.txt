@@ -51,3 +51,11 @@ add_executable(test_safety
 target_include_directories(test_safety PRIVATE ${MACHINE_DIR}/include)
 target_link_libraries(test_safety PRIVATE m)
 add_test(NAME safety COMMAND test_safety)
+
+add_executable(test_pid
+    test_pid.c
+    ${MACHINE_DIR}/temp_pid.c
+)
+target_include_directories(test_pid PRIVATE ${MACHINE_DIR}/include)
+target_link_libraries(test_pid PRIVATE m)
+add_test(NAME pid COMMAND test_pid)
