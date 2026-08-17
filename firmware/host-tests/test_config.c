@@ -52,9 +52,16 @@ static void test_defaults_uncalibrated(void)
     /* Calibration is per-machine; we must not ship someone else's numbers. */
     CHECK_EQF(c.brew_offset_c, 0.0f);
     CHECK_EQF(c.steam_offset_c, 0.0f);
-    CHECK_EQF(c.stop_lead_g, 0.0f);
     /* But scale_factor must never be zero — weight divides by it. */
     CHECK(fabsf(c.scale_factor) > 1e-6f);
+
+    /* stop_lead_g is NOT in that list, deliberately. It is not per-machine
+     * calibration — it is plumbing draining after the pump quits. Defaulting it
+     * to 0 would mean every machine pours long until somebody tuned it.
+     *
+     * 2 g is the WITH-A-PUCK figure, which is how the machine actually runs.
+     * Free flow drips 4.04 g; using that would leave every real shot ~2 g light. */
+    CHECK_EQF(c.stop_lead_g, 2.0f);
 }
 
 static void test_pump_cap_is_hard(void)

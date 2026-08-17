@@ -383,9 +383,15 @@ being rounded away. Details and the rationale are in
 
 All live in `safety.c`. All force heater duty to 0, pump to 0, and latch a fault.
 
+Over-temperature is **mode-aware**, and the values below are the shipped ones — an earlier
+version of this table said 110/165 and was never updated. Offsets are clamped to ±20 °C, so no
+offset can hide a real over-temperature.
+
 | Interlock | Trigger |
 | --- | --- |
-| Over-temperature | brew > 110 °C or steam > 165 °C, pre-offset |
+| Over-temperature, brewing | brew probe > **100 °C** |
+| Over-temperature, boiler hot | brew probe > **140 °C** — applies while steaming, while cooling down, and until a boiler that has been steaming comes back under 95 °C. Keyed to the BOILER, not the mode: a hot boiler is hot whichever mode is selected, and keying it to the mode latched a fault on every exit from steam. |
+| Over-temperature, steam probe | steam probe > **140 °C**, all modes |
 | Thermocouple open | MAX6675 bit 2 set |
 | Implausible reading | ≤ 0 °C, NaN, above 300 °C, or a > 50 °C jump between samples. The FTARB03-K probes are rated to 250 °C, so anything past 300 °C is a dead sensor, not a hot boiler. |
 | Sensor stale | no valid reading for > 2 s |

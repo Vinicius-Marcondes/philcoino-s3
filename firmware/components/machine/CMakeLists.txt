@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "machine.c" "temp_bangbang.c" "temp_pid.c" "safety.c"
+    SRCS "machine.c" "temp_bangbang.c" "temp_pid.c" "safety.c" "shot.c"
     INCLUDE_DIRS "include"
     REQUIRES store philcoino_hal esp_timer esp_system
 )

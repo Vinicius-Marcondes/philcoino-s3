@@ -7,6 +7,7 @@
 
 #include "api.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,8 +20,10 @@
 #include "hx711.h"
 #include "machine.h"
 #include "phal.h"
+#include "safety.h"
 #include "scale_filter.h"
 #include "sdkconfig.h"
+#include "shot.h"
 #if CONFIG_PHILCOINO_FAULT_INJECT
 #include "zc_probe.h"
 #endif
@@ -266,6 +269,125 @@ static esp_err_t post_calibrate(httpd_req_t *req)
     return httpd_resp_sendstr(req, out);
 }
 
+/* Stopping is by WEIGHT ONLY — see shot.h. The `by` field is still accepted so
+ * an app written against the original contract gets a clear answer rather than
+ * a silently different behaviour. */
+static esp_err_t post_shot_start(httpd_req_t *req)
+{
+    char body[128];
+    if (read_body(req, body, sizeof(body)) != ESP_OK) {
+        return ESP_FAIL;
+    }
+
+    char by[16];
+    if (json_get_string(body, "by", by, sizeof(by)) && strcmp(by, "weight") != 0) {
+        return send_error(req, HTTPD_400_BAD_REQUEST,
+                          "only \"weight\" is supported; brew-by-time was dropped");
+    }
+
+    philcoino_config_t c;
+    config_store_get(&c);
+
+    double target = (double)c.shot_target_g;      /* omitted -> configured default */
+    (void)json_get_number(body, "target", &target);
+    if (target <= 0.0 || target > 200.0) {
+        return send_error(req, HTTPD_400_BAD_REQUEST, "target must be 0-200 g");
+    }
+
+    machine_snapshot_t s;
+    machine_get_snapshot(&s);
+    if (s.mode == MACHINE_MODE_FAULT) {
+        return send_status(req, HTTP_409_CONFLICT, "fault latched, clear it first");
+    }
+    if (s.mode != MACHINE_MODE_BREW) {
+        return send_status(req, HTTP_409_CONFLICT, "brew mode required");
+    }
+    if (s.shot_active) {
+        return send_status(req, HTTP_409_CONFLICT, "a shot is already running");
+    }
+    if (!phal_scale_present()) {
+        /* Weight is the only stop condition now, so starting without a scale
+         * means starting something that can only end on the 60 s abort. */
+        return send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                          "no scale readings — is the HX711 connected?");
+    }
+
+    const machine_cmd_t cmd = {
+        .type = MACHINE_CMD_SHOT_START, .target_g = (float)target,
+    };
+    if (machine_post_command(&cmd) != ESP_OK) {
+        return send_status(req, HTTP_503_BUSY, "machine busy");
+    }
+
+    /* Off temperature warns but does not block — during commissioning,
+     * refusing to pull a shot is the more obstructive failure. */
+    const bool temp_ok = fabsf(s.brew_c - s.setpoint_c) <= SHOT_TEMP_TOLERANCE_C;
+
+    char out[224];
+    snprintf(out, sizeof(out),
+             "{\"ok\":true,\"by\":\"weight\",\"target\":%.2f,\"stop_at\":%.2f,"
+             "\"temp_ok\":%s,\"warning\":%s}",
+             target, (double)shot_cut_weight_g(&c, (float)target),
+             temp_ok ? "true" : "false",
+             temp_ok ? "null" : "\"boiler off setpoint\"");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, out);
+}
+
+/* Idempotent by contract: stopping when nothing is running succeeds and does
+ * nothing. The machine makes that decision, not this handler. */
+static esp_err_t post_shot_stop(httpd_req_t *req)
+{
+    const machine_cmd_t cmd = { .type = MACHINE_CMD_SHOT_STOP };
+    return post_command(req, &cmd);
+}
+
+/* Pump cold water through a steam-hot boiler until it can brew again.
+ *
+ * Explicitly requested, never automatic — the pump does not start on its own,
+ * which is the rule that came out of putting 350 ml through the machine during
+ * M3. Bounded three ways inside the control task: a target temperature, a 90 s
+ * cap, and an early abort if the boiler stops cooling. */
+static esp_err_t post_cooldown(httpd_req_t *req)
+{
+    machine_snapshot_t s;
+    machine_get_snapshot(&s);
+    if (s.mode == MACHINE_MODE_FAULT) {
+        return send_status(req, HTTP_409_CONFLICT, "fault latched, clear it first");
+    }
+    if (s.mode == MACHINE_MODE_COOLDOWN) {
+        return send_status(req, HTTP_409_CONFLICT, "already cooling down");
+    }
+
+    philcoino_config_t c;
+    config_store_get(&c);
+    const float target = c.brew_setpoint_c + 3.0f;   /* COOLDOWN_MARGIN_C */
+    if (s.brew_c <= target) {
+        /* Not an error — there is simply nothing to do, and running the pump
+         * anyway would waste water and cool below setpoint. */
+        char out[160];
+        snprintf(out, sizeof(out),
+                 "{\"ok\":true,\"cooling\":false,\"brew_c\":%.2f,\"target_c\":%.2f,"
+                 "\"note\":\"already at brew temperature\"}",
+                 (double)s.brew_c, (double)target);
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, out);
+    }
+
+    const machine_cmd_t cmd = { .type = MACHINE_CMD_COOLDOWN };
+    if (machine_post_command(&cmd) != ESP_OK) {
+        return send_status(req, HTTP_503_BUSY, "machine busy");
+    }
+
+    char out[192];
+    snprintf(out, sizeof(out),
+             "{\"ok\":true,\"cooling\":true,\"brew_c\":%.2f,\"target_c\":%.2f,"
+             "\"pump_pct\":%u,\"max_s\":90}",
+             (double)s.brew_c, (double)target, (unsigned)c.extract_pct);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, out);
+}
+
 static esp_err_t post_clear_fault(httpd_req_t *req)
 {
     const machine_cmd_t cmd = { .type = MACHINE_CMD_CLEAR_FAULT };
@@ -309,15 +431,6 @@ static esp_err_t post_heater(httpd_req_t *req)
         .manual = { .duty = (float)duty, .seconds = (uint32_t)seconds },
     };
     return post_command(req, &cmd);
-}
-
-/* Endpoints the contract defines but M0 cannot honour. Answering 501 rather
- * than 404 keeps the full API surface visible and makes the milestone
- * boundary explicit to the app. */
-static esp_err_t not_implemented(httpd_req_t *req)
-{
-    return send_error(req, HTTPD_501_METHOD_NOT_IMPLEMENTED,
-                      "not implemented until a later milestone");
 }
 
 #if CONFIG_PHILCOINO_FAULT_INJECT
@@ -372,6 +485,29 @@ static esp_err_t get_scale(httpd_req_t *req)
     return httpd_resp_sendstr(req, body);
 }
 
+/* Which over-temperature cutoffs are actually ARMED.
+ *
+ * Swapping limit sets is a one-line edit in machine.c that is easy to forget to
+ * revert, and the difference is invisible from outside until something faults —
+ * or fails to. Read this before trusting a steam run to be protected. */
+static esp_err_t get_limits(httpd_req_t *req)
+{
+    safety_limits_t l;
+    machine_get_limits(&l);
+    const bool production = (l.steam_max_c >= SAFETY_MAX_STEAM_C) &&
+                            (l.brew_max_c  >= SAFETY_BREW_MAX_BREW_C);
+    char body[256];
+    snprintf(body, sizeof(body),
+             "{\"brew_max_c\":%.1f,\"brew_max_when_hot_c\":%.1f,\"steam_max_c\":%.1f,"
+             "\"production\":%s,\"note\":\"%s\"}",
+             (double)l.brew_max_c, (double)l.brew_max_steam_c, (double)l.steam_max_c,
+             production ? "true" : "false",
+             production ? "production limits"
+                        : "COMMISSIONING limits — tighter than production");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, body);
+}
+
 /* Measures the zero-cross signal without driving anything. The RobotDyn pulse
  * polarity and width vary by board revision and are unverified in our docs, and
  * the alternative to measuring is discovering the truth by firing a triac at
@@ -406,14 +542,15 @@ static const httpd_uri_t k_routes[] = {
     { .uri = "/api/heater",          .method = HTTP_POST,  .handler = post_heater },
     { .uri = "/api/scale/tare",      .method = HTTP_POST,  .handler = post_tare },
     { .uri = "/api/fault/clear",     .method = HTTP_POST,  .handler = post_clear_fault },
-    /* M4 / M5 */
+    { .uri = "/api/cooldown",        .method = HTTP_POST,  .handler = post_cooldown },
     { .uri = "/api/scale/calibrate", .method = HTTP_POST,  .handler = post_calibrate },
-    { .uri = "/api/shot/start",      .method = HTTP_POST,  .handler = not_implemented },
-    { .uri = "/api/shot/stop",       .method = HTTP_POST,  .handler = not_implemented },
+    { .uri = "/api/shot/start",      .method = HTTP_POST,  .handler = post_shot_start },
+    { .uri = "/api/shot/stop",       .method = HTTP_POST,  .handler = post_shot_stop },
 #if CONFIG_PHILCOINO_FAULT_INJECT
     { .uri = "/api/debug/inject",    .method = HTTP_POST,  .handler = post_inject },
     { .uri = "/api/debug/zc",        .method = HTTP_GET,   .handler = get_zc },
     { .uri = "/api/debug/scale",     .method = HTTP_GET,   .handler = get_scale },
+    { .uri = "/api/debug/limits",    .method = HTTP_GET,   .handler = get_limits },
 #endif
 };
 

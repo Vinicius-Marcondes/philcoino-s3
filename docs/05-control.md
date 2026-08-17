@@ -318,7 +318,16 @@ and which setpoint applies.
 | Mode | Controlled sensor | Typical setpoint |
 | --- | --- | --- |
 | Brew | bottom | ~93 °C |
-| Steam | top | ~135 °C |
+| Steam | top | **130 °C** (10 °C under the 140 °C cutoff) |
+
+The bottom probe's ceiling while the boiler is hot was **130 °C — exactly the steam setpoint**.
+The two probes converge as the boiler soaks (measured 1.75 °C apart at rest), so a sustained
+steam hold walked the bottom probe straight into its own limit. Now 140 °C: one vessel, one
+hazard, and the top probe already sat there.
+
+That ceiling is keyed to the **boiler**, not the mode. It stays in force after steam ends, until
+the boiler comes back under 95 °C. Keying it to the mode meant every exit from steam — including
+simply switching the machine off — latched `overtemp_brew` on the first tick.
 
 The **uncontrolled sensor still gets a hard ceiling**. In steam mode the loop is watching the
 top sensor, so nothing else would notice the bottom running away — and vice versa. Both

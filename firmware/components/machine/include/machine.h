@@ -14,12 +14,19 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "safety.h"
 #include "sdkconfig.h"
 
 typedef enum {
     MACHINE_MODE_IDLE = 0,
     MACHINE_MODE_BREW,
     MACHINE_MODE_STEAM,
+    /* Pumping cold water through a steam-hot boiler to get back to brew
+     * temperature. A real mode rather than a flag, because while cooling the
+     * boiler is legitimately above 100 C and needs the relaxed ceiling — run as
+     * "idle" it would latch overtemp_brew immediately, which is the very
+     * failure cooldown exists to fix. Heater is forced off throughout. */
+    MACHINE_MODE_COOLDOWN,
     MACHINE_MODE_FAULT,
     /* Open-loop heater at a fixed duty, for step tests and for driving a known
      * power while exercising interlocks. Time-limited and self-cancelling; the
@@ -49,8 +56,27 @@ typedef struct {
 
     bool           shot_active;
     uint32_t       shot_elapsed_ms;
-    const char    *shot_by;      /* "weight" | "time" */
-    float          shot_target;
+    const char    *shot_by;      /* always "weight" — see shot.h */
+    float          shot_target;  /* grams asked for, not the early-stop point */
+    /* What the stop decision runs on: per-tick gains, each limited to what the
+     * pump could actually pour. A knock cannot push this to target. */
+    float          shot_delivered_g;
+    /* What the scale literally says, relative to the shot's zero. Keeps
+     * updating AFTER the shot ends, on purpose: watching the drip land is how
+     * stop_lead_g gets tuned. Reads negative once the cup is lifted.
+     *
+     * Equal to shot_delivered_g on a clean shot; the GAP between them is the
+     * size of whatever disturbed the cell. */
+    float          shot_net_g;
+    /* True if any tick had to be clipped as physically impossible. */
+    bool           shot_disturbed;
+    /* False when the boiler was more than SHOT_TEMP_TOLERANCE_C off setpoint at
+     * the moment the shot started. Advisory: it never blocks a shot. */
+    bool           shot_temp_ok;
+    /* Why the last shot ended — "target", "timeout", "scale_stalled",
+     * "stopped", "fault", or "none" before the first shot. Survives the shot so
+     * the app can report an outcome rather than just watching active go false. */
+    const char    *shot_last_end;
 } machine_snapshot_t;
 
 typedef enum {
@@ -59,6 +85,9 @@ typedef enum {
     MACHINE_CMD_CLEAR_FAULT,
     MACHINE_CMD_TARE,
     MACHINE_CMD_MANUAL_DUTY,
+    MACHINE_CMD_SHOT_START,
+    MACHINE_CMD_SHOT_STOP,
+    MACHINE_CMD_COOLDOWN,      /* start; any mode command cancels it */
 } machine_cmd_type_t;
 
 typedef struct {
@@ -70,6 +99,7 @@ typedef struct {
             float    duty;         /* 0.0 .. 1.0 */
             uint32_t seconds;      /* clamped; 0 cancels */
         } manual;
+        float          target_g;   /* shot target, in the cup */
     };
 } machine_cmd_t;
 
@@ -87,6 +117,14 @@ esp_err_t machine_post_command(const machine_cmd_t *cmd);
 /* Re-read settings from the config store. Called after a successful PATCH so
  * a new setpoint takes effect without a reboot. */
 void machine_config_changed(void);
+
+/* The over-temperature cutoffs currently ARMED.
+ *
+ * Which limit set is compiled in is a one-line edit that is easy to forget to
+ * revert, and the difference between a commissioning set and the production one
+ * is invisible from outside until something faults — or fails to. Exposed so it
+ * can be read back rather than assumed. */
+void machine_get_limits(safety_limits_t *out);
 
 #if CONFIG_PHILCOINO_FAULT_INJECT
 /* TESTING ONLY — see CONFIG_PHILCOINO_FAULT_INJECT. Deliberately breaks the

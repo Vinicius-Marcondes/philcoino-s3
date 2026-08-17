@@ -21,7 +21,13 @@ static uint8_t clampu8(int v, int lo, int hi)
 void config_set_defaults(philcoino_config_t *cfg)
 {
     cfg->brew_setpoint_c  = 93.0f;
-    cfg->steam_setpoint_c = 135.0f;
+    /* 130, not the 135 originally planned. In steam mode the PID controls ON the
+     * steam probe, so its own overshoot counts against its own cutoff — and
+     * SAFETY_MAX_STEAM_C is 140. A tuned cold start overshoots ~5 C, which at
+     * 135 lands exactly on the limit and faults every steam cycle. That is the
+     * same shape as the M2 bug where brew could not reach setpoint because a
+     * ceiling sat too close. 130 buys 10 C instead of 5. */
+    cfg->steam_setpoint_c = 130.0f;
 
     /* Uncalibrated. Both sensors read boiler metal rather than water, so these
      * need measuring against a thermometer in the basket — see docs/05-control.md.
@@ -41,7 +47,24 @@ void config_set_defaults(philcoino_config_t *cfg)
 
     cfg->scale_factor = 1.0f;   /* uncalibrated; 1.0 rather than 0 so nothing divides by zero */
     cfg->scale_offset = 0;
-    cfg->stop_lead_g  = 0.0f;   /* unmeasured until a few real shots exist (M5) */
+
+    /* Unlike the offsets and scale_factor above, this is not per-machine
+     * calibration — it is plumbing draining after the pump quits. Defaulting to
+     * 0 would mean every machine pours long until someone tuned it.
+     *
+     * TWO REGIMES, and the difference is large:
+     *   free flow, no puck   4.04 g   (measured: cut at 80.61, settled at 84.65)
+     *   WITH A PUCK          ~2 g     (operator measurement, to be reconfirmed)
+     *
+     * The default is the puck figure, because that is how the machine actually
+     * runs. A puck holds water back rather than letting the group free-drain,
+     * so it drips roughly half as much — which also means the free-flow number
+     * would have made every real shot finish ~2 g light.
+     *
+     * It also scales with flow rate: 4 g came from 4.64 g/s, and a 2 g/s
+     * extraction drips less again. One constant is the right MVP answer and
+     * still an approximation. */
+    cfg->stop_lead_g  = 2.0f;
 
     /* Seeded from the MEASURED plant (M2): 18 s dead time, 0.63 C/s per unit
      * duty. Ziegler-Nichols would give Kp ~0.106 and ~25% overshoot; against
@@ -76,6 +99,46 @@ void config_set_defaults(philcoino_config_t *cfg)
     cfg->pid_ki  = 0.0004f;
     cfg->pid_kd  = 0.40f;
     cfg->pid_kff = 0.60f;
+
+    /* STEAM gains. The brew set above is tuned for the bottom probe; steam mode
+     * controls on the top one, which moves ~2.8x faster (1.75 vs 0.63 C/s).
+     *
+     * ONLY kd differs, and it goes UP. All three numbers below are the result
+     * of measuring on the machine, after two wrong predictions.
+     *
+     * The overshoot is STORED-ENERGY COAST, not controller aggression. At a
+     * 130 C setpoint with the brew gains the controller cut the heater at
+     * 117 C — correctly — and the boiler still coasted to 136.25 C with the
+     * element off. The only lever that helps is cutting EARLIER, and that is
+     * what derivative action does: it is the term that sees the fast rise and
+     * anticipates.
+     *
+     *   kp 0.05  -> same as brew. Lowering it to 0.03 and then raising it were
+     *               both tried; see the note below.
+     *   ki 0.0004 -> same as brew. Nothing implicates it.
+     *   kd 0.80  -> DOUBLE the brew value. Measured: the heater cut at 108.75 C
+     *               instead of 117.25 C, 8.5 C earlier, and the peak fell
+     *               136.25 -> 133.75 C. Margin to the 140 C ceiling went
+     *               3.75 -> 6.25 C.
+     *
+     * KNOWN TRADE-OFF: kd acts on rate of change, and the MAX6675 quantises to
+     * 0.25 C, so a higher kd amplifies noise during the steady hold. Measured:
+     * the hold band widened 2.75 -> 4.75 C peak-to-peak and the mean sat 1.5 C
+     * high instead of 0.4 C. The peak now occurs during the HOLD rather than
+     * the approach. Worth 2.5 C of ceiling margin, but the next improvement is
+     * a longer derivative filter for steam (PID_DERIV_TAU_S is 3 s, chosen for
+     * the slow probe) rather than more kd.
+     *
+     * TWO WRONG TURNS, recorded so they are not repeated:
+     *   1. "The controller is over-eager, lower kp and kd." Backwards. Lowering
+     *      kd to 0.10 removed the anticipation, the cut moved to 128 C, and the
+     *      machine latched overtemp_steam at 140.25 C.
+     *   2. "The model says raise kp." Also backwards, and worse: the host plant
+     *      model has the steam probe FALL when duty is cut, so it has no coast
+     *      at all and ranked the gains the wrong way round. See SIDE-NOTES. */
+    cfg->pid_steam_kp = 0.05f;
+    cfg->pid_steam_ki = 0.0004f;
+    cfg->pid_steam_kd = 0.80f;
 }
 
 void config_clamp(philcoino_config_t *cfg)
@@ -119,6 +182,10 @@ void config_clamp(philcoino_config_t *cfg)
     cfg->pid_ki  = clampf(cfg->pid_ki,  0.0f, 0.1f);
     cfg->pid_kd  = clampf(cfg->pid_kd,  0.0f, 20.0f);
     cfg->pid_kff = clampf(cfg->pid_kff, 0.0f, 1.0f);
+
+    cfg->pid_steam_kp = clampf(cfg->pid_steam_kp, 0.0f, 1.0f);
+    cfg->pid_steam_ki = clampf(cfg->pid_steam_ki, 0.0f, 0.1f);
+    cfg->pid_steam_kd = clampf(cfg->pid_steam_kd, 0.0f, 20.0f);
 }
 
 uint8_t config_resolve_pump_pct(const philcoino_config_t *cfg, int pct)

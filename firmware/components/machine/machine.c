@@ -14,6 +14,7 @@
 #include "hx711.h"
 #include "safety.h"
 #include "scale_filter.h"
+#include "shot.h"
 #include "temp_controller.h"
 
 static const char *TAG = "machine";
@@ -35,6 +36,35 @@ static const char *TAG = "machine";
 /* Open-loop manual duty is a deliberate hole in the control loop, so it is
  * fenced: it expires on its own, and it cannot be asked for a long run. */
 #define MANUAL_MAX_SECONDS  300u
+
+/* Cooldown: pump cold water through a steam-hot boiler until it can brew again.
+ *
+ * Stop a few degrees above setpoint rather than at it — the boiler keeps
+ * dropping after the pump stops, and overshooting downward just means
+ * reheating. */
+#define COOLDOWN_MARGIN_C     3.0f
+/* Hard cap. Cooling ~25 C takes 100-200 ml on measured figures (three 8 s
+ * pulses at 80% moved 13 C for ~170 ml), so 90 s is roughly double the worst
+ * real case and should never be reached. */
+#define COOLDOWN_MAX_MS      90000u
+/* A cap alone is not a supervisor — the M5 lesson, applied without waiting to
+ * relearn it. A pump running into a boiler that is not cooling means a dry
+ * tank or a blocked line, and there is no reason to spend the full 90 s
+ * finding that out. */
+#define COOLDOWN_STALL_MS    20000u
+#define COOLDOWN_STALL_DROP_C  2.0f
+
+/* A boiler that has been steaming stays hot for minutes after the mode ends,
+ * and the relaxed ceiling has to outlive the mode or EVERY exit from steam
+ * latches overtemp_brew on the first tick — including simply switching off.
+ *
+ * So the relaxed ceiling is held until the boiler has genuinely come down,
+ * 5 C below the brew cutoff. This does not weaken the protection it looks like
+ * it weakens: the idle brew ceiling exists to catch an SSR stuck closed, and
+ * with the heater commanded off a stuck SSR pushes temperature UP into the
+ * 140 C steam ceiling — on the faster-responding probe — while a boiler merely
+ * recovering from steam only ever falls. */
+#define HOT_LATCH_CLEAR_C  (SAFETY_BREW_MAX_BREW_C - 5.0f)
 
 #define CTRL_CORE             0
 /* The scale lives on the OTHER core. Its HX711 read sits in a critical
@@ -63,11 +93,27 @@ static philcoino_config_t s_cfg;
 static temp_controller_t *s_ctrl;
 static safety_state_t     s_safety;
 /* Swap to SAFETY_LIMITS_TEST while commissioning, so every cutoff can be
- * proven on a barely-warm boiler rather than by overheating one. */
+ * proven on a barely-warm boiler rather than by overheating one.
+ *
+ * Production. The 115 C characterisation ran under
+ * SAFETY_LIMITS_STEAM_COMMISSION (125 C backstop) and measured +1.5 C overshoot
+ * at a 105 C setpoint and +3.25 C at 115 C — growing faster than linearly, so a
+ * 130 C setpoint is expected to peak somewhere between 136 and 140.
+ *
+ * That is deliberately being tested rather than assumed, and it is safe to do:
+ * the worst outcome is overtemp_steam latching at 140, which cuts the heater
+ * and is recoverable. The thermal fuse and mechanical thermostat sit behind it
+ * either way. */
 static const safety_limits_t s_limits = SAFETY_LIMITS_DEFAULT;
 static volatile bool      s_cfg_dirty;
 static float              s_manual_duty;
 static uint32_t           s_manual_until_ms;
+
+/* Cooldown progress, kept file-static alongside the manual-duty state above for
+ * the same reason: it is owned by ctrl_task but seeded when a command lands. */
+static uint32_t           s_cool_started_ms;
+static uint32_t           s_cool_progress_ms;   /* last time it fell meaningfully */
+static float              s_cool_best_c;        /* coldest brew reading so far */
 
 #if CONFIG_PHILCOINO_FAULT_INJECT
 static volatile machine_inject_t s_inject = MACHINE_INJECT_NONE;
@@ -91,6 +137,7 @@ const char *machine_mode_str(machine_mode_t mode)
         case MACHINE_MODE_IDLE:  return "idle";
         case MACHINE_MODE_BREW:  return "brew";
         case MACHINE_MODE_STEAM: return "steam";
+        case MACHINE_MODE_COOLDOWN: return "cooldown";
         case MACHINE_MODE_MANUAL: return "manual";
         case MACHINE_MODE_FAULT: return "fault";
         default:                 return "idle";
@@ -105,9 +152,10 @@ bool machine_mode_from_str(const char *s, machine_mode_t *out)
     if (strcmp(s, "idle") == 0)  { *out = MACHINE_MODE_IDLE;  return true; }
     if (strcmp(s, "brew") == 0)  { *out = MACHINE_MODE_BREW;  return true; }
     if (strcmp(s, "steam") == 0) { *out = MACHINE_MODE_STEAM; return true; }
-    /* "fault" and "manual" are deliberately not settable here — manual has its
-     * own endpoint carrying a duty and a time limit, and a fault must be
-     * cleared rather than mode-switched away from. */
+    /* "fault", "manual" and "cooldown" are deliberately not settable here.
+     * Manual and cooldown each have their own endpoint — cooldown runs the pump
+     * and must be asked for explicitly, not arrived at by a mode change — and a
+     * fault must be cleared rather than mode-switched away from. */
     return false;
 }
 
@@ -131,6 +179,11 @@ void machine_config_changed(void)
     s_cfg_dirty = true;
 }
 
+void machine_get_limits(safety_limits_t *out)
+{
+    *out = s_limits;
+}
+
 static float active_setpoint(machine_mode_t mode, const philcoino_config_t *cfg)
 {
     switch (mode) {
@@ -141,7 +194,9 @@ static float active_setpoint(machine_mode_t mode, const philcoino_config_t *cfg)
 }
 
 static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
-                          uint8_t *pump_pct, const char **fault)
+                          uint8_t *pump_pct, const char **fault,
+                          shot_state_t *shot, uint32_t now_ms, float weight_g,
+                          float brew_c)
 {
     switch (cmd->type) {
         case MACHINE_CMD_SET_MODE:
@@ -149,12 +204,18 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                 break;              /* a latched fault must be cleared explicitly */
             }
             if (*mode != cmd->mode) {
+                /* Leaving brew ends any shot. A shot outliving the mode that
+                 * justifies it would keep the pump running with the boiler no
+                 * longer being held at temperature. */
+                shot_abort(shot, SHOT_END_STOPPED);
                 *mode = cmd->mode;
                 /* Integral state from brew must not carry into steam. */
                 s_ctrl->api->reset(s_ctrl);
-                if (*mode == MACHINE_MODE_IDLE) {
-                    *pump_pct = 0;
-                }
+                /* Zero the pump on EVERY mode change, not just into idle. A
+                 * manual pump percentage set in brew used to survive the switch
+                 * into steam and keep pushing water through a boiler that was
+                 * being driven to steam temperature. */
+                *pump_pct = 0;
                 ESP_LOGI(TAG, "mode -> %s", machine_mode_str(*mode));
             }
             break;
@@ -163,7 +224,62 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
             if (*mode == MACHINE_MODE_FAULT) {
                 break;
             }
+            /* The shot owns the pump while it runs — docs/03-api.md. Ignored
+             * here rather than rejected at the API, so a request that races the
+             * end of a shot cannot land between the two checks. */
+            if (shot_active(shot)) {
+                ESP_LOGW(TAG, "pump command ignored: shot in progress");
+                break;
+            }
+            /* Cooldown owns the pump for the same reason a shot does — it is
+             * re-asserted every tick, so accepting the command here would only
+             * look like it worked. */
+            if (*mode == MACHINE_MODE_COOLDOWN) {
+                ESP_LOGW(TAG, "pump command ignored: cooling down");
+                break;
+            }
             *pump_pct = config_resolve_pump_pct(&s_cfg, cmd->pump_pct);
+            break;
+
+        case MACHINE_CMD_COOLDOWN:
+            if (*mode == MACHINE_MODE_FAULT || *mode == MACHINE_MODE_COOLDOWN) {
+                break;
+            }
+            shot_abort(shot, SHOT_END_STOPPED);
+            s_ctrl->api->reset(s_ctrl);
+            *mode              = MACHINE_MODE_COOLDOWN;
+            s_cool_started_ms  = now_ms;
+            s_cool_progress_ms = now_ms;
+            s_cool_best_c      = brew_c;
+            ESP_LOGI(TAG, "cooldown from %.2f C, target %.2f C",
+                     (double)brew_c, (double)(s_cfg.brew_setpoint_c + COOLDOWN_MARGIN_C));
+            break;
+
+        case MACHINE_CMD_SHOT_START:
+            if (*mode != MACHINE_MODE_BREW) {
+                break;              /* the API rejects this; belt and braces */
+            }
+            if (shot_active(shot)) {
+                break;              /* already running — starting again would
+                                       move the zero mid-pour */
+            }
+            shot_begin(shot, now_ms, weight_g, cmd->target_g,
+                       brew_c, s_cfg.brew_setpoint_c);
+            ESP_LOGI(TAG, "shot start: target %.1f g, cut at %.1f g, brew %.2f C%s",
+                     (double)shot->target_g,
+                     (double)shot_stop_at_g(shot, &s_cfg),
+                     (double)brew_c, shot->temp_ok ? "" : "  (OFF TEMPERATURE)");
+            break;
+
+        case MACHINE_CMD_SHOT_STOP:
+            if (shot_active(shot)) {
+                shot_abort(shot, SHOT_END_STOPPED);
+                *pump_pct = 0;
+                /* The ending is logged and published by ctrl_task's edge
+                 * detector, which has the clock and the fresh weight. */
+                ESP_LOGI(TAG, "shot stop requested at %.2f g",
+                         (double)shot_net_g(shot, weight_g));
+            }
             break;
 
         case MACHINE_CMD_CLEAR_FAULT:
@@ -197,6 +313,10 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                 }
                 break;
             }
+            /* The API only allows this from idle, so a shot cannot normally be
+             * running. Abort it anyway rather than leaving two things fighting
+             * over the pump every tick. */
+            shot_abort(shot, SHOT_END_STOPPED);
             s_manual_duty = cmd->manual.duty > 1.0f ? 1.0f : cmd->manual.duty;
             s_manual_until_ms = (uint32_t)(esp_timer_get_time() / 1000)
                               + (cmd->manual.seconds > MANUAL_MAX_SECONDS
@@ -220,6 +340,24 @@ static void ctrl_task(void *arg)
     float          last_weight = 0.0f;
     float          duty      = 0.0f;   /* persists: safety inspects last pass's value */
     int64_t        last_us   = esp_timer_get_time();
+    /* Persist across iterations so a command arriving at the top of the loop
+     * can be judged against the last known temperature — 250 ms stale, which is
+     * fine for an advisory flag and avoids reordering the sensor read. */
+    float          brew_c    = 0.0f, steam_c = 0.0f;
+
+    /* temp_ok starts true so telemetry does not report "off temperature"
+     * before any shot has ever been pulled. */
+    /* See HOT_LATCH_CLEAR_C. Outlives the mode that set it, and is seeded from
+     * the first sensor reading so a reboot with a hot boiler does not fault. */
+    bool           hot_latch     = false;
+    bool           first_tick    = true;
+
+    shot_state_t   shot          = { .phase = SHOT_IDLE, .temp_ok = true };
+    const char    *shot_last_end = "none";
+    /* Endings arrive from three places — shot_update(), the fault path, and
+     * apply_command() for an operator stop. Only this edge detector reports
+     * them, so none can be missed and none reported twice. */
+    shot_end_t     shot_reported = SHOT_END_NONE;
     /* Latched: survives the condition clearing, so it must persist across
      * iterations rather than being recomputed each pass. Cleared only by
      * MACHINE_CMD_CLEAR_FAULT. */
@@ -235,9 +373,12 @@ static void ctrl_task(void *arg)
     for (;;) {
         esp_task_wdt_reset();
 
+        const uint32_t cmd_now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+
         machine_cmd_t cmd;
         while (xQueueReceive(s_cmds, &cmd, 0) == pdTRUE) {
-            apply_command(&cmd, &mode, &pump_pct, &fault);
+            apply_command(&cmd, &mode, &pump_pct, &fault, &shot,
+                          cmd_now_ms, last_weight, brew_c);
         }
 
         if (s_cfg_dirty) {
@@ -264,13 +405,44 @@ static void ctrl_task(void *arg)
 
         /* Offsets are applied here, once, so a single corrected number
          * circulates through the controller, telemetry and the app. */
-        const float brew_c  = brew_raw  - s_cfg.brew_offset_c;
-        const float steam_c = steam_raw - s_cfg.steam_offset_c;
+        brew_c  = brew_raw  - s_cfg.brew_offset_c;
+        steam_c = steam_raw - s_cfg.steam_offset_c;
 
         float weight = last_weight;
         phal_read_weight(&weight);
         const float flow = (dt > 0.0f) ? (weight - last_weight) / dt : 0.0f;
         last_weight = weight;
+
+        /* The relaxed ceiling follows the BOILER, not the mode — a hot boiler
+         * is hot whichever mode the operator has selected.
+         *
+         * Seed it from the FIRST reading, because a reboot has no idea what the
+         * machine was doing a moment ago. Power-cycling (or reflashing) a
+         * machine that has just been steaming used to latch overtemp_brew on
+         * the first tick: the boiler was at 107 C, hot_latch started false, and
+         * idle applies the 100 C ceiling.
+         *
+         * Granting the relaxed ceiling here does not hide a stuck SSR. The
+         * heater is commanded off in idle, so a stuck SSR drives temperature UP
+         * into the 140 C steam ceiling — on the faster probe — while a boiler
+         * merely recovering from steam only falls, and clears the latch below. */
+        if (first_tick) {
+            first_tick = false;
+            if (brew_c >= HOT_LATCH_CLEAR_C) {
+                hot_latch = true;
+                ESP_LOGW(TAG, "boot with a hot boiler (%.2f C) — relaxed ceiling "
+                              "until it drops under %.0f C",
+                         (double)brew_c, (double)HOT_LATCH_CLEAR_C);
+            }
+        }
+
+        if (mode == MACHINE_MODE_STEAM || mode == MACHINE_MODE_COOLDOWN) {
+            hot_latch = true;
+        } else if (hot_latch && brew_c < HOT_LATCH_CLEAR_C) {
+            hot_latch = false;
+            ESP_LOGI(TAG, "boiler back under %.0f C — brew ceiling re-armed",
+                     (double)HOT_LATCH_CLEAR_C);
+        }
 
         /* safety.c decides; we latch. Faults LATCH deliberately: once set, the
          * code stays until cleared explicitly, even if the condition goes away.
@@ -288,6 +460,11 @@ static void ctrl_task(void *arg)
                 .read_ok    = (rerr == ESP_OK),
                 .zc_lost    = phal_pump_zc_lost(),
                 .pumping    = (pump_pct > 0),
+                /* Two different questions that used to share one field.
+                 * boiler_hot selects the relaxed brew ceiling and outlives the
+                 * mode; steam_mode drives only the forgotten-steam dwell, so
+                 * cooling down must not advance that clock. */
+                .boiler_hot = hot_latch,
                 .steam_mode = (mode == MACHINE_MODE_STEAM),
                 /* The duty we have BEEN applying, not the one about to be
                  * computed — runaway asks "has the heat we already commanded
@@ -301,6 +478,65 @@ static void ctrl_task(void *arg)
                 mode = MACHINE_MODE_FAULT;
                 ESP_LOGE(TAG, "FAULT: %s  (brew=%.2f steam=%.2f duty=%.2f)",
                          fault, brew_c, steam_c, duty);
+            }
+        }
+
+        /* The shot drives the pump, so it must be resolved before the PID runs
+         * — pump_pct feeds the cold-water feedforward term. */
+        const uint32_t now_ms = (uint32_t)(now / 1000);
+        if (shot_active(&shot)) {
+            if (mode == MACHINE_MODE_FAULT) {
+                shot_abort(&shot, SHOT_END_FAULT);
+            } else {
+                pump_pct = shot_update(&shot, &s_cfg, now_ms, weight);
+            }
+        }
+
+        /* Every ending is reported here, whatever ended it. apply_command()
+         * cannot do this itself: it runs before the sensors are read, so it has
+         * neither the weight nor a meaningful elapsed time. An earlier version
+         * reported only endings produced by shot_update(), which left an
+         * operator stop showing the PREVIOUS shot's outcome in telemetry. */
+        if (shot.ended != shot_reported) {
+            shot_reported = shot.ended;
+            if (shot.ended != SHOT_END_NONE) {
+                shot_last_end = shot_end_str(shot.ended);
+                pump_pct      = 0;
+                ESP_LOGI(TAG, "shot ended (%s): %.2f g delivered, %.2f g net, "
+                              "%.1f s%s",
+                         shot_last_end, (double)shot.delivered_g,
+                         (double)shot_net_g(&shot, weight),
+                         (double)shot_elapsed_ms(&shot, now_ms) / 1000.0,
+                         shot.disturbed ? "  (DISTURBED — scale was knocked)" : "");
+            }
+        }
+
+        /* Cooldown owns the pump and forces the heater off. Resolved before the
+         * controller block so the mode may have already returned to idle. */
+        if (mode == MACHINE_MODE_COOLDOWN) {
+            if (brew_c < s_cool_best_c - COOLDOWN_STALL_DROP_C) {
+                s_cool_best_c      = brew_c;
+                s_cool_progress_ms = now_ms;
+            }
+            const char *done = NULL;
+            if (brew_c <= s_cfg.brew_setpoint_c + COOLDOWN_MARGIN_C) {
+                done = "reached brew temperature";
+            } else if (now_ms - s_cool_started_ms >= COOLDOWN_MAX_MS) {
+                done = "TIMED OUT";
+            } else if (now_ms - s_cool_progress_ms >= COOLDOWN_STALL_MS) {
+                /* Pumping but not cooling: a dry tank or a blocked line. No
+                 * reason to spend the full cap discovering that. */
+                done = "STALLED — boiler not cooling, check water and pump";
+            }
+
+            if (done != NULL) {
+                ESP_LOGI(TAG, "cooldown ended (%s) at %.2f C after %.1f s",
+                         done, (double)brew_c,
+                         (double)(now_ms - s_cool_started_ms) / 1000.0);
+                mode     = MACHINE_MODE_IDLE;
+                pump_pct = 0;
+            } else {
+                pump_pct = config_resolve_pump_pct(&s_cfg, s_cfg.extract_pct);
             }
         }
 
@@ -325,8 +561,16 @@ static void ctrl_task(void *arg)
                 .steam_c         = steam_c,
                 .dt_s            = dt,
                 .steam_mode      = (mode == MACHINE_MODE_STEAM),
+                /* The armed ceilings, so the override selector throttles
+                 * against the limit that will actually trip. */
+                .brew_ceiling_c  = hot_latch ? s_limits.brew_max_steam_c
+                                             : s_limits.brew_max_c,
+                .steam_ceiling_c = s_limits.steam_max_c,
                 .pump_pct        = pump_pct,
-                .shot_elapsed_ms = 0,      /* shots are M5 */
+                /* Unused by the PID; the temperature-curve controller (M7)
+                 * is what this is here for. */
+                .shot_elapsed_ms = shot_active(&shot)
+                                       ? shot_elapsed_ms(&shot, now_ms) : 0,
             };
             duty = s_ctrl->api->update(s_ctrl, &in);
         } else {
@@ -374,10 +618,19 @@ static void ctrl_task(void *arg)
         s_snap.pump_pct       = pump_pct;
         s_snap.weight_g       = weight;
         s_snap.flow_gs        = flow;
-        s_snap.shot_active    = false;
-        s_snap.shot_elapsed_ms = 0;
-        s_snap.shot_by        = "time";
-        s_snap.shot_target    = 0.0f;
+        s_snap.shot_active     = shot_active(&shot);
+        s_snap.shot_elapsed_ms = shot_active(&shot)
+                                     ? shot_elapsed_ms(&shot, now_ms) : 0;
+        s_snap.shot_by         = "weight";
+        s_snap.shot_target     = shot.target_g;
+        s_snap.shot_delivered_g = (shot.phase == SHOT_IDLE) ? 0.0f : shot.delivered_g;
+        /* Raw, and it keeps moving after the shot ends — watching the drip land
+         * is how stop_lead_g gets tuned. */
+        s_snap.shot_net_g      = (shot.phase == SHOT_IDLE)
+                                     ? 0.0f : shot_net_g(&shot, weight);
+        s_snap.shot_disturbed  = shot.disturbed;
+        s_snap.shot_temp_ok    = shot.temp_ok;
+        s_snap.shot_last_end   = shot_last_end;
         portEXIT_CRITICAL(&s_lock);
 
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(CTRL_PERIOD_MS));
@@ -486,12 +739,21 @@ esp_err_t machine_start(void)
     s_ctrl = temp_controller_pid();
     ESP_ERROR_CHECK(s_ctrl->api->init(s_ctrl));
     ESP_LOGI(TAG, "controller: %s", s_ctrl->api->name);
+    /* Say out loud which cutoffs are armed. Swapping limit sets is a one-line
+     * edit that is easy to forget to revert. */
+    ESP_LOGW(TAG, "SAFETY LIMITS ARMED: brew %.0f C, brew-when-hot %.0f C, steam %.0f C%s",
+             (double)s_limits.brew_max_c, (double)s_limits.brew_max_steam_c,
+             (double)s_limits.steam_max_c,
+             (s_limits.steam_max_c < SAFETY_MAX_STEAM_C)
+                 ? "   <-- COMMISSIONING SET, not production" : "");
 
     safety_reset(&s_safety);
 
-    s_snap.mode    = MACHINE_MODE_IDLE;
-    s_snap.fault   = NULL;
-    s_snap.shot_by = "time";
+    s_snap.mode          = MACHINE_MODE_IDLE;
+    s_snap.fault         = NULL;
+    s_snap.shot_by       = "weight";
+    s_snap.shot_temp_ok  = true;
+    s_snap.shot_last_end = "none";
 #if CONFIG_PHILCOINO_SIM
     s_snap.sim = true;
 #else

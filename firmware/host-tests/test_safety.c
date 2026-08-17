@@ -9,6 +9,8 @@
 
 #include "safety.h"
 
+#include "config.h"   /* setpoint clamps, to check the ceilings clear them */
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -277,33 +279,82 @@ static void test_brew_ceiling_is_tight_when_brewing(void)
     CHECK_FAULT(safety_check(&st, &in, &LIM), "overtemp_brew");
 }
 
-static void test_brew_ceiling_relaxes_in_steam_mode(void)
+static void test_brew_ceiling_relaxes_when_the_boiler_is_hot(void)
 {
-    /* The whole point of mode-awareness: the bottom probe is legitimately hot
-     * while steaming, and a fixed 100 C limit would false-trip every steam
-     * session. 105 C must be fine here but not when brewing. */
+    /* The whole point: the bottom probe is legitimately hot while steaming, and
+     * a fixed 100 C limit would false-trip every steam session. 105 C must be
+     * fine here but not when brewing. */
     safety_state_t st; safety_reset(&st);
     safety_input_t in = healthy(1000);
+    in.boiler_hot = true;
     in.steam_mode = true;
     in.brew_c  = 105.0f;
     in.steam_c = 135.0f;
     CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
 }
 
-static void test_steam_mode_still_has_a_brew_ceiling(void)
+static void test_the_ceiling_follows_the_boiler_not_the_mode(void)
 {
-    /* Relaxed is not unlimited. */
+    /* THE regression this split exists for. A boiler recovering from steam is
+     * still hot after the mode ends — cooling down, or simply switched to idle.
+     * Keying the ceiling off steam_mode latched overtemp_brew on the first tick
+     * after EVERY steam session, including just turning the machine off. */
     safety_state_t st; safety_reset(&st);
     safety_input_t in = healthy(1000);
-    in.steam_mode = true;
-    in.brew_c = 135.0f;                 /* over the 130 C steam-mode ceiling */
+    in.steam_mode = false;              /* no longer steaming... */
+    in.boiler_hot = true;               /* ...but still hot */
+    in.brew_c = 115.0f;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+
+    /* Once it has genuinely come down, the tight ceiling is back. */
+    safety_reset(&st);
+    in.boiler_hot = false;
     CHECK_FAULT(safety_check(&st, &in, &LIM), "overtemp_brew");
+}
+
+static void test_cooling_down_does_not_advance_the_steam_dwell(void)
+{
+    /* The other half of the split. Cooldown needs the relaxed ceiling but must
+     * not be counted as steaming, or a long cooldown after a long steam would
+     * trip steam_forgotten for something that is actively ENDING the steam. */
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(1000);
+    in.boiler_hot = true;
+    in.steam_mode = false;
+    in.brew_c = 115.0f;
+
+    in.now_ms = 1000;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+    in.now_ms = 1000 + SAFETY_STEAM_IDLE_MS + 60000;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), NULL);
+}
+
+static void test_a_hot_boiler_still_has_a_brew_ceiling(void)
+{
+    /* Relaxed is not unlimited. 145 is over the 140 C hot ceiling. */
+    safety_state_t st; safety_reset(&st);
+    safety_input_t in = healthy(1000);
+    in.boiler_hot = true;
+    in.brew_c = 145.0f;
+    CHECK_FAULT(safety_check(&st, &in, &LIM), "overtemp_brew");
+}
+
+static void test_the_hot_brew_ceiling_clears_the_steam_setpoint(void)
+{
+    /* Defect 2. The hot-boiler brew ceiling used to be 130 — EXACTLY the steam
+     * setpoint — and the probes converge as the boiler soaks, so a sustained
+     * steam hold walked the bottom probe into its own limit. Whatever the
+     * ceiling is, it must sit clear of the highest setpoint anyone can ask for. */
+    const safety_limits_t p = SAFETY_LIMITS_DEFAULT;
+    CHECK(p.brew_max_steam_c > PHILCOINO_STEAM_SETPOINT_MAX);
+    CHECK(p.steam_max_c      > PHILCOINO_STEAM_SETPOINT_MAX);
 }
 
 static void test_steam_ceiling_is_mode_independent(void)
 {
     safety_state_t st; safety_reset(&st);
     safety_input_t in = healthy(1000);
+    in.boiler_hot = true;
     in.steam_mode = true;
     in.steam_c = 145.0f;
     CHECK_FAULT(safety_check(&st, &in, &LIM), "overtemp_steam");
@@ -335,8 +386,21 @@ static void test_commissioning_limits_are_below_production(void)
      * than production — otherwise "test cutoffs" would be a false comfort. */
     const safety_limits_t t = SAFETY_LIMITS_TEST;
     const safety_limits_t p = SAFETY_LIMITS_DEFAULT;
-    CHECK(t.brew_max_c  <= p.brew_max_c);
-    CHECK(t.steam_max_c <= p.steam_max_c);
+    CHECK(t.brew_max_c       <= p.brew_max_c);
+    CHECK(t.steam_max_c      <= p.steam_max_c);
+    /* Was omitted, which let the hot-boiler ceiling drift unchecked. */
+    CHECK(t.brew_max_steam_c <= p.brew_max_steam_c);
+    /* And the commissioning set must still be able to TELL the two ceilings
+     * apart, or a test using it cannot distinguish a working mode-aware
+     * ceiling from a broken one. */
+    CHECK(t.brew_max_steam_c > t.brew_max_c);
+
+    /* The steam-characterisation set: production brew ceiling, but a hard
+     * backstop well below 140 so a 115 C run that overshoots latches early. */
+    const safety_limits_t sc = SAFETY_LIMITS_STEAM_COMMISSION;
+    CHECK(sc.steam_max_c      < p.steam_max_c);
+    CHECK(sc.brew_max_steam_c < p.brew_max_steam_c);
+    CHECK(sc.steam_max_c      > 115.0f);   /* must not trip the run itself */
 }
 
 /* ---- runaway ------------------------------------------------------------ */
@@ -468,8 +532,11 @@ int main(void)
     test_fault_repeats_while_condition_persists();
     test_recovers_when_condition_goes_away();
     test_brew_ceiling_is_tight_when_brewing();
-    test_brew_ceiling_relaxes_in_steam_mode();
-    test_steam_mode_still_has_a_brew_ceiling();
+    test_brew_ceiling_relaxes_when_the_boiler_is_hot();
+    test_the_ceiling_follows_the_boiler_not_the_mode();
+    test_cooling_down_does_not_advance_the_steam_dwell();
+    test_the_hot_brew_ceiling_clears_the_steam_setpoint();
+    test_a_hot_boiler_still_has_a_brew_ceiling();
     test_steam_ceiling_is_mode_independent();
     test_a_tighter_limit_trips_earlier();
     test_commissioning_limits_are_below_production();

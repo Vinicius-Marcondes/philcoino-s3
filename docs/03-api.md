@@ -29,17 +29,21 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 
 ### `GET /api/config`
 
-> The response below shows a **calibrated** machine. Four of these fields are
+> The response below shows a **calibrated** machine. Three of these fields are
 > per-machine measurements and ship as "uncalibrated" from the factory, because
 > inheriting someone else's calibration is worse than having none:
-> `brew_offset_c` and `steam_offset_c` default to **0.0**, `stop_lead_g` to
-> **0.0**, and `scale_factor` to **1.0** (not 0 — weight is derived by dividing
-> by it). Everything else defaults to the value shown.
+> `brew_offset_c` and `steam_offset_c` default to **0.0**, and `scale_factor` to
+> **1.0** (not 0 — weight is derived by dividing by it). Everything else
+> defaults to the value shown.
+>
+> `stop_lead_g` is deliberately **not** in that list. It is not calibration —
+> it is plumbing draining after the pump quits, and defaulting it to 0 would
+> mean every machine pours long until somebody tuned it.
 
 ```json
 {
   "brew_setpoint_c": 93.0,
-  "steam_setpoint_c": 135.0,
+  "steam_setpoint_c": 130.0,
   "brew_offset_c": -2.5,
   "steam_offset_c": 0.0,
   "pump_cap_pct": 90,
@@ -50,14 +54,18 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
   "shot_target_g": 36.0,
   "shot_target_s": 30.0,
   "scale_factor": 412.7,
-  "stop_lead_g": 1.4
+  "scale_offset": 192605,
+  "stop_lead_g": 2.0,
+  "pid_steam_kp": 0.05,
+  "pid_steam_ki": 0.0004,
+  "pid_steam_kd": 0.80
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `brew_setpoint_c` | Target for brew mode, measured on the bottom sensor |
-| `steam_setpoint_c` | Target for steam mode, measured on the top sensor |
+| `steam_setpoint_c` | Target for steam mode, measured on the top sensor. **Defaults to 130**, giving 10 °C under the 140 °C cutoff — the PID controls on this same probe in steam mode, so its overshoot counts against its own limit. |
 | `brew_offset_c` | Subtracted from the raw bottom-sensor reading before anything sees it |
 | `steam_offset_c` | Same, for the top sensor |
 | `pump_cap_pct` | Hard ceiling on pump power. **Read-only at 90** — writes are clamped. |
@@ -65,10 +73,12 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | `preinfusion_pct` | Pump power during preinfusion |
 | `preinfusion_s` | Preinfusion duration |
 | `extract_pct` | Pump power during extraction proper |
-| `shot_target_g` | Default target for brew-by-weight |
-| `shot_target_s` | Default target for brew-by-time |
+| `shot_target_g` | Default target for brew-by-weight, used when `/api/shot/start` omits `target` |
+| `shot_target_s` | **Unused.** Brew-by-time was dropped. Retained only because `config_store` falls back to defaults when the stored blob changes size, and removing a field would silently wipe someone's scale calibration on the next boot. |
 | `scale_factor` | HX711 counts per gram, set by calibration |
-| `stop_lead_g` | Stop this many grams early to account for drip after shutoff |
+| `scale_offset` | Tare point in raw counts. Writable, so a calibration can be backed up and restored over the API instead of needing the scale emptied and re-tared. |
+| `pid_steam_kp/ki/kd` | PID gains used in **steam mode**, separate from the brew set. Only `kd` differs, and it is **double** the brew value: steam overshoot is stored-energy coast, and derivative action is what cuts the heater early enough to absorb it. See [05-control](05-control.md). |
+| `stop_lead_g` | Stop this many grams early to account for drip after shutoff. **Defaults to 2.0**, measured with a puck — see [the drip allowance](#the-drip-allowance). |
 
 ### `PATCH /api/config`
 
@@ -94,22 +104,145 @@ Values are clamped to sane ranges rather than rejected. `pump_cap_pct` cannot be
 
 One of `idle`, `brew`, `steam`. Returns `409` if a fault is latched.
 
+`cooldown` and `manual` are not settable here — each has its own endpoint, because each runs an
+actuator and must be asked for explicitly rather than arrived at by a mode change.
+
+**Switching out of steam with a hot boiler is allowed** and does not fault. The relaxed
+over-temperature ceiling is keyed to the boiler, not the mode, and stays in force until the
+boiler comes back under 95 °C.
+
 ### `POST /api/shot/start`
 
 ```json
 { "by": "weight", "target": 36.0 }
 ```
 
-`by` is `weight` or `time`. `target` is grams or seconds respectively. If `target` is omitted,
-the configured default is used.
+**Stopping is by weight only.** Brew-by-time was dropped: a shot is defined by what is in the
+cup, not by how long the pump ran. `by` is still accepted, but any value other than `"weight"`
+returns `400` rather than quietly doing something else. `target` is grams; if omitted,
+`shot_target_g` is used.
 
-Requires mode `brew`; returns `409` otherwise. Tares the scale automatically when `by` is
-`weight`.
+Requires mode `brew`; returns `409` otherwise, and `409` if a shot is already running or a fault
+is latched. Returns `500` if the scale is not reporting — weight is the only stop condition, so
+without it the shot could only end on the timeout.
+
+The shot captures its own starting weight rather than taring, so **a cup already on the scale
+does not count toward the target**. This is not a real tare: a tare writes `scale_offset` to
+NVS, and nothing here needs to outlive the shot.
+
+```json
+{
+  "ok": true,
+  "by": "weight",
+  "target": 36.0,
+  "stop_at": 34.0,
+  "temp_ok": true,
+  "warning": null
+}
+```
+
+`stop_at` is `target - stop_lead_g` — where the pump actually cuts out. With the default
+2 g lead, a 36 g target cuts at 34 g. See
+[the drip allowance](#the-drip-allowance) below.
+
+**Off temperature warns, it does not block.** If the boiler is more than 3 °C from setpoint the
+shot still starts, with `temp_ok: false` and a `warning` string. Refusing to pull a shot is the
+more obstructive failure during commissioning.
+
+#### Endings
+
+A shot ends for one of five reasons, reported as `shot.last_end` in telemetry:
+
+| `last_end` | Meaning |
+| --- | --- |
+| `target` | The cup reached `stop_at`. The only good ending. |
+| `timeout` | **60 s safety abort.** A real espresso is 25–35 s, so this only fires on a fault — but without it a scale that stops reporting would leave the pump running until the tank empties. |
+| `no_progress` | **Pumping, but the cup is not filling** — no 1 g gain within 15 s of extraction. Preinfusion is exempt, since a dry puck legitimately gives up nothing. This is the guard that catches a detached load cell, a dead cell, a missing cup or an empty tank. Measured on hardware: fires 15–30 s in, against a 60 s ceiling. |
+| `scale_stalled` | The reading was bit-identical for 5 s. **Narrow** — it only catches a reading that stops arriving at all, e.g. the HX711 losing power. It does **not** catch a detached load cell; see the warning below. |
+| `stopped` | The operator called `/api/shot/stop`, or left brew mode. |
+| `fault` | An interlock latched. |
 
 ### `POST /api/shot/stop`
 
 Ends the current extraction and sets pump power to 0. Idempotent — stopping when no shot is
 running succeeds and does nothing.
+
+### Why the scale is not trusted
+
+Weight is the only thing that can end a shot normally, so the guards around it are physical
+rather than electrical. Both were added after hardware runs defeated the first design.
+
+**A detached load cell is invisible electrically.** The HX711 stays powered and keeps converting
+a floating input into plausible, jittering numbers — measured at 113 counts of noise against a
+live cell's 146. Nothing freezes, nothing goes out of range. The original liveness check looked
+for a frozen value and saw a perfectly healthy sensor; the shot simply never reached target and
+ran until a host-side abort stopped it at 22 s. `no_progress` exists for this.
+
+**A disturbance reads as coffee.** Reaching for the scale mid-shot added ~7 g inside one 250 ms
+tick, and the shot reported `target` two seconds early. So weight changes faster than
+**12 g/s** — about 2.6× the measured 4.64 g/s maximum flow — are clipped to what the pump could
+actually have poured. The sign is kept when clipping: clamping negatives to zero would let
+symmetric sensor noise ratchet upward and manufacture the very progress `no_progress` is
+watching for.
+
+This is why telemetry carries both `delivered_g` and `net_g`. On a clean shot they agree; the
+gap between them is the size of whatever disturbed the cell.
+
+### The drip allowance
+
+`stop_lead_g` exists because the pump stopping is not the coffee stopping. Left uncorrected, a
+36 g shot pours long by however much the group drains afterward.
+
+**It depends on whether a puck is fitted, and the difference is about 2×:**
+
+| | Drip after shutoff |
+| --- | --- |
+| Free flow, no puck | **4.04 g** — measured: cut at 80.61 g, settled at 84.65 g |
+| **With a puck** | **~2 g** — how the machine actually runs |
+
+A puck holds water back rather than letting the group free-drain. So the shot stops at
+`target - stop_lead_g` and **`stop_lead_g` defaults to 2.0** — the puck figure. Using the
+free-flow 4 g would leave every real shot about 2 g light, which is the same error as having no
+allowance at all, just in the other direction.
+
+It also **scales with flow rate**: 4 g came from 4.64 g/s, and a slower extraction drips less
+again. One constant is the right MVP answer and still an approximation.
+
+Re-tune over `PATCH /api/config` — no reflash needed. The allowance is capped at half the target
+internally, so a large lead against a small target cannot stop the pump before anything pours.
+
+### `POST /api/cooldown`
+
+Pumps cold water through a steam-hot boiler until it can brew again. **Single-boiler machines
+have to do this** — there is no way to get from steam temperature to brew temperature quickly
+except by moving water through the boiler.
+
+Explicitly requested, never automatic. The pump does not start on its own.
+
+```json
+{ "ok": true, "cooling": true, "brew_c": 118.4, "target_c": 96.0, "pump_pct": 80, "max_s": 90 }
+```
+
+Returns `cooling: false` and does nothing if the boiler is already at brew temperature — not an
+error, just nothing to do, and running the pump anyway would waste water and overshoot downward.
+`409` if a fault is latched or a cooldown is already running.
+
+While it runs, `mode` reports `cooldown` and the heater is forced off. It is bounded three ways:
+
+| Bound | Value |
+| --- | --- |
+| Target | `brew_setpoint_c + 3 °C`, then back to `idle` |
+| Hard cap | **90 s** |
+| Stall abort | no 2 °C drop in **20 s** — a dry tank or a blocked line |
+
+That last one is the M5 lesson: a cap alone is not a supervisor.
+
+**Expect a lot of water.** Cooling ~25 °C takes 100–200 ml on measured figures. That is inherent
+to a 100 ml single boiler.
+
+> You do **not** have to run this to leave steam mode. The relaxed over-temperature ceiling
+> follows the boiler rather than the mode, so switching to `brew` or `idle` with a hot boiler is
+> legal and simply lets it cool on its own. Cooldown makes that fast.
 
 ### `POST /api/pump`
 
@@ -118,7 +251,8 @@ running succeeds and does nothing.
 ```
 
 Manual pump power, for flushing and for testing. Clamped to `pump_cap_pct`. Ignored during an
-active shot, which owns the pump.
+active shot, which owns the pump — ignored by the machine rather than rejected here, so a
+request racing the end of a shot cannot slip between the two checks.
 
 ### `POST /api/heater`
 
@@ -196,7 +330,10 @@ is purged when an eighth connects.
     "active": true,
     "elapsed_ms": 12300,
     "by": "weight",
-    "target": 36.0
+    "target": 36.0,
+    "delivered_g": 18.24,
+    "temp_ok": true,
+    "last_end": "target"
   }
 }
 ```
@@ -204,7 +341,7 @@ is purged when an eighth connects.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `t` | int | Milliseconds since boot. Monotonic; use it to order frames and detect gaps. |
-| `mode` | string | `idle`, `brew`, `steam`, `manual` (open-loop heater), or `fault` |
+| `mode` | string | `idle`, `brew`, `steam`, `cooldown`, `manual` (open-loop heater), or `fault` |
 | `fault` | string \| null | Fault code when latched, otherwise `null` |
 | `sim` | bool | **True when the peripherals are simulated.** The app must show this prominently — a plausible 93 °C that is actually a simulation is dangerous on a machine that heats water. |
 | `brew_c` | float | Bottom sensor, **offset applied** |
@@ -218,8 +355,11 @@ is purged when an eighth connects.
 | `flow_gs` | float | Grams per second, derived |
 | `shot.active` | bool | Whether an extraction is running |
 | `shot.elapsed_ms` | int | Milliseconds since the shot started; 0 when inactive |
-| `shot.by` | string | `weight` or `time` |
-| `shot.target` | float | Grams or seconds |
+| `shot.by` | string | Always `weight` |
+| `shot.target` | float | Grams asked for — **not** the early-stop point. That is `target - stop_lead_g`. |
+| `shot.delivered_g` | float | Grams since the shot's own zero. **Keeps updating after the shot ends**, on purpose: watching the drip land is how `stop_lead_g` gets tuned. Reads negative once the cup is lifted. |
+| `shot.temp_ok` | bool | False when the boiler was more than 3 °C off setpoint **at the moment the shot started**. Advisory only. |
+| `shot.last_end` | string | Why the last shot ended — see [Endings](#endings). `none` before the first shot. |
 
 `brew_c`/`steam_c` are the **offset-corrected** values — the offset is applied at the point of
 reading, so exactly one corrected number circulates through the controller, safety and the app.

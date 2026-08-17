@@ -69,10 +69,11 @@ const char *safety_check(safety_state_t *s, const safety_input_t *in,
     }
 
     /* 3/4. Over-temperature, mode-aware. The bottom probe is legitimately hot
-     *      while steaming, so brewing gets the tight limit and steaming a
-     *      looser one. Checked after plausibility so a garbage reading is
-     *      reported as garbage rather than as a boiler about to explode. */
-    const float brew_ceiling = in->steam_mode ? lim->brew_max_steam_c : lim->brew_max_c;
+     *      while steaming OR cooling down, so those get the looser ceiling and
+     *      brewing keeps the tight one. Checked after plausibility so a garbage
+     *      reading is reported as garbage rather than as a boiler about to
+     *      explode. */
+    const float brew_ceiling = in->boiler_hot ? lim->brew_max_steam_c : lim->brew_max_c;
     if (in->brew_c > brew_ceiling) {
         return "overtemp_brew";
     }

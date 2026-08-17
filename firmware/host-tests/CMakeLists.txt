@@ -48,15 +48,17 @@ add_executable(test_safety
     test_safety.c
     ${MACHINE_DIR}/safety.c
 )
-target_include_directories(test_safety PRIVATE ${MACHINE_DIR}/include)
+# config.h too: the ceilings must be checked against the setpoint clamps
+target_include_directories(test_safety PRIVATE ${MACHINE_DIR}/include ${STORE_DIR}/include)
 target_link_libraries(test_safety PRIVATE m)
 add_test(NAME safety COMMAND test_safety)
 
 add_executable(test_pid
     test_pid.c
     ${MACHINE_DIR}/temp_pid.c
+    ${STORE_DIR}/config.c
 )
-target_include_directories(test_pid PRIVATE ${MACHINE_DIR}/include)
+target_include_directories(test_pid PRIVATE ${MACHINE_DIR}/include ${STORE_DIR}/include)
 target_link_libraries(test_pid PRIVATE m)
 add_test(NAME pid COMMAND test_pid)
 
@@ -66,6 +68,15 @@ add_executable(test_psm
 )
 target_include_directories(test_psm PRIVATE ${HAL_DIR}/include)
 add_test(NAME psm COMMAND test_psm)
+
+add_executable(test_shot
+    test_shot.c
+    ${MACHINE_DIR}/shot.c
+    ${STORE_DIR}/config.c
+)
+target_include_directories(test_shot PRIVATE ${MACHINE_DIR}/include ${STORE_DIR}/include)
+target_link_libraries(test_shot PRIVATE m)
+add_test(NAME shot COMMAND test_shot)
 
 add_executable(test_scale
     test_scale.c

@@ -153,7 +153,10 @@ reported.
 | Flow at 50 % pump | **2.30 g/s** |
 | Flow at 90 % pump | **4.64 g/s** (~12 % above linear) |
 | Stop precision at target | 0.61 g late |
-| **Drip after stop** | **+4.04 g** — free flow, no puck |
+| **Drip after stop, free flow** | **+4.04 g** — no puck |
+| Drip after stop, free flow at 4.34 g/s | **+3.65 g** (M5) — corroborates the above, and the flow dependence |
+| Drip after stop, with a puck | ~2 g — operator figure, still not logged |
+| Weight-stop latency | **0.82 g** past the cut point, one 250 ms tick |
 
 The reproducibility figure is the strongest evidence here. Two independent calibrations, with
 the cell repositioned and its cables rerouted in between, agreed to better than a tenth of a
@@ -168,18 +171,51 @@ touching the machine, so pump vibration does not couple into the reading. Worth 
 
 ---
 
-## M5 — Shots — **the MVP**
+## M5 — Shots — **the MVP** (firmware written, hardware pending)
 
-- `shot` module: preinfusion, then extraction
-- Brew-by-time
-- Brew-by-weight with the `stop_lead_g` predictive stop
-- Measure the actual drip mass and set the lead
-- Start/Stop in the app, shot timer, live weight and flow
-- **Pump-power feed-forward on the heater** — with 850 W into ~100 ml, a shot is a large
-  thermal disturbance and feedback alone reacts too late. Tune `k_ff` against real shots.
+**Stopping is by weight only.** Brew-by-time was dropped deliberately: a shot is defined by what
+lands in the cup, not by how long the pump ran.
 
-**Done when** a real shot stops on target weight within a gram or so, repeatably, and boiler
-temperature holds through the extraction instead of sagging.
+- [x] `shot.{c,h}` — pure phase machine, preinfusion → extraction → stop, host-tested
+- [x] Brew-by-weight stopping at `target - stop_lead_g`
+- [x] `stop_lead_g` **defaults to 2.0 g** — the with-a-puck figure, configurable over the API.
+      Free flow drips 4.04 g; a puck roughly halves it, and a puck is how the machine runs.
+- [x] `POST /api/shot/start` and `/stop` implemented; the `shot.*` telemetry fields populated
+- [x] Shot-local zero rather than an NVS-writing tare, so no flash write per shot
+- [x] **60 s hard abort**, a **no-progress abort** (the one that matters), and a narrow 5 s
+      frozen-reading check
+- [x] **Plausibility limit on weight** — 12 g/s, ~2.6x measured maximum flow — so a knock
+      cannot hand a shot a finished verdict
+- [x] Both aborts verified on hardware: mid-extraction detach (15.7 s) and already-detached
+      (30.3 s), against a 60 s ceiling
+- [x] Off-temperature warns but does not block
+- [x] **A shot that ends on target** — 30 g requested, cut at 28.82 g against a 28.00 g cut
+      point (0.82 g latency, one control tick), settled 32.47 g, `disturbed` false,
+      `delivered` and `net` in agreement throughout
+- [ ] Reconfirm `stop_lead_g` from a COFFEE shot — every measurement so far is free flow
+- [ ] Reconfirm `stop_lead_g` from a logged coffee shot; 2 g is an operator recollection
+- [ ] Start/Stop in the app, shot timer, live weight and flow — **app pass**
+- [ ] **Tune `pid_kff` against real shots.** With 850 W into ~100 ml a shot is a large thermal
+      disturbance and feedback alone reacts too late. The term exists and is seeded at 0.60;
+      nobody has yet watched a real extraction to see whether that is right.
+
+### Why time survives as an abort
+
+Dropping brew-by-time removed a stop *mode*, not the need for a time *limit*. Weight is now the
+only stop condition, so a scale that stops reporting would leave the pump running until the tank
+empties. At 4.64 g/s, 60 s is ~275 ml — unpleasant, bounded.
+
+The 60 s ceiling alone is not enough, though. A frozen sensor reads a plausible value forever, so
+the target is simply never reached and the machine pumps for a full minute before noticing. The
+liveness check catches that in 5 s, and it tests **exact equality** rather than a threshold: a
+live load cell jitters in its low bits every single sample, so bit-identical readings mean
+nothing is arriving. The 0.22 g noise band that makes weighing annoying makes this trivial.
+
+That is the M2 lesson again — a supervisor that only watches the happy path is not a supervisor.
+
+**Done when** a real shot stops on target weight within a gram or so, repeatably, every abort
+path has been triggered deliberately, and boiler temperature holds through the extraction
+instead of sagging.
 
 At this point the machine does everything that was asked of it.
 
@@ -187,14 +223,67 @@ At this point the machine does everything that was asked of it.
 
 ## M6 — Steam mode
 
-- Mode switch retargets the PID to the top sensor and the steam setpoint
-- `reset()` on mode change so brew integral state does not carry over
-- Steam ceiling on the bottom sensor stays armed
-- `steam_forgotten` interlock
-- Mode control in the app
+**All four original bullets were already implemented before this milestone started** — probe
+retargeting, `reset()` on mode change, the mode-aware bottom-probe ceiling, and
+`steam_forgotten` (reachable, 10 min, two host tests). The real work was two defects that would
+have made steam mode fault on essentially every session, plus the tuning nobody had done.
 
-**Done when** switching to steam heats to the steam setpoint, switching back settles at brew
-temperature without overshoot, and leaving steam on for ten minutes latches a fault.
+### The two defects
+
+- [x] **Leaving steam always faulted.** Switching back to brew re-armed the 100 °C ceiling
+      against a boiler at 110–120 °C, latching `overtemp_brew` on the first tick. There was no
+      path out of steam that did not go through a fault — including just switching off. Fixed by
+      keying the relaxed ceiling to the **boiler** rather than the mode: it holds until the
+      boiler is back under 95 °C.
+- [x] **The bottom-probe ceiling equalled the steam setpoint**, both 130 °C, and the probes
+      converge as the boiler soaks. Raised to 140 °C — one vessel, one hazard — and given a
+      proportional throttle so it eases instead of latching.
+
+The third instance of the same shape: **a limit sitting where the controller is trying to
+operate.** M2 found it in brew mode, and we hit it again at 135-vs-140 during M5.
+
+- [x] Symmetric override selector: each mode throttles the probe it is *not* controlling
+- [x] `safety_input_t.steam_mode` split into `boiler_hot` (ceiling) and `steam_mode` (dwell), so
+      cooling down gets the relaxed ceiling without advancing the forgotten-steam clock
+- [x] `POST /api/cooldown` — bounded flush, explicitly requested, never automatic
+- [x] Pump zeroed on **every** mode change; it used to survive brew → steam
+- [x] Characterised on hardware at 105, 115 and 130 °C
+- [x] Steam-specific PID gains — **only `kd` differs, and it is DOUBLE the brew value**
+- [x] Config migration, so adding fields no longer wipes calibration
+- [x] `/api/cooldown` verified on hardware
+- [x] Boot with a hot boiler no longer faults
+- [ ] **A COLD steam start** — deferred; every run so far started at 85–94 °C
+- [ ] Mode control in the app — **app pass**
+
+### Measured
+
+| Setpoint | Overshoot | Peak | Steady hold |
+| --- | --- | --- | --- |
+| 105 °C | +1.50 | 106.50 | 3.25 pk-pk |
+| 115 °C | +3.25 | 118.25 | 5.25 pk-pk |
+| 130 °C, brew gains `kd` 0.40 | +6.25 | 136.25 | 2.75 pk-pk |
+| 130 °C, `kd` 0.10 | **faulted** | 140.25 | — |
+| **130 °C, `kd` 0.80 (shipped)** | **+3.75** | **133.75** | 4.75 pk-pk |
+
+**Steam overshoot is stored-energy coast, not controller aggression.** The heater cut correctly
+at 117 °C and the boiler still climbed 19 °C with the element off. The only lever is cutting
+earlier, which is what derivative action does — so `kd` goes UP for steam, not down.
+
+Two predictions were wrong before measurement settled it: lowering the gains (which latched
+`overtemp_steam`), and the host model's ranking (which is backwards for steam, because its
+steam probe falls when duty is cut and so has no coast). See SIDE-NOTES.
+
+### Commissioning is capped at 115 °C
+
+Steam mode controls on the fast element-side probe using gains detuned for the slow one, so it is
+effectively untuned — and this project's thermal predictions have been wrong by as much as 15 °C.
+No characterisation run commands above 115 °C, and the runs are armed with
+`SAFETY_LIMITS_STEAM_COMMISSION` (125 °C) rather than merely intended to stay low. Commanding a
+setpoint is a request; a fault is a guarantee.
+
+**Done when** a steam session heats, holds, and returns to brew without a single fault, and every
+abort path has been triggered deliberately. Reaching 130 °C is **not** required — if the
+measurement says the setpoint should be lower, a lower setpoint is the correct outcome.
 
 ---
 

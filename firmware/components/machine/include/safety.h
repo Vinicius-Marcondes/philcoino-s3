@@ -26,7 +26,18 @@
  *
  * Offsets are clamped to +/-20 C, so no offset can hide a real overtemp. */
 #define SAFETY_BREW_MAX_BREW_C    100.0f   /* idle and brew modes */
-#define SAFETY_STEAM_MAX_BREW_C   130.0f   /* steam mode: the boiler is meant to be hot */
+/* Steam and cooldown: the boiler is meant to be hot.
+ *
+ * This was 130, which is EXACTLY the steam setpoint — and the two probes
+ * converge as the boiler soaks (measured 1.75 C apart at rest), so a sustained
+ * steam hold walked the bottom probe straight into its own ceiling. Nothing
+ * throttled it either, because the override selector is disabled in steam mode.
+ *
+ * 140 because it is one vessel and one hazard: the top probe already sits at
+ * 140, and there is no physical reason the bottom of the same boiler should be
+ * held lower while the whole thing is legitimately at steam temperature. The
+ * mechanical thermostat and thermal fuse remain the actual last line. */
+#define SAFETY_STEAM_MAX_BREW_C   140.0f
 #define SAFETY_MAX_STEAM_C        140.0f   /* steam probe, all modes */
 
 /* Commissioning values. Let every cutoff be proven on a barely-warm boiler
@@ -39,11 +50,27 @@
  * exercise the BREW cutoff specifically, raise this well above it (120 worked)
  * so the two can be isolated. */
 #define SAFETY_TEST_MAX_STEAM_C    50.0f
+/* Slightly above SAFETY_TEST_MAX_BREW_C so the relaxed-ceiling path is
+ * distinguishable from the tight one at commissioning temperatures. With both
+ * set to 40 the two are indistinguishable and a test cannot tell a working
+ * mode-aware ceiling from a broken one. */
+#define SAFETY_TEST_STEAM_MAX_BREW_C  45.0f
+
+/* Commissioning limits for STEAM characterisation specifically.
+ *
+ * Commanding a setpoint of 115 C is a request; a fault is a guarantee. These
+ * arm a hard 125 C backstop so an untuned loop on the fast element-side probe
+ * latches well short of 140 rather than being trusted not to get there. This
+ * project's thermal predictions have been wrong by as much as 15 C.
+ *
+ * Swap back to SAFETY_LIMITS_DEFAULT before running at the real setpoint. */
+#define SAFETY_COMMISSION_MAX_STEAM_C  125.0f
 
 typedef struct {
-    float brew_max_c;        /* brew probe, in idle/brew modes */
-    float brew_max_steam_c;  /* brew probe, in steam mode      */
-    float steam_max_c;       /* steam probe, all modes         */
+    float brew_max_c;        /* brew probe, in idle/brew modes  */
+    float brew_max_steam_c;  /* brew probe, when the boiler is
+                                legitimately hot (steam/cooldown) */
+    float steam_max_c;       /* steam probe, all modes          */
 } safety_limits_t;
 
 #define SAFETY_LIMITS_DEFAULT ((safety_limits_t){          \
@@ -53,8 +80,16 @@ typedef struct {
 
 #define SAFETY_LIMITS_TEST ((safety_limits_t){             \
     .brew_max_c       = SAFETY_TEST_MAX_BREW_C,            \
-    .brew_max_steam_c = SAFETY_TEST_MAX_BREW_C,            \
+    .brew_max_steam_c = SAFETY_TEST_STEAM_MAX_BREW_C,      \
     .steam_max_c      = SAFETY_TEST_MAX_STEAM_C })
+
+/* For the 115 C steam characterisation runs — see SAFETY_COMMISSION_MAX_STEAM_C.
+ * Brew mode keeps its normal 100 C ceiling; only the hot-boiler paths are
+ * pulled down to 125. */
+#define SAFETY_LIMITS_STEAM_COMMISSION ((safety_limits_t){ \
+    .brew_max_c       = SAFETY_BREW_MAX_BREW_C,            \
+    .brew_max_steam_c = SAFETY_COMMISSION_MAX_STEAM_C,     \
+    .steam_max_c      = SAFETY_COMMISSION_MAX_STEAM_C })
 
 /* Probes are FTARB03-K, rated 250 C. Past 300 C the sensor is broken. */
 #define SAFETY_IMPLAUSIBLE_MAX_C 300.0f
@@ -73,7 +108,17 @@ typedef struct {
     bool     read_ok;     /* the transaction itself succeeded */
     bool     zc_lost;     /* mains zero-cross signal has stopped */
     bool     pumping;     /* pump commanded above zero */
-    bool     steam_mode;  /* selects which brew-probe ceiling applies */
+    /* Two distinct questions that used to share one field.
+     *
+     * boiler_hot answers "is the boiler legitimately above brew temperature?"
+     * and selects the relaxed brew-probe ceiling. True in steam AND cooldown —
+     * a cooling boiler is still hot, and judging it against the 100 C brew
+     * ceiling is exactly the bug cooldown exists to fix.
+     *
+     * steam_mode answers "is the operator steaming?" and drives nothing but the
+     * forgotten-steam dwell. Cooldown must not advance that clock. */
+    bool     boiler_hot;
+    bool     steam_mode;
     bool     heating;     /* heater duty > 0 — enables the runaway check */
     float    duty;        /* commanded heater duty, 0.0 .. 1.0 */
     uint32_t now_ms;

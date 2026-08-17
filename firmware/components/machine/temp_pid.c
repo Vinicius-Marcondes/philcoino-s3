@@ -31,6 +31,11 @@
 #include <math.h>
 #include <stddef.h>
 
+/* Not just for the vtable below: pid_uncontrolled_limit() is pure and needs the
+ * ceilings, so this cannot live inside the ESP_PLATFORM block. safety.h is pure
+ * constants and structs — host-tests/ compiles it without ESP-IDF already. */
+#include "safety.h"
+
 typedef struct {
     float integral;      /* accumulated, in duty units */
     float last_meas_c;   /* for derivative on measurement */
@@ -132,19 +137,32 @@ float pid_step_limited(float setpoint_c, float measured_c, float dt_s,
     return clampf(p_term + s_state.integral + d_term + feed_forward, 0.0f, out_limit);
 }
 
-float pid_steam_limit(float steam_c, float ceiling_c)
+float pid_headroom_limit(float probe_c, float ceiling_c, float band_c)
 {
-    if (isnan(steam_c)) {
+    if (isnan(probe_c) || !(band_c > 0.0f)) {
         return 0.0f;              /* no reading, no permission */
     }
-    const float headroom = ceiling_c - steam_c;
-    if (headroom >= PID_STEAM_BAND_C) {
+    const float headroom = ceiling_c - probe_c;
+    if (headroom >= band_c) {
         return 1.0f;
     }
     if (headroom <= 0.0f) {
         return 0.0f;
     }
-    return headroom / PID_STEAM_BAND_C;
+    return headroom / band_c;
+}
+
+float pid_uncontrolled_limit(bool steam_mode,
+                             float brew_c,  float brew_ceiling_c,
+                             float steam_c, float steam_ceiling_c)
+{
+    /* Each mode throttles on the probe it is NOT controlling. Steam mode used
+     * to return a flat 1.0 here, which left the bottom probe with nothing but a
+     * hard latching cutoff — it either passed or faulted, with no easing. */
+    if (steam_mode) {
+        return pid_headroom_limit(brew_c, brew_ceiling_c, PID_BREW_BAND_C);
+    }
+    return pid_headroom_limit(steam_c, steam_ceiling_c, PID_STEAM_BAND_C);
 }
 
 /* ---- vtable ------------------------------------------------------------- */
@@ -152,7 +170,6 @@ float pid_steam_limit(float steam_c, float ceiling_c)
 #ifdef ESP_PLATFORM
 
 #include "config_store.h"
-#include "safety.h"
 #include "temp_controller.h"
 
 static esp_err_t pid_init(temp_controller_t *self)
@@ -188,14 +205,30 @@ static float pid_update(temp_controller_t *self, const temp_input_t *in)
      * cannot wind up and then overshoot once the pump stops. */
     philcoino_config_t cfg;
     config_store_get(&cfg);
+
+    /* Gains follow the MODE, and the choice has to be made here rather than in
+     * reset(): reset() is where gains were traditionally seeded, but it has no
+     * idea which mode it is resetting into. This function does, and it is
+     * already reading config every tick for the feed-forward below, so the
+     * selection is free.
+     *
+     * Steam controls on the fast element-side probe; the brew set is detuned
+     * for the slow one and turns into a limit cycle when applied to it. */
+    const pid_gains_t g = in->steam_mode
+        ? (pid_gains_t){ .kp = cfg.pid_steam_kp,
+                         .ki = cfg.pid_steam_ki,
+                         .kd = cfg.pid_steam_kd }
+        : (pid_gains_t){ .kp = cfg.pid_kp, .ki = cfg.pid_ki, .kd = cfg.pid_kd };
+    pid_set_gains(&g);
+
     const float ff = cfg.pid_kff * ((float)in->pump_pct / 100.0f);
 
-    /* In steam mode the steam probe IS the controlled variable, so the PID
-     * already governs it and an override would fight itself. In brew mode it
-     * is an unwatched constraint the element races ahead into. */
-    const float limit = in->steam_mode
-                            ? 1.0f
-                            : pid_steam_limit(in->steam_c, SAFETY_MAX_STEAM_C);
+    /* Throttle on whichever probe this mode is NOT controlling. The controlled
+     * one is the PID's own job — a second limiter over the same variable would
+     * fight it. */
+    const float limit = pid_uncontrolled_limit(in->steam_mode,
+                                               in->brew_c,  in->brew_ceiling_c,
+                                               in->steam_c, in->steam_ceiling_c);
 
     /* The limit goes INTO the controller, not around it, so anti-windup sees
      * the ceiling that will actually be applied. */

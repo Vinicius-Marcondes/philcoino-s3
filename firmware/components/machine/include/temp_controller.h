@@ -25,6 +25,14 @@ typedef struct {
                                  never assumed — a controller that assumes a
                                  fixed rate mistunes itself when it changes  */
     bool     steam_mode;
+    /* The over-temperature ceilings ACTUALLY ARMED for this mode, not the
+       compiled-in defaults. The override selector throttles against these, so
+       if they disagree with what safety.c will enforce the throttle eases
+       toward a limit that is not the one that trips — which is exactly what
+       happened with a commissioning set armed at 125 and a selector still
+       aiming at 140. */
+    float    brew_ceiling_c;
+    float    steam_ceiling_c;
     uint8_t  pump_pct;        /* commanded pump power. Feed-forward input:
                                  flow is a known incoming cold-water load,
                                  so it need not be discovered via error.     */

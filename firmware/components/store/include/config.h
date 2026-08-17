@@ -36,6 +36,10 @@ typedef struct {
     float   preinfusion_s;
     uint8_t extract_pct;
     float   shot_target_g;
+    /* Retained but no longer used to stop a shot — stopping is by weight only.
+     * Kept because config_store falls back to defaults when the stored blob
+     * changes size, and dropping a field here would silently wipe someone's
+     * scale calibration on the next boot. */
     float   shot_target_s;
     float   scale_factor;       /* HX711 counts per gram                  */
     int32_t scale_offset;       /* tare, in raw counts                    */
@@ -47,6 +51,28 @@ typedef struct {
     float   pid_ki;             /* duty per (°C·s)      */
     float   pid_kd;             /* duty per (°C/s)      */
     float   pid_kff;            /* duty per unit pump   */
+
+    /* ---- APPEND NEW FIELDS BELOW THIS LINE, NEVER ABOVE IT ----------------
+     *
+     * config_store persists this struct as raw bytes in one NVS blob, so a
+     * field's BYTE OFFSET is its only identity. Appending is safe: the loader
+     * pre-fills defaults and reads the shorter stored blob over the top, so
+     * older machines keep their calibration and gain the new defaults.
+     *
+     * Reordering, removing or retyping an existing field is NOT safe. It shifts
+     * every offset after it and turns stored data into plausible garbage —
+     * silently, with no error. That is why shot_target_s above is still here. */
+
+    /* Steam-mode PID gains, separate from the brew set above.
+     *
+     * MEASURED: the top probe moves at 1.75 C/s at full duty against the bottom
+     * probe's 0.63, and responds ~8-9 s late. The brew gains — deliberately
+     * detuned for the SLOW probe — make the loop fight its own past decisions
+     * on the fast one: at a 130 C setpoint it swung 129 -> 114 -> 136.25 with a
+     * ~39 s period, about 4x the delay. See docs/05-control.md. */
+    float   pid_steam_kp;
+    float   pid_steam_ki;
+    float   pid_steam_kd;
 } philcoino_config_t;
 
 /* Factory defaults.

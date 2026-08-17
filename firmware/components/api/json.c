@@ -53,8 +53,14 @@ char *json_telemetry(const machine_snapshot_t *s)
     if (shot != NULL) {
         cJSON_AddBoolToObject(shot, "active", s->shot_active);
         cJSON_AddNumberToObject(shot, "elapsed_ms", (double)s->shot_elapsed_ms);
-        cJSON_AddStringToObject(shot, "by", s->shot_by ? s->shot_by : "time");
+        cJSON_AddStringToObject(shot, "by", s->shot_by ? s->shot_by : "weight");
         cJSON_AddNumberToObject(shot, "target", round_to(s->shot_target, 2));
+        cJSON_AddNumberToObject(shot, "delivered_g", round_to(s->shot_delivered_g, 2));
+        cJSON_AddNumberToObject(shot, "net_g", round_to(s->shot_net_g, 2));
+        cJSON_AddBoolToObject(shot, "disturbed", s->shot_disturbed);
+        cJSON_AddBoolToObject(shot, "temp_ok", s->shot_temp_ok);
+        cJSON_AddStringToObject(shot, "last_end",
+                                s->shot_last_end ? s->shot_last_end : "none");
     }
 
     char *out = cJSON_PrintUnformatted(root);
@@ -81,11 +87,18 @@ char *json_config(const philcoino_config_t *c)
     cJSON_AddNumberToObject(root, "shot_target_g",    round_to(c->shot_target_g, 2));
     cJSON_AddNumberToObject(root, "shot_target_s",    round_to(c->shot_target_s, 2));
     cJSON_AddNumberToObject(root, "scale_factor",     round_to(c->scale_factor, 4));
+    /* Exposed so a calibration can be backed up and restored over the API.
+     * It used to be write-only via /api/scale/tare, which meant a config reset
+     * could only be recovered by physically emptying the scale and re-taring. */
+    cJSON_AddNumberToObject(root, "scale_offset",     (double)c->scale_offset);
     cJSON_AddNumberToObject(root, "stop_lead_g",      round_to(c->stop_lead_g, 2));
     cJSON_AddNumberToObject(root, "pid_kp",           round_to(c->pid_kp, 4));
     cJSON_AddNumberToObject(root, "pid_ki",           round_to(c->pid_ki, 5));
     cJSON_AddNumberToObject(root, "pid_kd",           round_to(c->pid_kd, 4));
     cJSON_AddNumberToObject(root, "pid_kff",          round_to(c->pid_kff, 4));
+    cJSON_AddNumberToObject(root, "pid_steam_kp",     round_to(c->pid_steam_kp, 4));
+    cJSON_AddNumberToObject(root, "pid_steam_ki",     round_to(c->pid_steam_ki, 5));
+    cJSON_AddNumberToObject(root, "pid_steam_kd",     round_to(c->pid_steam_kd, 4));
 
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -108,6 +121,14 @@ static void patch_u8(const cJSON *root, const char *key, uint8_t *dst)
         if (v < 0)   { v = 0; }
         if (v > 255) { v = 255; }
         *dst = (uint8_t)v;
+    }
+}
+
+static void patch_i32(const cJSON *root, const char *key, int32_t *dst)
+{
+    const cJSON *n = cJSON_GetObjectItemCaseSensitive(root, key);
+    if (cJSON_IsNumber(n)) {
+        *dst = (int32_t)n->valuedouble;
     }
 }
 
@@ -135,6 +156,10 @@ esp_err_t json_apply_config_patch(const char *body, philcoino_config_t *cfg)
     patch_f(root,  "pid_ki",           &cfg->pid_ki);
     patch_f(root,  "pid_kd",           &cfg->pid_kd);
     patch_f(root,  "pid_kff",          &cfg->pid_kff);
+    patch_f(root,  "pid_steam_kp",     &cfg->pid_steam_kp);
+    patch_f(root,  "pid_steam_ki",     &cfg->pid_steam_ki);
+    patch_f(root,  "pid_steam_kd",     &cfg->pid_steam_kd);
+    patch_i32(root, "scale_offset",    &cfg->scale_offset);
 
     cJSON_Delete(root);
     return ESP_OK;

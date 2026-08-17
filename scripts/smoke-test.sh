@@ -55,16 +55,24 @@ expect "GET  /api/config"      200 "${BASE}/api/config"
 expect "POST /api/scale/tare"  200 -X POST "${BASE}/api/scale/tare"
 expect "POST /api/fault/clear" 200 -X POST "${BASE}/api/fault/clear"
 
-echo "== deferred endpoints answer 501 =="
-expect "POST /api/shot/start"      501 -X POST "${BASE}/api/shot/start"
-expect "POST /api/shot/stop"       501 -X POST "${BASE}/api/shot/stop"
-expect "POST /api/scale/calibrate" 501 -X POST "${BASE}/api/scale/calibrate"
+echo "== shots =="
+# Nothing here starts a shot: from idle, start is refused. Stopping when nothing
+# is running is idempotent by contract, so it must succeed and do nothing.
+expect "POST /api/shot/start from idle" 409 -X POST -H 'content-type: application/json' \
+       -d '{"target":30}' "${BASE}/api/shot/start"
+expect "POST /api/shot/start by=time"   400 -X POST -H 'content-type: application/json' \
+       -d '{"by":"time","target":30}' "${BASE}/api/shot/start"
+expect "POST /api/shot/stop (no shot)"  200 -X POST "${BASE}/api/shot/stop"
 
 echo "== validation =="
 expect "POST /api/mode {bogus}" 400 -X POST -H 'content-type: application/json' \
        -d '{"mode":"nonsense"}' "${BASE}/api/mode"
 expect "POST /api/pump {}"      400 -X POST -H 'content-type: application/json' \
        -d '{}' "${BASE}/api/pump"
+# Calibrating with no reference mass must be refused, not stored — a near-zero
+# factor makes every later reading absurd.
+expect "POST /api/scale/calibrate {}" 400 -X POST -H 'content-type: application/json' \
+       -d '{}' "${BASE}/api/scale/calibrate"
 
 echo "== config patch persists =="
 curl -s -X PATCH -H 'content-type: application/json' \

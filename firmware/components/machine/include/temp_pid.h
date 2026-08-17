@@ -47,20 +47,38 @@ float pid_step(float setpoint_c, float measured_c, float dt_s, float feed_forwar
 float pid_step_limited(float setpoint_c, float measured_c, float dt_s,
                        float feed_forward, float out_limit);
 
-/* OVERRIDE SELECTOR: how much duty the steam probe will permit.
+/* OVERRIDE SELECTOR: how much duty a probe's remaining headroom will permit.
+ *
+ * Returns 1.0 with a full band of headroom, ramping linearly to 0.0 at the
+ * ceiling. The caller takes min(pid, this). Self-balancing: throttling shrinks
+ * the gradient, so warm-up slows down instead of faulting.
  *
  * Measured on the real machine: at full duty the element-side probe runs up to
  * 68 C ahead of the boiler. Steam reached its 140 C ceiling while brew was
  * still 20 C below a 93 C setpoint, so brew mode could never reach setpoint —
  * the steam interlock tripped first, every time. The PID was blameless; it
- * simply had no way to know about the other probe.
- *
- * Returns 1.0 with plenty of headroom, ramping linearly to 0.0 at the ceiling.
- * The caller takes min(pid, this). Self-balancing: throttling shrinks the
- * gradient, so warm-up slows down instead of faulting. */
-float pid_steam_limit(float steam_c, float ceiling_c);
+ * simply had no way to know about the other probe. */
+float pid_headroom_limit(float probe_c, float ceiling_c, float band_c);
 
-/* Proportional band below the ceiling over which duty is throttled.
+/* Applied to whichever probe the active mode is NOT controlling.
+ *
+ * The controlled probe deliberately gets no limiter: a second controller
+ * fighting the PID over the same variable is exactly the mess this avoids.
+ * Overshoot on the controlled probe is a tuning problem.
+ *
+ * Takes the ceilings ACTUALLY ARMED rather than reading the compiled-in
+ * defaults: with a commissioning set armed at 125 and this function still
+ * aiming at 140, the throttle would not begin easing until after the fault had
+ * already tripped — inert exactly when it is most needed.
+ *
+ * Returns the ceiling on duty for the current mode. Pure — no config, no
+ * hardware — so the branch is host-testable. pid_update() is compiled only on
+ * target and had no coverage at all. */
+float pid_uncontrolled_limit(bool steam_mode,
+                             float brew_c,  float brew_ceiling_c,
+                             float steam_c, float steam_ceiling_c);
+
+/* Proportional band for the STEAM probe, throttled while BREWING.
  *
  * Sized from hardware, not from the model — which under-predicted peak steam
  * twice. At 35 C the real machine peaked at 136.75 C against a 140 C ceiling:
@@ -70,5 +88,16 @@ float pid_steam_limit(float steam_c, float ceiling_c);
  * 65 C starts throttling much earlier and costs about 40 s of warm-up. On a
  * boiler that takes minutes anyway, that is a good trade for not tripping. */
 #define PID_STEAM_BAND_C  65.0f
+
+/* Proportional band for the BREW probe, throttled while STEAMING.
+ *
+ * Much narrower than PID_STEAM_BAND_C, and the asymmetry is physical rather
+ * than arbitrary. Brewing has the steam probe racing 68 C AHEAD, so throttling
+ * must start far out. Steaming has the brew probe LAGGING, arriving slowly from
+ * below — a 65 C band would begin throttling at 75 C and cripple every warm-up.
+ *
+ * PROVISIONAL. To be set from the brew-probe trail measured during the 115 C
+ * characterisation runs, not from this guess. */
+#define PID_BREW_BAND_C   15.0f
 
 #endif /* PHILCOINO_TEMP_PID_H */

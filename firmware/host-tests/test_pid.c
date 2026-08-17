@@ -13,6 +13,9 @@
 
 #include "temp_pid.h"
 
+#include "config.h"   /* the shipped gain defaults */
+#include "safety.h"   /* the ceilings the selector throttles against */
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -219,18 +222,92 @@ static void test_reset_clears_the_integral(void)
 static void test_steam_limit_shape(void)
 {
     /* Full permission with headroom, zero at the ceiling, linear between. */
-    CHECK(pid_steam_limit(20.0f,  140.0f) == 1.0f);
-    CHECK(pid_steam_limit(140.0f - PID_STEAM_BAND_C, 140.0f) == 1.0f);
-    CHECK(pid_steam_limit(140.0f, 140.0f) == 0.0f);
-    CHECK(pid_steam_limit(150.0f, 140.0f) == 0.0f);      /* already over */
-    const float half = pid_steam_limit(140.0f - PID_STEAM_BAND_C / 2.0f, 140.0f);
+    CHECK(pid_headroom_limit(20.0f, 140.0f, PID_STEAM_BAND_C) == 1.0f);
+    CHECK(pid_headroom_limit(140.0f - PID_STEAM_BAND_C, 140.0f, PID_STEAM_BAND_C) == 1.0f);
+    CHECK(pid_headroom_limit(140.0f, 140.0f, PID_STEAM_BAND_C) == 0.0f);
+    CHECK(pid_headroom_limit(150.0f, 140.0f, PID_STEAM_BAND_C) == 0.0f);      /* already over */
+    const float half = pid_headroom_limit(140.0f - PID_STEAM_BAND_C / 2.0f, 140.0f, PID_STEAM_BAND_C);
     CHECK(fabsf(half - 0.5f) < 1e-3f);
+}
+
+/* ---- the uncontrolled-probe selector ------------------------------------- */
+
+static void test_each_mode_throttles_the_other_probe(void)
+{
+    /* Brew mode watches the STEAM probe: it races 68 C ahead and would trip its
+     * own ceiling before brew reached setpoint. */
+    CHECK(pid_uncontrolled_limit(false, 20.0f, SAFETY_STEAM_MAX_BREW_C, 135.0f, SAFETY_MAX_STEAM_C) < 0.5f);   /* steam near 140 */
+    CHECK(pid_uncontrolled_limit(false, 95.0f, SAFETY_STEAM_MAX_BREW_C, 60.0f, SAFETY_MAX_STEAM_C) == 1.0f);  /* steam far off */
+
+    /* Steam mode watches the BREW probe. This used to return a flat 1.0, which
+     * left the bottom probe with nothing but a hard latching cutoff. */
+    CHECK(pid_uncontrolled_limit(true, 138.0f, SAFETY_STEAM_MAX_BREW_C, 130.0f, SAFETY_MAX_STEAM_C) < 0.5f);   /* brew near 140 */
+    CHECK(pid_uncontrolled_limit(true, 95.0f, SAFETY_STEAM_MAX_BREW_C, 130.0f, SAFETY_MAX_STEAM_C) == 1.0f);  /* brew far off */
+}
+
+static void test_the_two_bands_are_not_interchangeable(void)
+{
+    /* The asymmetry is physical, not arbitrary, and getting it backwards is a
+     * silent mistuning rather than a crash.
+     *
+     * Brewing has the steam probe racing AHEAD, so throttling must start far
+     * out — 65 C below the ceiling. Steaming has the brew probe LAGGING in from
+     * below, so the same wide band would begin throttling around 75 C and
+     * cripple every warm-up. */
+    CHECK(PID_BREW_BAND_C < PID_STEAM_BAND_C);
+
+    /* A brew probe at 75 C during steaming is nowhere near trouble and must not
+     * be throttled at all — the failure the wide band would cause. */
+    CHECK(pid_uncontrolled_limit(true, 75.0f, SAFETY_STEAM_MAX_BREW_C, 120.0f, SAFETY_MAX_STEAM_C) == 1.0f);
+}
+
+static void test_a_soaking_boiler_eases_instead_of_latching(void)
+{
+    /* Defect 2, as behaviour rather than as a constant. Both probes converge as
+     * the boiler soaks at steam temperature; as the bottom one closes on its
+     * ceiling the duty must fall away smoothly and reach zero before the
+     * interlock does, so the machine backs off instead of faulting. */
+    float last = 2.0f;
+    for (float brew = 120.0f; brew <= 141.0f; brew += 1.0f) {
+        const float lim = pid_uncontrolled_limit(true, brew, SAFETY_STEAM_MAX_BREW_C, 130.0f, SAFETY_MAX_STEAM_C);
+        CHECK(lim <= last);                     /* monotonically decreasing */
+        last = lim;
+    }
+    CHECK(pid_uncontrolled_limit(true, SAFETY_STEAM_MAX_BREW_C, SAFETY_STEAM_MAX_BREW_C, 130.0f, SAFETY_MAX_STEAM_C) == 0.0f);
+    /* Zero duty must arrive AT the ceiling, not after it. */
+    CHECK(pid_uncontrolled_limit(true, SAFETY_STEAM_MAX_BREW_C - 0.5f,
+                                 SAFETY_STEAM_MAX_BREW_C, 130.0f,
+                                 SAFETY_MAX_STEAM_C) > 0.0f);
+}
+
+static void test_the_selector_uses_the_ARMED_ceiling(void)
+{
+    /* Found while arming the steam-commissioning limits on real hardware: the
+     * selector read the compiled-in 140 C while safety.c was enforcing 125 C.
+     * The throttle would not have begun easing until 15 C AFTER the fault had
+     * already latched — inert exactly when it was most needed.
+     *
+     * A brew probe at 118 C is comfortable against a 140 C ceiling and in real
+     * trouble against a 125 C one, and the selector must say so. */
+    CHECK(pid_uncontrolled_limit(true, 118.0f, 140.0f, 130.0f, 140.0f) == 1.0f);
+    CHECK(pid_uncontrolled_limit(true, 118.0f, 125.0f, 130.0f, 140.0f) <  1.0f);
+
+    /* Same for the steam probe while brewing. */
+    CHECK(pid_uncontrolled_limit(false, 93.0f, 100.0f, 100.0f, 140.0f) <  1.0f);
+    CHECK(pid_uncontrolled_limit(false, 93.0f, 100.0f,  60.0f, 140.0f) == 1.0f);
+}
+
+static void test_a_missing_reading_grants_nothing(void)
+{
+    /* Either probe absent means no permission, in either mode. */
+    CHECK(pid_uncontrolled_limit(true, NAN, SAFETY_STEAM_MAX_BREW_C, 130.0f, SAFETY_MAX_STEAM_C) == 0.0f);
+    CHECK(pid_uncontrolled_limit(false, 93.0f, SAFETY_STEAM_MAX_BREW_C, NAN, SAFETY_MAX_STEAM_C)  == 0.0f);
 }
 
 static void test_steam_limit_refuses_without_a_reading(void)
 {
     /* No reading is not permission. */
-    CHECK(pid_steam_limit(NAN, 140.0f) == 0.0f);
+    CHECK(pid_headroom_limit(NAN, 140.0f, PID_STEAM_BAND_C) == 0.0f);
 }
 
 static void test_selector_prevents_the_measured_failure(void)
@@ -250,7 +327,7 @@ static void test_selector_prevents_the_measured_failure(void)
         const float steam = meas + gradient;
         if (steam > peak_steam) peak_steam = steam;
 
-        const float limit   = pid_steam_limit(steam, 140.0f);
+        const float limit   = pid_headroom_limit(steam, 140.0f, PID_STEAM_BAND_C);
         const float applied = want < limit ? want : limit;
 
         /* Gradient tracks the duty ACTUALLY APPLIED, with a short lag — the
@@ -266,6 +343,44 @@ static void test_selector_prevents_the_measured_failure(void)
            (double)peak_steam, reached ? "yes" : "NO");
     CHECK(peak_steam < 140.0f);   /* must not trip the interlock */
     CHECK(reached);               /* and must still get there */
+}
+
+/* ---- steam mode -----------------------------------------------------------
+ *
+ * THERE IS DELIBERATELY NO CLOSED-LOOP STEAM TEST HERE, and that is a finding
+ * rather than an omission.
+ *
+ * A steam plant was built from the same measured pieces as the selector test
+ * above — plant_t's 18 s transport delay plus the 68 C element-side gradient
+ * tracking applied duty with an 8 s lag — and used to rank candidate gain sets.
+ * It ranked them BACKWARDS. It said raising kp cut the overshoot monotonically;
+ * on the machine that change latched overtemp_steam at 140.25 C.
+ *
+ * The defect is structural: in the model the steam reading is
+ * brew + 68 * duty, so cutting duty makes the reading FALL immediately. The
+ * real probe keeps climbing after the heater is off — 128 -> 140.25 C with duty
+ * at zero — because the overshoot is stored-energy coast. A model with no coast
+ * cannot rank anything whose whole difficulty is coast.
+ *
+ * So steam gains are chosen by measurement (see config.c) and only their
+ * DIRECTION is asserted below. A model-based test here would pass while being
+ * wrong, which is worse than having none.
+ *
+ * sim_model.h is no better: its steam probe is boiler + a fixed 10 C bias with
+ * no duty coupling at all.
+ */
+
+static void test_steam_gains_are_deliberately_not_the_brew_gains(void)
+{
+    /* Direction only, from hardware. kd is the anticipation that cuts the
+     * heater early enough to absorb the coast; halving it moved the cut from
+     * 117 C to 128 C and put the machine into overtemp_steam. The defaults are
+     * the only place that intent is recorded, so "make them consistent" needs
+     * to fail here. */
+    philcoino_config_t c;
+    config_set_defaults(&c);
+    CHECK(c.pid_steam_kd > c.pid_kd);    /* MORE anticipation, not less */
+    CHECK(c.pid_steam_kp == c.pid_kp);   /* kp was tried both ways; neither helped */
 }
 
 static void test_antiwindup_respects_an_external_limit(void)
@@ -323,8 +438,14 @@ int main(void)
     test_reset_clears_the_integral();
     test_antiwindup_respects_an_external_limit();
     test_steam_limit_shape();
+    test_each_mode_throttles_the_other_probe();
+    test_the_two_bands_are_not_interchangeable();
+    test_a_soaking_boiler_eases_instead_of_latching();
+    test_the_selector_uses_the_ARMED_ceiling();
+    test_a_missing_reading_grants_nothing();
     test_steam_limit_refuses_without_a_reading();
     test_selector_prevents_the_measured_failure();
+    test_steam_gains_are_deliberately_not_the_brew_gains();
 
     if (g_failures) {
         printf("%d check(s) failed\n", g_failures);

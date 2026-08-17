@@ -148,7 +148,7 @@ Three consequences of these specific probes:
   expect it to show up in the step response at M2 and to limit how aggressive the derivative
   term can usefully be.
 - **250 °C is a cable limit, not a junction limit.** That rating comes from the PTFE lead-wire
-  insulation. It is far above brew (93 °C) and steam (135 °C) setpoints, but the **top sensor
+  insulation. It is far above brew (93 °C) and steam (130 °C) setpoints, but the **top sensor
   sits near the heating element** — route its cable away from direct element contact, and do
   not let it rest against the element housing.
 
