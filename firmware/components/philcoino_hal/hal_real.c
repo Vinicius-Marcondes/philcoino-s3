@@ -10,9 +10,11 @@
 
 #include "phal.h"
 
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "heater_ssr.h"
 #include "max6675.h"
+#include "pins.h"
 
 static const char *TAG = "hal_real";
 
@@ -25,6 +27,29 @@ esp_err_t phal_init(void)
     if (err != ESP_OK) {
         return err;
     }
+
+    /* The dimmer is M3, but its DIM pin should not be left floating until then.
+     * Nothing had ever configured GPIO10, so it sat in the S3's reset default —
+     * input, no pull — feeding the dimmer's opto-coupler. That is the same
+     * hazard as an unconfigured GPIO21 and costs nothing to close early.
+     *
+     * (Defensive, not diagnostic: a buzzing noise during M2 testing turned out
+     * to be a half-open steam valve, not this pin. The fix stands on its own
+     * merits regardless.) A 10 kohm pull-down at the DIM input would cover the
+     * pre-boot window, as fitted on the SSR. */
+    const gpio_config_t dim_off = {
+        .pin_bit_mask = BIT64(PIN_DIMMER_OUT),
+        .mode         = GPIO_MODE_OUTPUT,
+        .pull_down_en = GPIO_PULLDOWN_ENABLE,
+        .pull_up_en   = GPIO_PULLUP_DISABLE,
+        .intr_type    = GPIO_INTR_DISABLE,
+    };
+    err = gpio_config(&dim_off);
+    if (err != ESP_OK) {
+        return err;
+    }
+    gpio_set_level(PIN_DIMMER_OUT, 0);
+    ESP_LOGI(TAG, "dimmer DIM (GPIO%d) driven LOW — pump stays off until M3", PIN_DIMMER_OUT);
 
     ESP_LOGI(TAG, "real hardware: thermocouples + heater SSR (pump/scale land in M3-M4)");
     return max6675_init();

@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "sdkconfig.h"
 
 typedef enum {
     MACHINE_MODE_IDLE = 0,
@@ -77,6 +78,20 @@ esp_err_t machine_post_command(const machine_cmd_t *cmd);
 /* Re-read settings from the config store. Called after a successful PATCH so
  * a new setpoint takes effect without a reboot. */
 void machine_config_changed(void);
+
+#if CONFIG_PHILCOINO_FAULT_INJECT
+/* TESTING ONLY — see CONFIG_PHILCOINO_FAULT_INJECT. Deliberately breaks the
+ * control task so the deadman, watchdog and stale paths can be proven. */
+typedef enum {
+    MACHINE_INJECT_NONE = 0,
+    MACHINE_INJECT_STALL,      /* ctrl keeps running but stops stamping the duty */
+    MACHINE_INJECT_HANG,       /* ctrl blocks forever — the watchdog must reset us */
+    MACHINE_INJECT_READ_FAIL,  /* sensor reads report failure — trips tc_stale */
+} machine_inject_t;
+
+void machine_inject(machine_inject_t what);
+bool machine_inject_from_str(const char *s, machine_inject_t *out);
+#endif
 
 const char *machine_mode_str(machine_mode_t mode);
 bool        machine_mode_from_str(const char *s, machine_mode_t *out);

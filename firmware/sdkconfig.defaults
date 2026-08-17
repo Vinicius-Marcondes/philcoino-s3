@@ -48,3 +48,12 @@ CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y
 # 16 costs a few hundred bytes per slot and leaves room for the phone and a
 # laptop to be connected at once.
 CONFIG_LWIP_MAX_SOCKETS=16
+
+# --- task watchdog ---
+# Both core-0 tasks subscribe. Without PANIC the watchdog only LOGS when a task
+# stops checking in, which is what we found during M2 testing: ctrl hung, the
+# watchdog complained every 5 s, and the board carried on hung. Only the deadman
+# kept the heater off. A hang must reset the board, because a reset drives
+# GPIO21 low.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=5

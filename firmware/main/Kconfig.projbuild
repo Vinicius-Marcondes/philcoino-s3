@@ -32,4 +32,20 @@ config PHILCOINO_SIM
         Everything above the HAL — state machine, controller, safety, API —
         runs unmodified. Turn this off once real drivers exist (M1).
 
+config PHILCOINO_FAULT_INJECT
+    bool "Enable fault-injection endpoint (TESTING ONLY)"
+    default n
+    help
+        Adds POST /api/debug/inject, which can deliberately stall the control
+        task, hang it, or make sensor reads fail — so the deadman, the task
+        watchdog and the stale-reading interlock can be proven rather than
+        assumed.
+
+        This exists because those three paths cannot be triggered by any real
+        failure you can stage on the bench. It must NEVER be enabled on a
+        machine in normal use: it provides a network endpoint whose entire
+        purpose is to break the safety layer.
+
+        Defaults off. Turn it on, run the tests, turn it off, reflash.
+
 endmenu

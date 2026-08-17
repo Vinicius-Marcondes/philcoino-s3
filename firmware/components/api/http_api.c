@@ -15,6 +15,7 @@
 #include "esp_log.h"
 #include "json_api.h"
 #include "machine.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "http";
 
@@ -206,6 +207,33 @@ static esp_err_t not_implemented(httpd_req_t *req)
                       "not implemented until a later milestone");
 }
 
+#if CONFIG_PHILCOINO_FAULT_INJECT
+/* TESTING ONLY. Deliberately breaks the control task so the deadman, the task
+ * watchdog and tc_stale can be proven rather than assumed — none of the three
+ * can be triggered by a failure you can stage on the bench. Compiled out
+ * unless CONFIG_PHILCOINO_FAULT_INJECT is set, which defaults off. */
+static esp_err_t post_inject(httpd_req_t *req)
+{
+    char body[128];
+    if (read_body(req, body, sizeof(body)) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    char what[24];
+    if (!json_get_string(body, "what", what, sizeof(what))) {
+        return send_error(req, HTTPD_400_BAD_REQUEST,
+                          "expected {\"what\":\"stall|hang|read_fail|none\"}");
+    }
+    machine_inject_t inj;
+    if (!machine_inject_from_str(what, &inj)) {
+        return send_error(req, HTTPD_400_BAD_REQUEST, "unknown injection");
+    }
+    ESP_LOGW(TAG, "FAULT INJECTION: %s", what);
+    machine_inject(inj);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+#endif
+
 /* ---- registration ----------------------------------------------------- */
 
 static const httpd_uri_t k_routes[] = {
@@ -220,6 +248,9 @@ static const httpd_uri_t k_routes[] = {
     { .uri = "/api/scale/calibrate", .method = HTTP_POST,  .handler = not_implemented },
     { .uri = "/api/shot/start",      .method = HTTP_POST,  .handler = not_implemented },
     { .uri = "/api/shot/stop",       .method = HTTP_POST,  .handler = not_implemented },
+#if CONFIG_PHILCOINO_FAULT_INJECT
+    { .uri = "/api/debug/inject",    .method = HTTP_POST,  .handler = post_inject },
+#endif
 };
 
 esp_err_t http_api_start(httpd_handle_t *out)

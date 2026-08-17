@@ -48,8 +48,24 @@ static temp_controller_t *s_ctrl;
 static safety_state_t     s_safety;
 /* Swap to SAFETY_LIMITS_TEST while commissioning, so every cutoff can be
  * proven on a barely-warm boiler rather than by overheating one. */
-static const safety_limits_t s_limits = SAFETY_LIMITS_TEST;   /* COMMISSIONING */
+static const safety_limits_t s_limits = SAFETY_LIMITS_DEFAULT;
 static volatile bool      s_cfg_dirty;
+
+#if CONFIG_PHILCOINO_FAULT_INJECT
+static volatile machine_inject_t s_inject = MACHINE_INJECT_NONE;
+
+void machine_inject(machine_inject_t what) { s_inject = what; }
+
+bool machine_inject_from_str(const char *str, machine_inject_t *out)
+{
+    if (str == NULL) return false;
+    if (strcmp(str, "none")      == 0) { *out = MACHINE_INJECT_NONE;      return true; }
+    if (strcmp(str, "stall")     == 0) { *out = MACHINE_INJECT_STALL;     return true; }
+    if (strcmp(str, "hang")      == 0) { *out = MACHINE_INJECT_HANG;      return true; }
+    if (strcmp(str, "read_fail") == 0) { *out = MACHINE_INJECT_READ_FAIL; return true; }
+    return false;
+}
+#endif
 
 const char *machine_mode_str(machine_mode_t mode)
 {
@@ -193,7 +209,16 @@ static void ctrl_task(void *arg)
 
         float brew_raw = 0.0f, steam_raw = 0.0f;
         bool  brew_fault = false, steam_fault = false;
-        const esp_err_t rerr = phal_read_temps(&brew_raw, &steam_raw, &brew_fault, &steam_fault);
+        esp_err_t rerr = phal_read_temps(&brew_raw, &steam_raw, &brew_fault, &steam_fault);
+#if CONFIG_PHILCOINO_FAULT_INJECT
+        if (s_inject == MACHINE_INJECT_READ_FAIL) {
+            /* Pretend the transaction failed but the probes are fine, which is
+             * the only way to reach tc_stale: a real dead module reads 0xFFFF
+             * and trips tc_open first. */
+            rerr = ESP_FAIL;
+            brew_fault = steam_fault = false;
+        }
+#endif
 
         /* Offsets are applied here, once, so a single corrected number
          * circulates through the controller, telemetry and the app. */
@@ -265,6 +290,20 @@ static void ctrl_task(void *arg)
 
         phal_pump_set_pct(pump_pct);
 
+#if CONFIG_PHILCOINO_FAULT_INJECT
+        if (s_inject == MACHINE_INJECT_HANG) {
+            ESP_LOGE(TAG, "INJECT hang: blocking forever, watchdog should reset us");
+            for (;;) { }                       /* no wdt reset, no yield */
+        }
+        if (s_inject == MACHINE_INJECT_STALL) {
+            /* Keep looping and keep feeding the watchdog, but stop stamping the
+             * duty. Only the deadman can catch this — the task is alive, so the
+             * watchdog never fires and the interlocks keep passing. */
+            ESP_LOGW(TAG, "INJECT stall: no longer stamping duty");
+            vTaskDelayUntil(&wake, pdMS_TO_TICKS(CTRL_PERIOD_MS));
+            continue;
+        }
+#endif
         portENTER_CRITICAL(&s_lock);
         s_heater_duty         = duty;
         s_heater_duty_ms      = (uint32_t)(now / 1000);

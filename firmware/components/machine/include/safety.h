@@ -32,11 +32,13 @@
 /* Commissioning values. Let every cutoff be proven on a barely-warm boiler
  * instead of by deliberately overheating one. Swap SAFETY_LIMITS_DEFAULT for
  * SAFETY_LIMITS_TEST in machine.c while testing interlocks, then swap back. */
-#define SAFETY_TEST_MAX_BREW_C     70.0f
-/* Held high while isolating the BREW cutoff: the steam probe sits beside the
- * element and climbs ~7x faster, so a nearby steam limit always trips first
- * and the brew ceiling can never be reached. Still well under production 140. */
-#define SAFETY_TEST_MAX_STEAM_C   120.0f
+#define SAFETY_TEST_MAX_BREW_C     40.0f
+/* NOTE when commissioning: the steam probe sits beside the element and climbs
+ * ~7x faster than the brew probe, so with these two values close together the
+ * steam cutoff always trips first and the brew ceiling is unreachable. To
+ * exercise the BREW cutoff specifically, raise this well above it (120 worked)
+ * so the two can be isolated. */
+#define SAFETY_TEST_MAX_STEAM_C    50.0f
 
 typedef struct {
     float brew_max_c;        /* brew probe, in idle/brew modes */
