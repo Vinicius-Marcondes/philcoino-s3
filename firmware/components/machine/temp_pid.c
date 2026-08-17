@@ -123,11 +123,27 @@ float pid_step(float setpoint_c, float measured_c, float dt_s, float feed_forwar
     return clampf(p_term + s_state.integral + d_term + feed_forward, 0.0f, 1.0f);
 }
 
+float pid_steam_limit(float steam_c, float ceiling_c)
+{
+    if (isnan(steam_c)) {
+        return 0.0f;              /* no reading, no permission */
+    }
+    const float headroom = ceiling_c - steam_c;
+    if (headroom >= PID_STEAM_BAND_C) {
+        return 1.0f;
+    }
+    if (headroom <= 0.0f) {
+        return 0.0f;
+    }
+    return headroom / PID_STEAM_BAND_C;
+}
+
 /* ---- vtable ------------------------------------------------------------- */
 
 #ifdef ESP_PLATFORM
 
 #include "config_store.h"
+#include "safety.h"
 #include "temp_controller.h"
 
 static esp_err_t pid_init(temp_controller_t *self)
@@ -165,7 +181,16 @@ static float pid_update(temp_controller_t *self, const temp_input_t *in)
     config_store_get(&cfg);
     const float ff = cfg.pid_kff * ((float)in->pump_pct / 100.0f);
 
-    return pid_step(in->setpoint_c, measured, in->dt_s, ff);
+    const float duty = pid_step(in->setpoint_c, measured, in->dt_s, ff);
+
+    /* In steam mode the steam probe IS the controlled variable, so the PID
+     * already governs it and an override would fight itself. In brew mode it
+     * is an unwatched constraint that the element races ahead into. */
+    if (in->steam_mode) {
+        return duty;
+    }
+    const float limit = pid_steam_limit(in->steam_c, SAFETY_MAX_STEAM_C);
+    return duty < limit ? duty : limit;
 }
 
 static const temp_controller_api_t k_api = {

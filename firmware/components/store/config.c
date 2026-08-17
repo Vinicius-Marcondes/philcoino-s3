@@ -54,9 +54,10 @@ void config_set_defaults(philcoino_config_t *cfg)
      * cutoff and settles exactly on setpoint in about 2.5 minutes.
      *
      *   kp  0.05   -> 20 C of error commands full duty
-     *   ki  0.0002 -> deliberately small. At 0.001 the integral accumulates
-     *                 during the long approach and pushes the peak past the
-     *                 cutoff: simulated 100.6 C, i.e. a fault on every warm-up.
+     *   ki  0.0004 -> deliberately small; 0.001 pushed the simulated peak past
+     *                 the cutoff (100.6 C, a fault every warm-up). Raised from
+     *                 0.0002 after the first real run settled 1.2 C high and
+     *                 unwound only over several minutes.
      *   kd  0.40   -> backs power off early enough to absorb the ~7 C of
      *                 stored-energy overshoot. Safe only because the derivative
      *                 is filtered — see PID_DERIV_TAU_S in temp_pid.c.
@@ -66,7 +67,7 @@ void config_set_defaults(philcoino_config_t *cfg)
      * degrade worse when the dead time is longer than measured, which is the
      * parameter we know least precisely. Slow and boring wins here. */
     cfg->pid_kp  = 0.05f;
-    cfg->pid_ki  = 0.0002f;
+    cfg->pid_ki  = 0.0004f;
     cfg->pid_kd  = 0.40f;
     cfg->pid_kff = 0.60f;
 }

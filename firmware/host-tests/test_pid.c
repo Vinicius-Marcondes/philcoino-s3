@@ -64,7 +64,7 @@ static float plant_step(plant_t *p, float duty)
     return p->t_c;
 }
 
-static const pid_gains_t SHIPPED = { .kp = 0.05f, .ki = 0.0002f, .kd = 0.40f };
+static const pid_gains_t SHIPPED = { .kp = 0.05f, .ki = 0.0004f, .kd = 0.40f };
 
 /* Runs a cold start and reports what happened. */
 typedef struct { float peak; float final; float settle_s; bool reached; } run_t;
@@ -214,6 +214,60 @@ static void test_reset_clears_the_integral(void)
     CHECK(fabsf(fresh - g.kp * 1.0f) < 1e-3f);  /* fresh is proportional only */
 }
 
+/* ---- the steam override selector ---------------------------------------- */
+
+static void test_steam_limit_shape(void)
+{
+    /* Full permission with headroom, zero at the ceiling, linear between. */
+    CHECK(pid_steam_limit(20.0f,  140.0f) == 1.0f);
+    CHECK(pid_steam_limit(140.0f - PID_STEAM_BAND_C, 140.0f) == 1.0f);
+    CHECK(pid_steam_limit(140.0f, 140.0f) == 0.0f);
+    CHECK(pid_steam_limit(150.0f, 140.0f) == 0.0f);      /* already over */
+    const float half = pid_steam_limit(140.0f - PID_STEAM_BAND_C / 2.0f, 140.0f);
+    CHECK(fabsf(half - 0.5f) < 1e-3f);
+}
+
+static void test_steam_limit_refuses_without_a_reading(void)
+{
+    /* No reading is not permission. */
+    CHECK(pid_steam_limit(NAN, 140.0f) == 0.0f);
+}
+
+static void test_selector_prevents_the_measured_failure(void)
+{
+    /* The real run: at full duty the element-side probe ran 68 C ahead and hit
+     * its 140 C ceiling while brew was still 20 C below setpoint, so brew mode
+     * could never reach setpoint. Model that gradient and check the selector
+     * keeps steam under the ceiling all the way to setpoint. */
+    pid_gains_t g = SHIPPED;
+    pid_set_gains(&g); pid_reset_state();
+    plant_t p; plant_init(&p, 20.0f);
+
+    float meas = 20.0f, peak_steam = 20.0f, gradient = 0.0f;
+    bool reached = false;
+    for (int i = 0; i < 7200; i++) {                     /* 30 minutes */
+        const float want  = pid_step(93.0f, meas, DT, 0.0f);
+        const float steam = meas + gradient;
+        if (steam > peak_steam) peak_steam = steam;
+
+        const float limit   = pid_steam_limit(steam, 140.0f);
+        const float applied = want < limit ? want : limit;
+
+        /* Gradient tracks the duty ACTUALLY APPLIED, with a short lag — the
+         * element side responds fast, which is the whole problem. Driving it
+         * from the requested duty instead leaves it pinned at 68 C forever
+         * even while the limiter is throttling, which is a model bug that
+         * makes the selector look broken when it is working. */
+        gradient += ((68.0f * applied) - gradient) * DT / 8.0f;
+        meas = plant_step(&p, applied);
+        if (meas >= 92.5f) reached = true;
+    }
+    printf("  with selector: peak steam %.1f C, brew reached setpoint: %s\n",
+           (double)peak_steam, reached ? "yes" : "NO");
+    CHECK(peak_steam < 140.0f);   /* must not trip the interlock */
+    CHECK(reached);               /* and must still get there */
+}
+
 int main(void)
 {
     printf("PID against the measured plant (18 s dead time, 1350 J/K):\n");
@@ -225,6 +279,9 @@ int main(void)
     test_feed_forward_adds_outside_the_integral();
     test_output_always_bounded();
     test_reset_clears_the_integral();
+    test_steam_limit_shape();
+    test_steam_limit_refuses_without_a_reading();
+    test_selector_prevents_the_measured_failure();
 
     if (g_failures) {
         printf("%d check(s) failed\n", g_failures);

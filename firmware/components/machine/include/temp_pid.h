@@ -33,4 +33,28 @@ void pid_reset_state(void);
  * the pump) does not have to be discovered through error and cannot wind up. */
 float pid_step(float setpoint_c, float measured_c, float dt_s, float feed_forward);
 
+/* OVERRIDE SELECTOR: how much duty the steam probe will permit.
+ *
+ * Measured on the real machine: at full duty the element-side probe runs up to
+ * 68 C ahead of the boiler. Steam reached its 140 C ceiling while brew was
+ * still 20 C below a 93 C setpoint, so brew mode could never reach setpoint —
+ * the steam interlock tripped first, every time. The PID was blameless; it
+ * simply had no way to know about the other probe.
+ *
+ * Returns 1.0 with plenty of headroom, ramping linearly to 0.0 at the ceiling.
+ * The caller takes min(pid, this). Self-balancing: throttling shrinks the
+ * gradient, so warm-up slows down instead of faulting. */
+float pid_steam_limit(float steam_c, float ceiling_c);
+
+/* Proportional band below the ceiling over which duty is throttled.
+ *
+ * Sized from hardware, not from the model — which under-predicted peak steam
+ * twice. At 35 C the real machine peaked at 136.75 C against a 140 C ceiling:
+ * only 3.2 C of margin, because the gradient keeps widening for 15-20 s AFTER
+ * duty is cut. The model said 121.9 C.
+ *
+ * 65 C starts throttling much earlier and costs about 40 s of warm-up. On a
+ * boiler that takes minutes anyway, that is a good trade for not tripping. */
+#define PID_STEAM_BAND_C  65.0f
+
 #endif /* PHILCOINO_TEMP_PID_H */
