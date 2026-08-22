@@ -427,8 +427,15 @@ calibration survives. One full serial flash per board buys every later update ov
 - [x] **Step 2** — `components/api/ota.c`: `GET /api/ota` reports the running slot and version,
       `POST /api/ota` takes the raw `.bin` and reboots into it. Registered before the web UI's
       catch-all, like every other route.
-- [x] **Step 3** — `./pc ota`, which builds and pushes. App slot only; the `web` SPIFFS image
-      still goes over serial with `./pc deploy --web-only`.
+- [x] **Step 3** — `POST /api/ota/web` rewrites the `web` SPIFFS partition too, so the cable is
+      only for recovery. Not the same operation as an app push: no reboot, because a data
+      partition remounts in place — and no fallback, because there is no standby web slot.
+- [x] **Step 4** — `./pc ota`, which builds and pushes both. The firmware always; the UI only
+      when it has changed, detected by comparing the content-hashed bundle named in
+      `index.html` against what the machine serves. Sending 2 MB of unchanged SPIFFS on every C
+      tweak would be silly; silently NOT sending it after an `app/src` change would be worse,
+      because the build regenerates `web.bin` either way and the whole thing looks like it
+      worked.
 
 ### Three things that were not obvious
 
@@ -454,7 +461,7 @@ blip.
 image reverts itself. ✅
 
 > Cost of the layout: 8.125 MB of 16 MB committed, up from 5.06 MB. The app binary is ~950 KB,
-> so each 3 MB slot is 69% empty.
+> so each 3 MB slot is 69% empty. On the wire: ~15 s for the firmware, ~30 s for the UI.
 
 ---
 

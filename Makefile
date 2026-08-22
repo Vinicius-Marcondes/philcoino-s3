@@ -10,7 +10,7 @@ HOST ?=
 ARGS := $(if $(PORT),--port $(PORT),)$(if $(HOST), --host $(HOST),)
 
 .DEFAULT_GOAL := help
-.PHONY: help deploy run web firmware build flash flash-web flash-app ota monitor dev ios test check smoke size menuconfig erase-web clean
+.PHONY: help deploy run web firmware build flash flash-web flash-app ota ota-web ota-app monitor dev ios test check smoke size menuconfig erase-web clean
 
 ## list every command
 help:
@@ -48,9 +48,17 @@ flash-web:
 flash-app:
 	@$(PC) flash --app-only $(ARGS)
 
-## build the firmware and push it over Wi-Fi (machine must be idle)
+## build and push over Wi-Fi — app slot, plus the web UI if it changed
 ota:
 	@$(PC) ota $(ARGS)
+
+## push only the web UI over Wi-Fi (no firmware write, no reboot)
+ota-web:
+	@$(PC) ota --web-only $(ARGS)
+
+## push only the firmware over Wi-Fi (skips the Expo export)
+ota-app:
+	@$(PC) ota --app-only $(ARGS)
 
 ## serial monitor
 monitor:

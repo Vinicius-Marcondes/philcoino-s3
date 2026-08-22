@@ -5,7 +5,11 @@
  * to reach the end of app_main is rolled back by the bootloader — see
  * ota_mark_valid() at the bottom and CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE.
  *
- * Only the app slot. The `web` SPIFFS partition is still flashed over serial.
+ * The `web` SPIFFS partition goes the same way, at /api/ota/web, but the two
+ * are not the same operation. An app image lands in the slot that is NOT
+ * executing and takes effect on the next boot; the web image overwrites the
+ * only copy there is, live, so it needs the filesystem unmounted underneath it
+ * and it needs no reboot at all.
  *
  * TWO THINGS THIS BLOCKS WHILE IT RUNS, both accepted because the machine must
  * be IDLE before an upload is accepted at all:
@@ -32,6 +36,8 @@
 #include "esp_app_format.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "esp_spiffs.h"
 #include "esp_timer.h"
 #include "machine.h"
 
@@ -101,6 +107,15 @@ static const char *state_str(esp_ota_img_states_t st)
     }
 }
 
+#define WEB_PARTITION   "web"
+
+static const esp_partition_t *web_partition(void)
+{
+    return esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+                                    ESP_PARTITION_SUBTYPE_DATA_SPIFFS,
+                                    WEB_PARTITION);
+}
+
 /* ---- GET /api/ota ------------------------------------------------------ */
 
 static esp_err_t get_ota(httpd_req_t *req)
@@ -115,15 +130,25 @@ static esp_err_t get_ota(httpd_req_t *req)
         state = state_str(st);
     }
 
-    char body[512];
+    /* The web partition is reported alongside the app so one GET answers "what
+     * is on this machine" for both halves — they are updated separately and
+     * drift apart, which is exactly the thing worth being able to see. */
+    const esp_partition_t *web = web_partition();
+    size_t web_total = 0, web_used = 0;
+    (void)esp_spiffs_info(WEB_PARTITION, &web_total, &web_used);
+
+    char body[640];
     snprintf(body, sizeof(body),
              "{\"running\":\"%s\",\"next\":\"%s\",\"state\":\"%s\","
              "\"project\":\"%s\",\"version\":\"%s\",\"idf\":\"%s\","
-             "\"built\":\"%s %s\",\"slot_bytes\":%u}",
+             "\"built\":\"%s %s\",\"slot_bytes\":%u,"
+             "\"web_bytes\":%u,\"web_used\":%u,\"web_ok\":%s}",
              label_of(run), label_of(next), state,
              desc->project_name, desc->version, desc->idf_ver,
              desc->date, desc->time,
-             (unsigned)(next != NULL ? next->size : 0));
+             (unsigned)(next != NULL ? next->size : 0),
+             (unsigned)(web != NULL ? web->size : 0), (unsigned)web_used,
+             web_ui_has_index() ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, body);
 }
@@ -355,11 +380,170 @@ static esp_err_t post_ota(httpd_req_t *req)
     return sent;
 }
 
+/* ---- POST /api/ota/web ------------------------------------------------- */
+
+/* Rewrites the whole `web` SPIFFS partition.
+ *
+ * Different from the app update in three ways worth stating, because each one
+ * looks like an oversight otherwise:
+ *
+ *   - NO REBOOT. This is a data partition; remounting is enough, and rebooting
+ *     an espresso machine to change a stylesheet would be absurd.
+ *   - THE OLD COPY IS DESTROYED. There is no standby web partition, so unlike
+ *     an app push there is nothing to fall back to. A failed write leaves the
+ *     UI down until the next push — which the API and the machine survive
+ *     untouched by design (see web_ui.c), and which a second `./pc ota --web-
+ *     only` fixes without a cable.
+ *   - THE WHOLE 2 MB IS SENT. spiffsgen writes a magic into every block, so
+ *     there is no all-0xFF tail to trim; the image is genuinely 2 MB even
+ *     though only ~330 KB of it is files.
+ */
+static esp_err_t post_ota_web(httpd_req_t *req)
+{
+    if (check_idle(req) != ESP_OK) {
+        return ESP_FAIL;
+    }
+
+    const esp_partition_t *part = web_partition();
+    if (part == NULL) {
+        return send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no web partition");
+    }
+
+    /* Exact size, not "at most". spiffsgen always emits the full partition, so
+     * anything else is a truncated upload or the wrong file, and both are worth
+     * refusing before the only copy of the UI is erased. */
+    const size_t total = req->content_len;
+    if (total != part->size) {
+        char msg[112];
+        snprintf(msg, sizeof(msg),
+                 "expected exactly %u bytes (the whole partition image), got %u",
+                 (unsigned)part->size, (unsigned)total);
+        return send_error(req, HTTPD_400_BAD_REQUEST, msg);
+    }
+
+    /* Read the first sector before erasing anything, so the obvious mistake —
+     * pushing the app image here, or the web image at /api/ota — is a 400 with
+     * the UI still intact rather than a wiped partition. */
+    size_t got = 0;
+    int stalled = 0;
+    while (got < CHUNK_LEN) {
+        const int r = httpd_req_recv(req, s_chunk + got, CHUNK_LEN - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (++stalled > MAX_RECV_TIMEOUTS) {
+                return send_error(req, HTTPD_408_REQ_TIMEOUT, "upload stalled");
+            }
+            continue;
+        }
+        if (r <= 0) {
+            return send_error(req, HTTPD_400_BAD_REQUEST, "read failed");
+        }
+        stalled = 0;
+        got += (size_t)r;
+    }
+    if ((uint8_t)s_chunk[0] == ESP_IMAGE_HEADER_MAGIC) {
+        return send_error(req, HTTPD_400_BAD_REQUEST,
+                          "that is a firmware image — POST it to /api/ota");
+    }
+
+    ESP_LOGW(TAG, "web UI update starting: %u bytes", (unsigned)total);
+
+    /* From here the UI is gone until we finish. The catch-all answers the same
+     * 503 an unflashed board gives; the REST API and the machine are
+     * untouched. */
+    web_ui_unmount();
+
+    /* Erase and write a sector at a time rather than erasing 2 MB up front.
+     * One 2 MB erase is a single ~10 s call during which we are not reading the
+     * socket at all; interleaving keeps the transfer moving and keeps each
+     * cache-disable window short, which matters because core 0 is running the
+     * control loop out of that same flash. */
+    esp_err_t err = ESP_OK;
+    size_t written = 0;
+    stalled = 0;
+    while (written < total) {
+        if (written > 0) {
+            got = 0;
+            while (got < CHUNK_LEN) {
+                const int r = httpd_req_recv(req, s_chunk + got, CHUNK_LEN - got);
+                if (r == HTTPD_SOCK_ERR_TIMEOUT) {
+                    if (++stalled > MAX_RECV_TIMEOUTS) {
+                        err = ESP_ERR_TIMEOUT;
+                        break;
+                    }
+                    continue;
+                }
+                if (r <= 0) {
+                    err = ESP_FAIL;
+                    break;
+                }
+                stalled = 0;
+                got += (size_t)r;
+            }
+            if (err != ESP_OK) {
+                break;
+            }
+        }
+
+        err = esp_partition_erase_range(part, written, CHUNK_LEN);
+        if (err != ESP_OK) {
+            break;
+        }
+        err = esp_partition_write(part, written, s_chunk, CHUNK_LEN);
+        if (err != ESP_OK) {
+            break;
+        }
+        written += CHUNK_LEN;
+    }
+
+    /* Remount either way. On success it proves the image is a real filesystem;
+     * on failure it is the difference between a readable 503 and a route that
+     * thinks it still has files. */
+    const esp_err_t mounted = web_ui_mount();
+    const bool has_index = web_ui_has_index();
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "web update failed at %u/%u bytes: %s",
+                 (unsigned)written, (unsigned)total, esp_err_to_name(err));
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "failed at %u/%u bytes (%s) — the UI is down until you push again; "
+                 "the API and the machine are unaffected",
+                 (unsigned)written, (unsigned)total, esp_err_to_name(err));
+        return send_error(req, err == ESP_ERR_TIMEOUT ? HTTPD_408_REQ_TIMEOUT
+                                                      : HTTPD_500_INTERNAL_SERVER_ERROR,
+                          msg);
+    }
+
+    if (mounted != ESP_OK || !has_index) {
+        /* Every byte arrived and the flash took them, but what came out is not
+         * a usable filesystem. Almost certainly the wrong 2 MB file. */
+        ESP_LOGE(TAG, "web image written but %s",
+                 mounted != ESP_OK ? "will not mount" : "has no index.html");
+        return send_error(req, HTTPD_400_BAD_REQUEST,
+                          mounted != ESP_OK
+                              ? "image written but does not mount as SPIFFS"
+                              : "image mounts but contains no index.html");
+    }
+
+    size_t used = 0, cap = 0;
+    (void)esp_spiffs_info(WEB_PARTITION, &cap, &used);
+    ESP_LOGW(TAG, "web UI updated: %u bytes written, %u in use — no reboot needed",
+             (unsigned)written, (unsigned)used);
+
+    char body[176];
+    snprintf(body, sizeof(body),
+             "{\"ok\":true,\"bytes\":%u,\"used\":%u,\"reboot\":false}",
+             (unsigned)written, (unsigned)used);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, body);
+}
+
 /* ---- registration ------------------------------------------------------ */
 
 static const httpd_uri_t k_routes[] = {
-    { .uri = "/api/ota", .method = HTTP_GET,  .handler = get_ota },
-    { .uri = "/api/ota", .method = HTTP_POST, .handler = post_ota },
+    { .uri = "/api/ota",     .method = HTTP_GET,  .handler = get_ota },
+    { .uri = "/api/ota",     .method = HTTP_POST, .handler = post_ota },
+    { .uri = "/api/ota/web", .method = HTTP_POST, .handler = post_ota_web },
 };
 
 esp_err_t ota_register(httpd_handle_t server)

@@ -572,13 +572,13 @@ esp_err_t http_api_start(httpd_handle_t *out)
      * live view. See the note in sdkconfig.defaults. */
     cfg.max_open_sockets = 20;
     cfg.lru_purge_enable = true;
-    /* Routes above, plus GET and POST /api/ota from ota_register(), /ws from
-     * ws_telemetry_start() and the catch-all from web_ui_start(). Four of the
-     * six spare slots are used; httpd_register_uri_handler() returns
+    /* Routes above, plus the three /api/ota routes from ota_register(), /ws
+     * from ws_telemetry_start() and the catch-all from web_ui_start(). Five of
+     * the eight spare slots are used; httpd_register_uri_handler() returns
      * ESP_ERR_HTTPD_HANDLERS_MAX_CNT once they run out, and main.c wraps those
      * in ESP_ERROR_CHECK, so overshooting is a boot panic rather than a
      * missing route. Grow this when adding one. */
-    cfg.max_uri_handlers = sizeof(k_routes) / sizeof(k_routes[0]) + 6;
+    cfg.max_uri_handlers = sizeof(k_routes) / sizeof(k_routes[0]) + 8;
     /* Wildcard matching, for the catch-all web_ui_start() registers. Safe for
      * every route above: httpd_uri_match_wildcard only treats a template as a
      * pattern when it ENDS IN an asterisk or question mark, and all of them are

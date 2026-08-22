@@ -52,4 +52,18 @@ void ota_mark_valid(void);
  * does not need checking. */
 esp_err_t web_ui_start(httpd_handle_t server);
 
+/* Mount lifecycle, for ota.c: the `web` partition cannot be rewritten while
+ * SPIFFS holds it. Between unmount and mount the catch-all answers the same
+ * readable 503 as an unflashed board.
+ *
+ * Callable ONLY from the httpd task. esp_http_server is single-tasked, which is
+ * the entire reason no request can be holding an open file while the partition
+ * goes away underneath it. */
+void      web_ui_unmount(void);
+esp_err_t web_ui_mount(void);
+
+/* True when the mounted filesystem actually carries a UI. Mounting proves the
+ * SPIFFS structures survived; it does not prove anything useful is in them. */
+bool web_ui_has_index(void);
+
 #endif /* PHILCOINO_API_H */

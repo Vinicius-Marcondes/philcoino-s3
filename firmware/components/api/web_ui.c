@@ -251,14 +251,17 @@ static esp_err_t get_web(httpd_req_t *req)
 
 /* ---- startup --------------------------------------------------------------- */
 
-esp_err_t web_ui_start(httpd_handle_t server)
+/* Mount, or report why not. Safe to call again after web_ui_unmount() — which
+ * is exactly what ota.c does after rewriting the partition. */
+esp_err_t web_ui_mount(void)
 {
     esp_vfs_spiffs_conf_t conf = {
         .base_path              = WEB_BASE_PATH,
         .partition_label        = WEB_PARTITION,
-        /* Read-only: the image is built on the host and flashed. Never format
-         * on failure — that would silently discard a UI we could have
-         * diagnosed, and there is nothing to write anyway. */
+        /* Read-only from the server's side: the image is built on the host and
+         * written wholesale, either by esptool or by ota.c. Never format on
+         * failure — that would silently discard a UI we could have diagnosed,
+         * and there is nothing to write file-by-file anyway. */
         .max_files              = 4,
         .format_if_mount_failed = false,
     };
@@ -268,14 +271,59 @@ esp_err_t web_ui_start(httpd_handle_t server)
         /* Deliberately not fatal. See the file header. */
         ESP_LOGW(TAG, "no web UI: %s (api and machine unaffected)", esp_err_to_name(err));
         s_mounted = false;
-    } else {
-        s_mounted = true;
-        size_t total = 0, used = 0;
-        if (esp_spiffs_info(WEB_PARTITION, &total, &used) == ESP_OK) {
-            ESP_LOGI(TAG, "mounted %s: %u/%u bytes used",
-                     WEB_BASE_PATH, (unsigned)used, (unsigned)total);
-        }
+        return err;
     }
+
+    s_mounted = true;
+    size_t total = 0, used = 0;
+    if (esp_spiffs_info(WEB_PARTITION, &total, &used) == ESP_OK) {
+        ESP_LOGI(TAG, "mounted %s: %u/%u bytes used",
+                 WEB_BASE_PATH, (unsigned)used, (unsigned)total);
+    }
+    return ESP_OK;
+}
+
+/* Let go of the partition so it can be erased underneath us.
+ *
+ * The catch-all keeps answering throughout — s_mounted goes false and it
+ * returns the same readable 503 as an unflashed board, rather than trying to
+ * fopen() a filesystem that is being overwritten. Safe only because
+ * esp_http_server is single-tasked: no other request can hold an open FILE*
+ * while the handler that called this is running. */
+void web_ui_unmount(void)
+{
+    if (!s_mounted) {
+        return;
+    }
+    s_mounted = false;
+    const esp_err_t err = esp_vfs_spiffs_unregister(WEB_PARTITION);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "unmount: %s", esp_err_to_name(err));
+    }
+}
+
+/* Does the mounted filesystem actually carry a UI? Mounting proves the SPIFFS
+ * structures are intact, not that anything useful is in them — a freshly
+ * formatted partition mounts perfectly and serves nothing. */
+bool web_ui_has_index(void)
+{
+    if (!s_mounted) {
+        return false;
+    }
+    FILE *f = fopen(WEB_BASE_PATH "/index.html.gz", "rb");
+    if (f == NULL) {
+        f = fopen(WEB_BASE_PATH "/index.html", "rb");
+    }
+    if (f == NULL) {
+        return false;
+    }
+    fclose(f);
+    return true;
+}
+
+esp_err_t web_ui_start(httpd_handle_t server)
+{
+    (void)web_ui_mount();
 
     /* MUST BE THE LAST ROUTE REGISTERED.
      *

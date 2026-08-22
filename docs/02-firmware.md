@@ -265,7 +265,23 @@ Three things that follow from this and will otherwise be found the hard way:
 ### OTA and rollback
 
 `components/api/ota.c` serves `GET`/`POST /api/ota` — see `docs/03-api.md` for the contract. The
-app slot only; the `web` SPIFFS image is still flashed over serial.
+both halves: `POST /api/ota` writes the standby app slot,
+`POST /api/ota/web` rewrites the `web` SPIFFS partition. The cable is only for recovery and for
+the one-time partition-table change.
+
+The two are deliberately different operations. An app image lands in the slot that is **not**
+executing, so the write is inherently safe and the old firmware is still there to fall back to;
+it takes effect on the next boot and rolls back if that boot fails. The web image overwrites the
+**only** copy there is, live — so it needs the filesystem unmounted underneath it
+(`web_ui_unmount()` / `web_ui_mount()`, callable only from the httpd task, which is safe purely
+because `esp_http_server` is single-tasked and no other request can be holding an open `FILE*`).
+It needs no reboot at all, and it has nothing to fall back to: a failed web push leaves the
+catch-all answering the same readable 503 as an unflashed board, which is precisely the
+best-effort behaviour `web_ui.c` was already written for.
+
+The web partition is erased and written a sector at a time rather than erased whole up front.
+One 2 MB erase is a single ~10 s call during which the handler is not reading the socket at all;
+interleaving keeps the transfer moving and keeps each cache-disable window short.
 
 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` means a freshly booted OTA image starts as
 `PENDING_VERIFY` and reverts on the next reset unless it confirms itself.

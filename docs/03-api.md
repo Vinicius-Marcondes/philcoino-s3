@@ -326,8 +326,9 @@ fault is still present — a thermocouple that is still open cannot be cleared p
 
 ## Firmware updates
 
-The **app partition only**. The `web` SPIFFS image is not updatable over the air and still goes
-over serial with `./pc deploy --web-only`.
+Both halves of what is on the machine can be replaced over the air: the **app** at `/api/ota`
+and the **web UI** at `/api/ota/web`. They are not the same operation and the differences are
+not cosmetic — see each below.
 
 ### `GET /api/ota`
 
@@ -337,16 +338,24 @@ over serial with `./pc deploy --web-only`.
   "next": "ota_1",
   "state": "valid",
   "project": "philcoino",
-  "version": "d05344e",
+  "version": "478d88b",
   "idf": "v6.0.2",
-  "built": "Aug 22 2026 09:26:11",
-  "slot_bytes": 3145728
+  "built": "Aug 22 2026 16:56:41",
+  "slot_bytes": 3145728,
+  "web_bytes": 2097152,
+  "web_used": 336842,
+  "web_ok": true
 }
 ```
 
 `state` is the running image's rollback status: `valid` once confirmed, `pending_verify` in the
 window between boot and confirmation, and `unknown` for an image flashed over serial, which has
 no `otadata` entry at all. `next` is the slot the next upload lands in.
+
+The `web_*` fields describe the UI partition, reported here because the two are updated
+separately and therefore drift apart — which is exactly the thing worth being able to see.
+`web_ok` is false when the partition will not mount **or** mounts but holds no `index.html`; a
+freshly formatted partition mounts perfectly and serves nothing.
 
 ### `POST /api/ota`
 
@@ -387,6 +396,37 @@ intact. A `400` from `esp_ota_end` means the bytes arrived corrupt.
 the ~10–20 s of the upload `/api/state`, the web UI and the `/ws` telemetry push all wait.
 Telemetry blocks rather than dropping frames and resumes afterwards. Requiring an idle machine
 is what makes that acceptable.
+
+### `POST /api/ota/web`
+
+Body is the **whole 2 MB SPIFFS image** (`firmware/build/web.bin`), raw. `./pc ota --web-only`
+does it for you.
+
+```json
+{ "ok": true, "bytes": 2097152, "used": 336842, "reboot": false }
+```
+
+**No reboot.** This is a data partition — the filesystem is unmounted, rewritten and remounted
+in place. Rebooting an espresso machine to change a stylesheet would be absurd, and the ~40 s
+this takes is not a good moment to drop the boiler.
+
+**There is no standby copy.** Unlike the app, which lands in the slot that is *not* executing,
+this overwrites the only web image there is. A failed write leaves the UI answering 503 until
+you push again — which the API and the machine survive untouched by design (see
+`docs/02-firmware.md`), and which a second `./pc ota --web-only` fixes without a cable.
+
+**The whole 2 MB goes over the wire.** `spiffsgen` writes a magic into every block, so there is
+no all-`0xFF` tail to trim: the image is genuinely 2 MB even though only ~330 KB of it is files.
+
+**`400`** — anything other than exactly 2,097,152 bytes (a truncated upload, or the wrong file),
+or a body starting with the ESP image magic, which means the firmware was posted here by
+mistake. Both are checked before a single sector is erased. After the write, an image that
+does not mount as SPIFFS or mounts without an `index.html` also returns `400` — but by then the
+old UI is gone, so that one is a report, not a rescue.
+
+**`409`** — same idle requirement as the app update. Not for the write, which is harmless, but
+because erasing 2 MB stalls the flash cache in bursts and core 0 is running the control loop out
+of that same flash.
 
 ### Rollback
 

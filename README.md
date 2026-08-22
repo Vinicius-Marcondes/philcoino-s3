@@ -72,7 +72,7 @@ forwards to it, so `make deploy` and tab completion work too.
 | `./pc deploy --web-only` | reflash just the UI, ~10 s, no firmware write |
 | `./pc dev` | Expo dev server for the web UI — hot reload, no flashing |
 | `./pc build` | compile both, no flashing |
-| `./pc ota` | build the firmware and push it over Wi-Fi — no cable |
+| `./pc ota` | build and push over Wi-Fi — no cable |
 | `./pc monitor` | serial monitor |
 | `./pc test` / `./pc check` | host tests / app typecheck |
 
@@ -83,10 +83,16 @@ JSON.
 whatever is already in `firmware/web/` into the SPIFFS image — it does not run Expo. After
 changing anything in `app/src`, use `./pc deploy` or `./pc build`, not `./pc firmware` alone.
 
-Once a board has been flashed once, `./pc ota` pushes firmware over Wi-Fi instead. It needs the
-machine **idle** — the update ends in a reboot — and it writes the app slot only; the web UI
-still goes over serial with `./pc deploy --web-only`. A push that fails to boot is rolled back
-by the bootloader. See [03-api](docs/03-api.md).
+Once a board has been flashed once, `./pc ota` pushes over Wi-Fi instead — firmware **and** the
+web UI, no cable. It needs the machine **idle**. By default it always sends the firmware and
+sends the UI only if it has changed, so a one-line C tweak does not drag 2 MB of unchanged
+SPIFFS along with it; `--app-only` and `--web-only` narrow it.
+
+The two halves behave differently and it is worth knowing which you are doing. The firmware
+lands in the spare app slot and takes effect on a reboot, and a push that fails to boot is
+rolled back by the bootloader. The UI overwrites the only copy there is and needs no reboot, but
+has nothing to fall back to — a failed web push leaves the UI answering 503 until you push
+again. Neither can hurt the machine. See [03-api](docs/03-api.md).
 
 Flash over the board's **UART bridge** port; the native USB port cannot auto-reset. A board
 being set up for the first time needs the target selected once:

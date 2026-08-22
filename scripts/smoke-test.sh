@@ -80,6 +80,11 @@ expect "POST /api/scale/calibrate {}" 400 -X POST -H 'content-type: application/
 expect "POST /api/ota {not an image}" 400 -X POST \
        -H 'content-type: application/octet-stream' -H 'Expect:' \
        --data-binary 'this is not a firmware image' "${BASE}/api/ota"
+# The web partition takes the whole 2 MB image or nothing. Refused on the size
+# alone, before a sector is erased, so this cannot cost you the UI.
+expect "POST /api/ota/web {wrong size}" 400 -X POST \
+       -H 'content-type: application/octet-stream' -H 'Expect:' \
+       --data-binary 'too short to be a partition image' "${BASE}/api/ota/web"
 
 echo "== config patch persists =="
 curl -s -X PATCH -H 'content-type: application/json' \

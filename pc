@@ -131,15 +131,65 @@ cmd_deploy() {
   fi
 }
 
-# Push the firmware over Wi-Fi. No serial port, no cable, no walk to the bench.
+# Is the UI on the machine the one we just built?
 #
-# App partition only — the web UI still goes over serial with
-# `./pc deploy --web-only`, because the SPIFFS image is not OTA-able.
+# index.html names the JS bundle by content hash, so any change to app/src
+# changes this file. Comparing it against what the machine serves is a complete
+# staleness check that needs nothing stored on either side.
+#
+# Echoes "same", "differs", or "unknown" — unknown when the machine has no UI
+# flashed, or the local one has not been exported yet.
+web_state() {
+  local local_sum remote_sum
+  [ -f "$root/firmware/web/index.html.gz" ] || { printf 'unknown'; return; }
+  local_sum=$(gunzip -c "$root/firmware/web/index.html.gz" 2>/dev/null | shasum | cut -d' ' -f1)
+  remote_sum=$(curl -sf --compressed --max-time 10 "http://$HOST/" 2>/dev/null | shasum | cut -d' ' -f1)
+  if [ -z "$local_sum" ] || [ -z "$remote_sum" ]; then printf 'unknown'
+  elif [ "$local_sum" = "$remote_sum" ]; then printf 'same'
+  else printf 'differs'; fi
+}
+
+ota_push_web() {
+  local img="$root/firmware/build/web.bin" size
+  [ -f "$img" ] || die "no web image at $img — run ./pc web first"
+  size=$(stat -f%z "$img")
+  step "uploading the web UI, $size bytes"
+  info "the whole partition image; there is no standby copy, so the UI is down"
+  info "until this finishes. The API and the machine are unaffected."
+  curl --fail-with-body -sS -X POST \
+    -H 'Content-Type: application/octet-stream' \
+    -H 'Expect:' \
+    --data-binary "@$img" \
+    --max-time 600 \
+    "http://$HOST/api/ota/web" || die "web upload rejected (see the response above)"
+  echo
+  info "no reboot needed — a data partition remounts in place"
+}
+
+# Push over Wi-Fi. No serial port, no cable, no walk to the bench.
+#
+# Default is the app plus the web UI IF the UI has changed. Sending 2 MB of
+# unchanged SPIFFS on every C tweak would be silly; silently not sending it
+# after an app/src change would be worse, because the build regenerates web.bin
+# either way and the whole thing looks like it worked.
+#
+#   --app-only   never touch the web partition
+#   --web-only   only the web partition, no firmware write
 cmd_ota() {
   resolve_host
   local bin="$root/firmware/build/philcoino.bin"
 
-  cmd_firmware
+  # Mirrors cmd_deploy, and for the same reason: cmd_firmware packs whatever is
+  # already in firmware/web/, it does not run Expo. Skipping the export here
+  # would mean an app/src change never reaches the image, the staleness check
+  # below compares the machine against a stale local copy and says "same", and
+  # the UI silently never updates. --app-only is the deliberate opt-out for the
+  # fast C-only loop.
+  if [ "$APP_ONLY" = 1 ]; then
+    cmd_firmware
+  else
+    cmd_build
+  fi
   [ -f "$bin" ] || die "no firmware image at $bin"
 
   # Retried, not a single shot. A .local name can take several seconds to
@@ -182,6 +232,16 @@ cmd_ota() {
       "       -d '{\"mode\":\"idle\"}' http://$HOST/api/mode")"
   fi
 
+  local web
+  web=$(web_state)
+
+  if [ "$WEB_ONLY" = 1 ]; then
+    [ "$web" = "same" ] && info "the UI on the machine already matches this build"
+    ota_push_web
+    info "done — http://$HOST/"
+    return
+  fi
+
   size=$(stat -f%z "$bin")
   step "uploading $size bytes to $HOST"
   info "the whole API stalls until this finishes — about 10-20 s on Wi-Fi"
@@ -215,6 +275,18 @@ cmd_ota() {
     exit 1
   fi
   info "now:  $after"
+
+  if [ "$APP_ONLY" = 1 ]; then
+    [ "$web" = "differs" ] && warn "the web UI on the machine is NOT this build — ./pc ota --web-only"
+  elif [ "$web" = "differs" ]; then
+    info "the web UI differs from this build; pushing it too"
+    ota_push_web
+  elif [ "$web" = "unknown" ]; then
+    warn "could not tell whether the web UI is current — ./pc ota --web-only to be sure"
+  else
+    info "web UI already matches this build; not resending 2 MB"
+  fi
+
   info "done — http://$HOST/"
 }
 
@@ -329,7 +401,10 @@ ${b}flash only${off}
                  --app-only   only the app partition (resets the boot slot to ota_0)
 
 ${b}over the air${off}
-  ota            build the firmware and push it over Wi-Fi — no cable
+  ota            build and push over Wi-Fi — no cable
+                 app slot always; the web UI too, if it has changed
+                 --app-only   firmware only, skip the Expo export (fast loop)
+                 --web-only   only the 2 MB web partition, no firmware write
                  --host <name>   default philcoino-s3.local
 
 ${b}run and inspect${off}
@@ -361,10 +436,16 @@ ${b}notes${off}
 
   Flash over the board's UART BRIDGE port; the native USB port cannot auto-reset.
 
-  'ota' needs the machine IDLE — not brewing, steaming, cooling down or faulted —
-  because it ends in a reboot. It writes the app slot only; the web UI still goes
-  over serial with 'deploy --web-only'. A board flashed before OTA existed has no
-  ota_0/ota_1 slots, so it needs one 'flash' over the wire first.
+  'ota' needs the machine IDLE — not brewing, steaming, cooling down or faulted.
+  A board flashed before OTA existed has no ota_0/ota_1 slots, so it needs one
+  'flash' over the wire first. After that the cable is only for recovery.
+
+  The two halves update differently. An app image lands in the slot that is not
+  running and takes effect on the next boot, and a push that fails to boot is
+  rolled back. The web image overwrites the only copy there is and needs no
+  reboot — but there is no standby, so a failed web push leaves the UI answering
+  503 until you push again. Neither can hurt the machine: the API and the boiler
+  are untouched either way.
 HELP
 }
 
