@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { useLocales } from "expo-localization";
+import { memo, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import type { KeyboardTypeOptions } from "react-native";
 
@@ -10,6 +9,23 @@ import { DEFAULT_HOST, useMachine } from "../../store/machine";
 import { useTheme } from "../../theme";
 
 type Key = keyof Config;
+
+/* One committer per key, created once and reused forever.
+ *
+ * Field is memoised (see below) and a prop that is a fresh closure on every
+ * render would defeat that completely — which is the whole point of the
+ * memo, so the two have to be read together. patchConfig is read off the
+ * store rather than through the hook because an action's identity is stable
+ * and this is not inside a component. */
+const committers = new Map<Key, (v: number) => void>();
+const commit = (k: Key) => {
+  let fn = committers.get(k);
+  if (!fn) {
+    fn = (v: number) => useMachine.getState().patchConfig({ [k]: v } as Partial<Config>);
+    committers.set(k, fn);
+  }
+  return fn;
+};
 
 /* No React Native keyboard type is "signed decimal". The iOS decimal-pad has
  * no minus key at all, so a field whose firmware bound is genuinely negative —
@@ -25,15 +41,21 @@ const SIGNED_KEYBOARD = Platform.select<KeyboardTypeOptions>({
 
 /** Writes on blur, not on keystroke: every PATCH commits to NVS, which disables
  *  the flash cache for tens of milliseconds. Debouncing a slider would still be
- *  dozens of writes; blur is one. */
-function Field({
+ *  dozens of writes; blur is one.
+ *
+ *  MEMOISED, and it has to be. Telemetry arrives at 10 Hz and this screen
+ *  subscribes to it for the live millivolt readout, so the screen re-renders
+ *  every 100 ms. A controlled TextInput re-rendered that often has its caret
+ *  yanked back before the user can place it — you could not tap the end of a
+ *  number to edit it, only select-all and retype. Every prop below is a
+ *  literal or a stable committer, so the memo actually holds. */
+const Field = memo(function Field({
   label,
   hint,
   value,
   onCommit,
   editable = true,
   suffix,
-  decimalSeparator,
   signed = false,
 }: {
   label: string;
@@ -42,21 +64,25 @@ function Field({
   onCommit: (v: number) => void;
   editable?: boolean;
   suffix?: string;
-  decimalSeparator?: string;
   /* Opt-in: only for the fields the firmware actually clamps below zero. */
   signed?: boolean;
 }) {
   const t = useTheme();
-  const locales = useLocales();
-  const separator = decimalSeparator ?? locales[0]?.decimalSeparator ?? ".";
-  const formattedValue = value === undefined ? "" : formatDecimal(value, undefined, separator);
+  const formattedValue = value === undefined ? "" : formatDecimal(value);
   const [text, setText] = useState(formattedValue);
+
+  /* Never overwrite what someone is in the middle of typing. A ref, not state,
+   * and deliberately NOT in the dependency list: making it a dependency would
+   * fire this on blur and snap the field back to the old number for the length
+   * of the PATCH round-trip. The effect should run when the MACHINE's value
+   * changes and at no other time. */
+  const focused = useRef(false);
 
   /* Follow the machine when it disagrees — values are CLAMPED rather than
    * rejected, so what comes back may differ from what was typed, and the field
    * must show what was actually stored. */
   useEffect(() => {
-    setText(formattedValue);
+    if (!focused.current) setText(formattedValue);
   }, [formattedValue]);
 
   return (
@@ -69,7 +95,11 @@ function Field({
         value={text}
         editable={editable}
         onChangeText={setText}
+        onFocus={() => {
+          focused.current = true;
+        }}
         onBlur={() => {
+          focused.current = false;
           const v = parseDecimal(text);
           if (Number.isFinite(v) && v !== value) onCommit(v);
           else setText(formattedValue);
@@ -87,7 +117,7 @@ function Field({
       {suffix ? <Text style={[s.suffix, { color: t.dim }]}>{suffix}</Text> : null}
     </View>
   );
-}
+});
 
 /** A labelled switch. Used where a setting is genuinely on/off rather than a
  *  number, so the user is not expected to know that some magic value disables
@@ -117,10 +147,13 @@ function Toggle({
 
 export default function Settings() {
   const t = useTheme();
-  const locales = useLocales();
-  const decimalSeparator = locales[0]?.decimalSeparator ?? ".";
   const cfg = useMachine((x) => x.config);
-  const tel = useMachine((x) => x.telemetry);
+  /* Two primitive selectors rather than the whole telemetry object, which is a
+   * new object 10 times a second. noSensor now only re-renders when it
+   * actually flips. The millivolt readout genuinely IS live and still ticks at
+   * 10 Hz — which is precisely why Field is memoised. */
+  const pressureMv = useMachine((x) => x.telemetry?.pressure_mv ?? null);
+  const noSensor = useMachine((x) => x.telemetry !== null && x.telemetry.pressure_bar === null);
   const patch = useMachine((x) => x.patchConfig);
   const host = useMachine((x) => x.host);
   const setHost = useMachine((x) => x.setHost);
@@ -129,7 +162,6 @@ export default function Settings() {
   const [hostText, setHostText] = useState(host);
   useEffect(() => setHostText(host), [host]);
 
-  const set = (k: Key) => (v: number) => patch({ [k]: v } as Partial<Config>);
 
   /* Preinfusion is disabled by a duration of zero — that is how the firmware
    * reads it, and shot.c falls straight through to extraction. Exposing only
@@ -158,7 +190,6 @@ export default function Settings() {
     if (cfg && cfg.preinfusion_bar > 0) setLastPreinfusionBar(cfg.preinfusion_bar);
   }, [cfg?.preinfusion_bar]);
 
-  const noSensor = tel !== null && tel.pressure_bar === null;
 
   return (
     <Screen>
@@ -188,24 +219,22 @@ export default function Settings() {
 
         <Card>
           <Text style={[s.h, { color: t.text }]}>Temperature</Text>
-          <Field label="Brew setpoint" value={cfg?.brew_setpoint_c} onCommit={set("brew_setpoint_c")} suffix="°C" decimalSeparator={decimalSeparator} />
-          <Field label="Steam setpoint" value={cfg?.steam_setpoint_c} onCommit={set("steam_setpoint_c")} suffix="°C" decimalSeparator={decimalSeparator} />
+          <Field label="Brew setpoint" value={cfg?.brew_setpoint_c} onCommit={commit("brew_setpoint_c")} suffix="°C" />
+          <Field label="Steam setpoint" value={cfg?.steam_setpoint_c} onCommit={commit("steam_setpoint_c")} suffix="°C" />
           <Field
             label="Brew offset"
             hint="Both probes read boiler metal, not water. Subtracted from the raw reading before anything else sees it, so go NEGATIVE when the probe reads low. ±20 °C."
             value={cfg?.brew_offset_c}
-            onCommit={set("brew_offset_c")}
+            onCommit={commit("brew_offset_c")}
             suffix="°C"
-            decimalSeparator={decimalSeparator}
             signed
           />
           <Field
             label="Steam offset"
             hint="The same, for the top probe."
             value={cfg?.steam_offset_c}
-            onCommit={set("steam_offset_c")}
+            onCommit={commit("steam_offset_c")}
             suffix="°C"
-            decimalSeparator={decimalSeparator}
             signed
           />
         </Card>
@@ -221,24 +250,24 @@ export default function Settings() {
           <Field
             label="Preinfusion power"
             value={cfg?.preinfusion_pct}
-            onCommit={set("preinfusion_pct")}
+            onCommit={commit("preinfusion_pct")}
             editable={preinfusionOn}
             suffix="%"
           />
           <Field
             label="Preinfusion time"
             value={cfg?.preinfusion_s}
-            onCommit={set("preinfusion_s")}
+            onCommit={commit("preinfusion_s")}
             editable={preinfusionOn}
             suffix="s"
           />
-          <Field label="Extraction power" value={cfg?.extract_pct} onCommit={set("extract_pct")} suffix="%" />
-          <Field label="Default target" value={cfg?.shot_target_g} onCommit={set("shot_target_g")} suffix="g" />
+          <Field label="Extraction power" value={cfg?.extract_pct} onCommit={commit("extract_pct")} suffix="%" />
+          <Field label="Default target" value={cfg?.shot_target_g} onCommit={commit("shot_target_g")} suffix="g" />
           <Field
             label="Stop lead"
             hint="Stops this far short to allow for drip after the pump cuts. ~2 g with a puck, ~4 g free-flowing."
             value={cfg?.stop_lead_g}
-            onCommit={set("stop_lead_g")}
+            onCommit={commit("stop_lead_g")}
             suffix="g"
           />
         </Card>
@@ -270,7 +299,7 @@ export default function Settings() {
             label="Extraction target"
             hint="9 bar is the usual espresso figure. Capped at 10 — above that it would fight the overpressure taper."
             value={cfg?.extract_bar}
-            onCommit={set("extract_bar")}
+            onCommit={commit("extract_bar")}
             editable={pressureOn}
             suffix="bar"
           />
@@ -278,7 +307,7 @@ export default function Settings() {
             label="Preinfusion target"
             hint="Lower, to wet the puck without channelling."
             value={cfg?.preinfusion_bar}
-            onCommit={set("preinfusion_bar")}
+            onCommit={commit("preinfusion_bar")}
             editable={pressureOn && preinfusionOn}
             suffix="bar"
           />
@@ -286,7 +315,7 @@ export default function Settings() {
             label="Flow per stroke"
             hint="Millilitres the pump moves per stroke at zero pressure. PER-PUMP, and the control model is wrong without it — the default is Gaggiuino's ULKA figure, not a measurement of yours."
             value={cfg?.pump_flow_at_zero}
-            onCommit={set("pump_flow_at_zero")}
+            onCommit={commit("pump_flow_at_zero")}
             suffix="ml"
           />
         </Card>
@@ -298,13 +327,13 @@ export default function Settings() {
             machine at rest, and the scale from the divider's measured resistors.
           </Text>
           <Text style={[s.hint, { color: t.dim }]}>
-            Reading now: {tel?.pressure_mv ?? "—"} mV
+            Reading now: {pressureMv ?? "—"} mV
           </Text>
           <Field
             label="Zero"
             hint="Millivolts at the ADC with no pressure. Set it to the reading above."
             value={cfg?.pressure_offset_mv}
-            onCommit={set("pressure_offset_mv")}
+            onCommit={commit("pressure_offset_mv")}
             suffix="mV"
             signed
           />
@@ -312,7 +341,7 @@ export default function Settings() {
             label="Scale"
             hint="Millivolts per bar. 290.06 x R2/(R1+R2) for the divider you actually built."
             value={cfg?.pressure_scale_mv_bar}
-            onCommit={set("pressure_scale_mv_bar")}
+            onCommit={commit("pressure_scale_mv_bar")}
             suffix="mV/bar"
           />
         </Card>
@@ -323,7 +352,7 @@ export default function Settings() {
             label="Minimum"
             hint="Below this the ULKA buzzes without moving water."
             value={cfg?.pump_min_pct}
-            onCommit={set("pump_min_pct")}
+            onCommit={commit("pump_min_pct")}
             suffix="%"
           />
           <Field
@@ -338,10 +367,10 @@ export default function Settings() {
 
         <Card>
           <Text style={[s.h, { color: t.text }]}>PID — brew</Text>
-          <Field label="kp" value={cfg?.pid_kp} onCommit={set("pid_kp")} />
-          <Field label="ki" value={cfg?.pid_ki} onCommit={set("pid_ki")} />
-          <Field label="kd" value={cfg?.pid_kd} onCommit={set("pid_kd")} />
-          <Field label="kff" hint="Feed-forward from pump power." value={cfg?.pid_kff} onCommit={set("pid_kff")} />
+          <Field label="kp" value={cfg?.pid_kp} onCommit={commit("pid_kp")} />
+          <Field label="ki" value={cfg?.pid_ki} onCommit={commit("pid_ki")} />
+          <Field label="kd" value={cfg?.pid_kd} onCommit={commit("pid_kd")} />
+          <Field label="kff" hint="Feed-forward from pump power." value={cfg?.pid_kff} onCommit={commit("pid_kff")} />
         </Card>
 
         <Card>
@@ -351,9 +380,9 @@ export default function Settings() {
             differs from the brew set, and it is double: steam overshoot is stored-energy coast,
             and derivative action is what cuts the heater early enough to absorb it.
           </Text>
-          <Field label="kp" value={cfg?.pid_steam_kp} onCommit={set("pid_steam_kp")} />
-          <Field label="ki" value={cfg?.pid_steam_ki} onCommit={set("pid_steam_ki")} />
-          <Field label="kd" value={cfg?.pid_steam_kd} onCommit={set("pid_steam_kd")} />
+          <Field label="kp" value={cfg?.pid_steam_kp} onCommit={commit("pid_steam_kp")} />
+          <Field label="ki" value={cfg?.pid_steam_ki} onCommit={commit("pid_steam_ki")} />
+          <Field label="kd" value={cfg?.pid_steam_kd} onCommit={commit("pid_steam_kd")} />
         </Card>
 
         <Button label="Reload from machine" onPress={() => refresh(true)} />

@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useLocales } from "expo-localization";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
 import { formatDecimal } from "../../format";
@@ -48,8 +47,6 @@ function Bar({ label, value, pct, color }: { label: string; value: string; pct: 
 
 export default function Live() {
   const t = useTheme();
-  const locales = useLocales();
-  const decimalSeparator = locales[0]?.decimalSeparator ?? ".";
   const tel = useMachine((x) => x.telemetry);
   const cfg = useMachine((x) => x.config);
   const setMode = useMachine((x) => x.setMode);
@@ -58,7 +55,7 @@ export default function Live() {
   const clearFault = useMachine((x) => x.clearFault);
   const cooldown = useMachine((x) => x.cooldown);
 
-  const n = (v: number | undefined | null, dp = 1) => formatDecimal(v, dp, decimalSeparator);
+  const n = (v: number | undefined | null, dp = 1) => formatDecimal(v, dp);
 
   const shot = tel?.shot;
   const elapsed = useMemo(

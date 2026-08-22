@@ -8,27 +8,40 @@
  *
  * Accepting both is better than fighting the keyboard: it also survives the user
  * changing region, and a dot typed on a comma locale still works.
+ *
+ * This stays true even though DISPLAY is now forced to a dot below. The keypad
+ * key is whatever the device region says it is and nothing in the app can
+ * change that, so a pt-BR phone still hands us a comma.
  */
 export function parseDecimal(text: string): number {
   const normalized = text.trim().replace(",", ".");
   return normalized === "" ? Number.NaN : Number(normalized);
 }
 
+/** The separator every number in this app is DISPLAYED with.
+ *
+ * FORCED, not derived from the device. Following the region was worse in
+ * practice: the operator's phone is pt-BR, so every reading rendered as "9,2
+ * bar" and "121,6 g" while the API, the docs and the firmware all speak plain
+ * C floats with dots. One convention across all four is easier to read against
+ * a `curl` response than one that follows whichever phone is holding it.
+ *
+ * Change this one character to switch the whole app over.
+ *
+ * Only display is forced — see parseDecimal above for why input cannot be.
+ */
+export const DECIMAL_SEPARATOR: string = ".";
+
 /** Format a measurement without adding grouping separators.
  *
- * JavaScript always emits a dot from toFixed/String, while decimal-pad uses
- * the device's separator. Keep the fallback here so every caller behaves
- * sensibly before native locale data is available (or on an incomplete web
- * implementation).
+ * `toFixed` and `String` always emit a dot, which is why this is a replace
+ * rather than an `Intl.NumberFormat`: Intl would also add thousands
+ * separators, and "1.234,5 counts/g" is not what a calibration factor should
+ * look like.
  */
-export function formatDecimal(
-  value: number | undefined | null,
-  decimalPlaces?: number,
-  decimalSeparator?: string | null,
-): string {
+export function formatDecimal(value: number | undefined | null, decimalPlaces?: number): string {
   if (value === undefined || value === null || Number.isNaN(value)) return "—";
 
-  const separator = decimalSeparator === "," || decimalSeparator === "." ? decimalSeparator : ".";
   const formatted = decimalPlaces === undefined ? String(value) : value.toFixed(decimalPlaces);
-  return formatted.replace(".", separator);
+  return formatted.replace(".", DECIMAL_SEPARATOR);
 }

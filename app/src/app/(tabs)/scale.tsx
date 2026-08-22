@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { useLocales } from "expo-localization";
+import { memo, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
@@ -7,22 +6,33 @@ import { formatDecimal, parseDecimal } from "../../format";
 import { useMachine } from "../../store/machine";
 import { useTheme } from "../../theme";
 
+/* Subscribes to telemetry ITSELF rather than letting the screen do it.
+ *
+ * Frames arrive at 10 Hz, and a screen-level subscription re-rendered the
+ * calibration field below on every one of them — a controlled TextInput
+ * re-rendered that often has its caret yanked back before you can place it, so
+ * the mass could not be edited, only retyped from scratch. Keeping the
+ * subscription down here means the 10 Hz churn re-renders one Text and
+ * nothing else. */
+const LiveWeight = memo(function LiveWeight() {
+  const t = useTheme();
+  const weight = useMachine((x) => x.telemetry?.weight_g);
+  return (
+    <Text style={[s.big, { color: t.text }]}>
+      {formatDecimal(weight, 2)}
+      <Text style={s.unit}> g</Text>
+    </Text>
+  );
+});
+
 export default function Scale() {
   const t = useTheme();
-  const locales = useLocales();
-  const decimalSeparator = locales[0]?.decimalSeparator ?? ".";
-  const weight = useMachine((x) => x.telemetry?.weight_g);
   const cfg = useMachine((x) => x.config);
   const tare = useMachine((x) => x.tare);
   const calibrate = useMachine((x) => x.calibrate);
 
-  const [known, setKnown] = useState(() => formatDecimal(121.6, 1, decimalSeparator));
-  const [knownEdited, setKnownEdited] = useState(false);
+  const [known, setKnown] = useState(() => formatDecimal(121.6, 1));
   const [busy, setBusy] = useState<null | string>(null);
-
-  useEffect(() => {
-    if (!knownEdited) setKnown(formatDecimal(121.6, 1, decimalSeparator));
-  }, [decimalSeparator, knownEdited]);
 
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);
@@ -42,10 +52,7 @@ export default function Scale() {
       <ErrorBanner />
       <Body>
         <Card>
-          <Text style={[s.big, { color: t.text }]}>
-            {formatDecimal(weight, 2, decimalSeparator)}
-            <Text style={s.unit}> g</Text>
-          </Text>
+          <LiveWeight />
         </Card>
 
         <Card>
@@ -69,10 +76,7 @@ export default function Scale() {
           <View style={s.row}>
             <TextInput
               value={known}
-              onChangeText={(text) => {
-                setKnownEdited(true);
-                setKnown(text);
-              }}
+              onChangeText={setKnown}
               keyboardType="decimal-pad"
               style={[s.input, { color: t.text, borderColor: t.line, backgroundColor: t.bg }]}
             />
@@ -88,7 +92,7 @@ export default function Scale() {
         <Card>
           <Text style={[s.h, { color: t.text }]}>Current calibration</Text>
           <Text style={[s.mono, { color: t.dim }]}>
-            factor {formatDecimal(cfg?.scale_factor, 3, decimalSeparator)} counts/g{"\n"}
+            factor {formatDecimal(cfg?.scale_factor, 3)} counts/g{"\n"}
             offset {cfg?.scale_offset ?? "—"} counts
           </Text>
           {/* Moving the cell or its cable shifts the reading enough to need a
