@@ -399,8 +399,9 @@ meant maintaining `settings.tsx`'s 28 config fields in two places, in a repo who
   characters. `scripts/build-web.sh` now fails the build if a path outgrows the configured limit.
 
 Serving from SPIFFS means bursts of flash reads, which disable the flash cache. That is safe
-here only because the zero-cross ISR is already `IRAM_ATTR` and installed with
-`ESP_INTR_FLAG_IRAM` — worth having checked rather than assumed on a machine that heats water.
+here only because the zero-cross ISR and its direct code/data path are in IRAM/DRAM; it is
+registered with `ESP_INTR_FLAG_IRAM` and `scripts/check-isr-iram.sh` verifies those direct
+references after every build.
 
 **Done when** the three screens work in a browser with the phone connected alongside, neither
 client disturbing the other. ✅

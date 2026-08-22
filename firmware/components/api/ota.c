@@ -22,8 +22,8 @@
  *     core 0 stall in bursts. CONFIG_SPI_FLASH_ERASE_YIELD_DURATION_MS caps each
  *     burst at 20 ms, well inside the 5 s task watchdog, but the 10 ms heater and
  *     pump ticks do jitter. The zero-cross ISR is IRAM_ATTR and installed with
- *     ESP_INTR_FLAG_IRAM (ac_dimmer.c), so it keeps running through a cache
- *     disable regardless.
+ *     ESP_INTR_FLAG_IRAM (ac_dimmer.c); scripts/check-isr-iram.sh verifies its
+ *     direct path stays safe while the cache is disabled.
  */
 
 #include "api.h"

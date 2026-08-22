@@ -11,8 +11,10 @@
  * pump's minimum useful power, so the failure would land squarely in the
  * operating range. See docs/01-hardware.md.
  *
- * Power is N_on / N_total, exactly linear. No RMS curve, no lookup table —
- * which is also what makes the ISR trivially IRAM-safe.
+ * Power is N_on / N_total, exactly linear. No RMS curve, no lookup table — so
+ * there is no read-only data to place for the ISR. The implementation is also
+ * explicitly IRAM_ATTR: table-free arithmetic alone does not move code out of
+ * mapped flash.
  */
 
 #ifndef PHILCOINO_PSM_H

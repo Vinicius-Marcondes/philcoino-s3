@@ -13,6 +13,12 @@ CONFIG_SPIRAM_MODE_OCT=y
 # 120M is documented as crash-prone with temperature swing; 80M is the safe choice.
 CONFIG_SPIRAM_SPEED_80M=y
 
+# --- GPIO ---
+# gpio_set_level() and gpio_get_level() are called by ESP_INTR_FLAG_IRAM GPIO
+# handlers. Without this they remain mapped-flash functions and fault whenever
+# an NVS commit or OTA temporarily disables the cache on the other core.
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
+
 # --- console ---
 # Primary is UART0, which comes out of the board's UART BRIDGE port. That port
 # drives EN/GPIO0 through real auto-reset transistors, so esptool can reset the

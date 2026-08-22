@@ -170,8 +170,8 @@ a few hundred milliseconds, once, at page load. The UI holds its last frame and 
 monotonic so a client can see the gap. Not worth engineering around.
 
 Serving from SPIFFS also means a burst of SPI-flash reads, which disable the flash cache — see
-the next section. The zero-cross ISR is IRAM-resident precisely so it survives that, so loading
-the web UI mid-shot is safe.
+the next section. The zero-cross ISR's complete direct path is checked for IRAM/DRAM safety, so
+loading the web UI mid-shot is safe.
 
 Receiving a frame uses the two-call pattern: `httpd_ws_recv_frame(req, &pkt, 0)` fills
 `pkt.len`, then allocate and call again with the real length.
@@ -189,8 +189,15 @@ The zero-cross ISR is hard real-time, so it must be:
 - calling only IRAM-resident functions, including indirectly
 
 A read-only lookup table in `.rodata`, accessed from an IRAM ISR, is the classic silent
-violation: it works until someone saves a setting mid-shot. PSM avoids the problem structurally
-— the ISR is an add, a compare and a GPIO write, with no table at all.
+violation: it works until someone saves a setting mid-shot. PSM avoids that *data* problem
+structurally — it needs no table — but that does not place its code. The real ISR calls
+`psm_should_conduct()`, which is explicitly `IRAM_ATTR`; the GPIO accessors are placed in IRAM
+by `CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y`.
+
+`scripts/check-isr-iram.sh` runs after every firmware build. It resolves the direct calls from
+every registered `ESP_INTR_FLAG_IRAM` GPIO ISR against the final ELF and rejects mapped-flash
+code or object `.rodata` references. Indirect calls through function pointers still need manual
+review.
 
 ### Other v6.0 deltas
 
@@ -211,6 +218,7 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y            # default is QUAD — must be set explicitly for N16R8
 CONFIG_SPIRAM_SPEED_80M=y           # 120M is documented as crash-prone with thermal swing
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y     # GPIO accessors used by cache-safe GPIO ISRs
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # core split
@@ -307,7 +315,8 @@ Two effects of writing flash while the machine runs, both of which the idle requ
 - **Flash writes disable the cache on both cores.** `CONFIG_SPI_FLASH_ERASE_YIELD_DURATION_MS`
   caps each burst at 20 ms — well inside the 5 s task watchdog — but the 10 ms heater and pump
   ticks jitter through an upload. The zero-cross handler is `IRAM_ATTR` and installed with
-  `ESP_INTR_FLAG_IRAM` (`ac_dimmer.c`), so it keeps firing through a cache disable regardless.
+  `ESP_INTR_FLAG_IRAM` (`ac_dimmer.c`). Its direct path is checked after every build by
+  `scripts/check-isr-iram.sh`, so it keeps firing through a cache disable regardless.
 
 ---
 
@@ -374,6 +383,10 @@ mains cycles**, chosen by a Bresenham accumulator.
 diode and therefore strokes once per *full* cycle; deciding at 120 Hz aliases against the mains
 polarity and kills the pump at exactly 50 % — see
 [01-hardware](01-hardware.md#the-ulka-is-a-half-wave-load--this-constrains-psm).
+
+The production ISR delegates the accumulator to the testable `psm_should_conduct()` routine;
+that definition is `IRAM_ATTR`. The expanded form below illustrates the same calculation, not
+the real function boundary.
 
 ```c
 static void IRAM_ATTR zc_isr(void *arg) {

@@ -84,6 +84,8 @@ cmd_firmware() {
   # `build` runs the web export first. Building firmware alone leaves the last
   # exported bundle in place, which is what you want when only C changed.
   idf build
+  step "IRAM ISR safety"
+  bash "$root/scripts/check-isr-iram.sh"
 }
 
 cmd_build() {
