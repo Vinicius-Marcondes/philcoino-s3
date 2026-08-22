@@ -54,6 +54,24 @@ typedef struct {
     float          weight_g;
     float          flow_gs;
 
+    /* Pressure transducer (M8).
+     *
+     * pressure_ok false means the reading cannot have come from a working
+     * sensor — disconnected, unpowered, or the divider has failed. That is a
+     * STATE, not a fault: the machine keeps running open-loop and telemetry
+     * reports pressure_bar as null. pressure_mv is the uncorrected reading,
+     * carried for calibration exactly as brew_raw_c is. */
+    bool           pressure_ok;
+    int            pressure_mv;
+    float          pressure_bar;
+    /* Target the pump is holding to right now. 0 means open loop — either no
+     * shot is running, or that phase has no pressure target set. */
+    float          pressure_target_bar;
+    /* Millilitres per second, MODELLED from the stroke count and the pressure,
+     * not measured. There is no flowmeter. Trustworthy enough to control on,
+     * which is what Gaggiuino does with it; do not present it as a gauge. */
+    float          pump_flow_mls;
+
     bool           shot_active;
     uint32_t       shot_elapsed_ms;
     const char    *shot_by;      /* always "weight" — see shot.h */

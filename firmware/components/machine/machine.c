@@ -11,11 +11,14 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "phal.h"
+#include "pressure_decode.h"
+#include "pump_pressure.h"
 #include "hx711.h"
 #include "safety.h"
 #include "scale_filter.h"
 #include "shot.h"
 #include "temp_controller.h"
+#include "temp_pid.h"   /* pid_headroom_limit() — the pressure taper reuses it */
 
 static const char *TAG = "machine";
 
@@ -28,10 +31,34 @@ static const char *TAG = "machine";
 #define HEATER_MIN_ON_MS     20   /* ~2.4 mains half-cycles; below this a
                                      zero-cross SSR reproduces pulses badly */
 
+/* Pump loop. 100 Hz, matching Gaggiuino's GET_PRESSURE_READ_EVERY of 10 ms —
+ * the control law was tuned at that rate and the pressure signal it filters
+ * carries 60 Hz stroke ripple. ctrl_task's 250 ms is set by the MAX6675 and is
+ * nowhere near fast enough to host this. */
+#define PUMP_TICK_MS         10
+/* Stroke rate is counted over a longer window than one tick: at 60 strokes/s a
+ * 10 ms window sees zero or one, which quantises flow into uselessness.
+ * Gaggiuino's REFRESH_FLOW_EVERY, same reasoning. */
+#define PUMP_FLOW_REFRESH_MS 50
+/* Mains frequency, which is also the maximum stroke rate — the ULKA strokes
+ * once per full cycle. */
+#define PUMP_MAINS_HZ        60
+
+/* Overpressure taper. Duty is eased linearly to zero over this band below the
+ * armed ceiling, so the pump backs off before the interlock has to latch.
+ * Two bar puts the taper's start at 10 with the production ceiling, which is
+ * also why config clamps any target to 10 — a target inside the taper would
+ * mean fighting the limiter all shot. */
+#define PUMP_PRESSURE_BAND_BAR 2.0f
+
 /* The heater task refuses to act on a duty older than this. Four control
  * periods: long enough that a single missed tick is not a fault, short enough
  * that a dead control task cannot leave the element on. */
 #define HEATER_DEADMAN_MS  1000
+/* Same contract for the pump. Note this stacks with the dimmer driver's own
+ * 1 s deadman: that one catches PUMP_TASK dying, this one catches CTRL_TASK
+ * dying while pump_task keeps running. Neither covers the other. */
+#define PUMP_DEADMAN_MS    1000
 
 /* Open-loop manual duty is a deliberate hole in the control loop, so it is
  * fenced: it expires on its own, and it cannot be asked for a long run. */
@@ -79,6 +106,9 @@ static const char *TAG = "machine";
 #define SCALE_POLL_MS        20
 #define CTRL_PRIO            10
 #define HEATER_PRIO           9
+/* Same priority as the heater: both are actuator tasks driven by ctrl_task,
+ * and neither should be able to starve the other. */
+#define PUMP_PRIO             9
 #define CMD_QUEUE_LEN         8
 
 static portMUX_TYPE       s_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -88,6 +118,30 @@ static float              s_heater_duty;      /* written by ctrl, read by heater
  * stamp as proof the control task is gone and forces the element off. This is
  * a deadman, not an interlock: interlocks live in ctrl_task and die with it. */
 static uint32_t           s_heater_duty_ms;
+/* Published by ctrl_task, consumed by pump_task — the pump's exact analogue of
+ * s_heater_duty. The calibration and window fields ride along rather than
+ * pump_task reading s_cfg, because s_cfg is ctrl_task's and copying a whole
+ * config struct out of a 100 Hz loop would be both racy and wasteful. */
+typedef struct {
+    uint8_t pct;            /* already resolved; applied when target_bar == 0 */
+    uint8_t min_pct;
+    uint8_t cap_pct;
+    float   target_bar;     /* 0 == open loop, the off sentinel               */
+    float   offset_mv;
+    float   scale_mv_bar;
+    float   flow_at_zero;
+} pump_cmd_t;
+
+static pump_cmd_t         s_pump_cmd;
+static uint32_t           s_pump_cmd_ms;    /* deadman stamp */
+
+/* Published by pump_task, consumed by ctrl_task for telemetry and safety. */
+static bool               s_pressure_ok;
+static int                s_pressure_mv;
+static float              s_pressure_bar;   /* smoothed */
+static float              s_pump_flow_mls;  /* modelled from stroke count */
+static uint8_t            s_pump_applied_pct;
+
 static QueueHandle_t      s_cmds;
 static philcoino_config_t s_cfg;
 static temp_controller_t *s_ctrl;
@@ -413,6 +467,16 @@ static void ctrl_task(void *arg)
         const float flow = (dt > 0.0f) ? (weight - last_weight) / dt : 0.0f;
         last_weight = weight;
 
+        /* Pressure is sampled and filtered by pump_task at 100 Hz; ctrl_task
+         * only reads what it published. Two readers of one ADC would be a
+         * race, and a 4 Hz sample of a 60 Hz-rippled signal would alias. */
+        portENTER_CRITICAL(&s_lock);
+        const bool  pressure_ok  = s_pressure_ok;
+        const int   pressure_mv  = s_pressure_mv;
+        const float pressure_bar = s_pressure_bar;
+        const float pump_flow    = s_pump_flow_mls;
+        portEXIT_CRITICAL(&s_lock);
+
         /* The relaxed ceiling follows the BOILER, not the mode — a hot boiler
          * is hot whichever mode the operator has selected.
          *
@@ -471,6 +535,8 @@ static void ctrl_task(void *arg)
                  * shown up at the probe?", which is a question about the past. */
                 .heating    = (duty > 0.0f),
                 .duty       = duty,
+                .pressure_ok  = pressure_ok,
+                .pressure_bar = pressure_bar,
                 .now_ms     = (uint32_t)(now / 1000),
             };
             fault = safety_check(&s_safety, &sin, &s_limits);
@@ -484,11 +550,22 @@ static void ctrl_task(void *arg)
         /* The shot drives the pump, so it must be resolved before the PID runs
          * — pump_pct feeds the cold-water feedforward term. */
         const uint32_t now_ms = (uint32_t)(now / 1000);
+        /* Pressure target for whichever phase the shot is in. 0 everywhere
+         * else, and 0 is the off sentinel — so manual pumping, cooldown and
+         * idle all stay open-loop, which is what they should be.
+         *
+         * The phase is read straight off shot_state_t rather than being
+         * returned from shot_update(), so the shot module needs no change at
+         * all to gain pressure profiling. */
+        float target_bar = 0.0f;
         if (shot_active(&shot)) {
             if (mode == MACHINE_MODE_FAULT) {
                 shot_abort(&shot, SHOT_END_FAULT);
             } else {
                 pump_pct = shot_update(&shot, &s_cfg, now_ms, weight);
+                target_bar = (shot.phase == SHOT_PREINFUSION)
+                                 ? s_cfg.preinfusion_bar
+                                 : s_cfg.extract_bar;
             }
         }
 
@@ -578,8 +655,13 @@ static void ctrl_task(void *arg)
         }
 
         if (mode == MACHINE_MODE_FAULT) {
-            duty     = 0.0f;
-            pump_pct = 0;
+            duty       = 0.0f;
+            pump_pct   = 0;
+            /* Disarm the loop as well as zeroing the percentage. Leaving a
+             * target armed would have pump_task go straight back to driving
+             * the pump toward it on the next tick, since closed loop ignores
+             * cmd.pct entirely. */
+            target_bar = 0.0f;
             /* Actively re-assert OFF on every pass rather than trusting the
              * duty to propagate. A fault handler that sets a flag and hopes
              * leaves the element in whatever state the last PID output put it
@@ -587,7 +669,19 @@ static void ctrl_task(void *arg)
             phal_heater_set(false);
         }
 
-        phal_pump_set_pct(pump_pct);
+        /* Publish rather than actuate. pump_task is the sole caller of
+         * phal_pump_set_pct() — two writers would race, and both would feed
+         * the dimmer's deadman, defeating it. */
+        portENTER_CRITICAL(&s_lock);
+        s_pump_cmd.pct          = pump_pct;
+        s_pump_cmd.min_pct      = s_cfg.pump_min_pct;
+        s_pump_cmd.cap_pct      = s_cfg.pump_cap_pct;
+        s_pump_cmd.target_bar   = target_bar;
+        s_pump_cmd.offset_mv    = s_cfg.pressure_offset_mv;
+        s_pump_cmd.scale_mv_bar = s_cfg.pressure_scale_mv_bar;
+        s_pump_cmd.flow_at_zero = s_cfg.pump_flow_at_zero;
+        s_pump_cmd_ms           = (uint32_t)(now / 1000);
+        portEXIT_CRITICAL(&s_lock);
 
 #if CONFIG_PHILCOINO_FAULT_INJECT
         if (s_inject == MACHINE_INJECT_HANG) {
@@ -618,6 +712,11 @@ static void ctrl_task(void *arg)
         s_snap.pump_pct       = pump_pct;
         s_snap.weight_g       = weight;
         s_snap.flow_gs        = flow;
+        s_snap.pressure_ok    = pressure_ok;
+        s_snap.pressure_mv    = pressure_mv;
+        s_snap.pressure_bar   = pressure_bar;
+        s_snap.pressure_target_bar = target_bar;
+        s_snap.pump_flow_mls  = pump_flow;
         s_snap.shot_active     = shot_active(&shot);
         s_snap.shot_elapsed_ms = shot_active(&shot)
                                      ? shot_elapsed_ms(&shot, now_ms) : 0;
@@ -707,10 +806,171 @@ static void heater_task(void *arg)
     }
 }
 
+/* Core 0. The pressure loop, and the only caller of phal_pump_set_pct().
+ *
+ * Structurally this is heater_task's twin: ctrl_task publishes a command with
+ * a timestamp, this task executes it at a rate ctrl_task cannot run at, and a
+ * deadman cuts the actuator if the command goes stale. The architectural
+ * contract in machine.h is intact — ctrl_task still decides everything (mode,
+ * shot phase, faults) and this task only carries the decision out.
+ *
+ * It runs at 100 Hz because that is the rate Gaggiuino's control law was
+ * tuned at, and because the pressure signal carries 60 Hz stroke ripple that
+ * has to be filtered rather than aliased. See docs/05-control.md.
+ */
+static void pump_task(void *arg)
+{
+    (void)arg;
+
+    kalman1_t k_press, k_flow;
+    kalman1_init(&k_press, PUMP_KALMAN_PRESSURE_E_MEA,
+                 PUMP_KALMAN_PRESSURE_E_EST, PUMP_KALMAN_PRESSURE_Q);
+    kalman1_init(&k_flow, PUMP_KALMAN_FLOW_E_MEA,
+                 PUMP_KALMAN_FLOW_E_EST, PUMP_KALMAN_FLOW_Q);
+
+    pump_model_t  model;
+    float         model_flow_at_zero = -1.0f;   /* forces a build on the first tick */
+    pump_sensor_t sensor = { 0 };
+
+    float   prev_smoothed_bar = 0.0f;
+    int64_t last_us           = esp_timer_get_time();
+    int64_t last_flow_us      = last_us;
+
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
+    TickType_t wake = xTaskGetTickCount();
+
+    for (;;) {
+        esp_task_wdt_reset();
+
+        portENTER_CRITICAL(&s_lock);
+        pump_cmd_t     cmd      = s_pump_cmd;
+        const uint32_t stamp_ms = s_pump_cmd_ms;
+        portEXIT_CRITICAL(&s_lock);
+
+        const int64_t  now    = esp_timer_get_time();
+        const uint32_t now_ms = (uint32_t)(now / 1000);
+        const float    dt     = (float)(now - last_us) / 1e6f;
+        last_us = now;
+
+        /* Deadman, same contract as the heater's. A live actuator task
+         * faithfully applying a dead controller's last command is the hazard
+         * both of these exist to close. */
+        if (now_ms - stamp_ms > PUMP_DEADMAN_MS) {
+            if (cmd.pct > 0 || cmd.target_bar > 0.0f) {
+                ESP_LOGE(TAG, "deadman: ctrl stale %ums, pump forced off",
+                         (unsigned)(now_ms - stamp_ms));
+            }
+            cmd.pct        = 0;
+            cmd.target_bar = 0.0f;
+        }
+
+        if (cmd.flow_at_zero != model_flow_at_zero) {
+            model_flow_at_zero = cmd.flow_at_zero;
+            pump_model_init(&model, PUMP_MAINS_HZ, model_flow_at_zero);
+        }
+
+        /* ---- pressure ---------------------------------------------------- */
+        int  mv = 0;
+        bool ok = (phal_read_pressure_mv(&mv) == ESP_OK) && pressure_mv_plausible(mv);
+
+        if (ok) {
+            const float raw = pressure_bar_from_mv(mv, cmd.offset_mv, cmd.scale_mv_bar);
+            const float sm  = kalman1_update(&k_press, raw);
+            sensor.pressure_change_bar_s =
+                (dt > 0.0f) ? (sm - prev_smoothed_bar) / dt : 0.0f;
+            prev_smoothed_bar   = sm;
+            sensor.pressure_bar = sm;
+        } else {
+            /* Re-prime rather than hold the last value. A sensor that comes
+             * back after being unplugged would otherwise show up as one
+             * enormous step, and that step lands in pressure_change_bar_s —
+             * which is the term deciding whether to coast or push. */
+            kalman1_init(&k_press, PUMP_KALMAN_PRESSURE_E_MEA,
+                         PUMP_KALMAN_PRESSURE_E_EST, PUMP_KALMAN_PRESSURE_Q);
+            prev_smoothed_bar            = 0.0f;
+            sensor.pressure_bar          = 0.0f;
+            sensor.pressure_change_bar_s = 0.0f;
+        }
+
+        /* ---- modelled flow, on the slower window ------------------------- */
+        if (now - last_flow_us >= (int64_t)PUMP_FLOW_REFRESH_MS * 1000) {
+            const float    win_s  = (float)(now - last_flow_us) / 1e6f;
+            const uint32_t clicks = phal_pump_take_clicks();
+            last_flow_us = now;
+
+            const float cps = (win_s > 0.0f) ? (float)clicks / win_s : 0.0f;
+            sensor.flow_mls =
+                kalman1_update(&k_flow, pump_flow(&model, cps, sensor.pressure_bar));
+        }
+
+        /* ---- decide ------------------------------------------------------ */
+        /* Pressure control needs a target AND a reading. Losing the sensor
+         * mid-shot drops straight back to the open-loop percentage rather than
+         * driving the pump from a number that is not there. */
+        const bool closed_loop = (cmd.target_bar > 0.0f) && ok;
+        uint8_t    pct;
+
+        if (closed_loop) {
+            const float frac = pump_pct_for_pressure(&model, cmd.target_bar,
+                                                     0.0f, &sensor);
+            int p = (int)(frac * 100.0f + 0.5f);
+
+            /* DEVIATION from Gaggiuino, forced by this pump: below min_pct the
+             * ULKA is documented as buzzing without moving water, so the usual
+             * config_resolve_pump_pct() raises anything non-zero up to the
+             * minimum. Doing that here would turn the controller's gentle
+             * coast branch into real flow and defeat it. Round DOWN to off
+             * instead — the low end simply is not reproducible on this pump.
+             *
+             * Whether that floor is even real under PSM is worth re-measuring:
+             * it describes a phase-angle failure mode, and cycle-skipping
+             * delivers fewer FULL-energy strokes rather than weak ones. */
+            if (p < (int)cmd.min_pct) { p = 0; }
+            if (p > (int)cmd.cap_pct) { p = cmd.cap_pct; }
+            pct = (uint8_t)p;
+        } else {
+            pct = cmd.pct;
+        }
+
+        /* ---- overpressure taper ------------------------------------------ */
+        /* Eased off before the interlock has to latch, and applied to the
+         * open-loop path too — a manual pump command against a blind basket
+         * can over-pressurise just as easily as the controller can.
+         *
+         * Reuses the PID's headroom limiter rather than growing a second one:
+         * it is already the pure, host-tested version of exactly this ramp. */
+        if (ok) {
+            const float head = pid_headroom_limit(sensor.pressure_bar,
+                                                  s_limits.pressure_max_bar,
+                                                  PUMP_PRESSURE_BAND_BAR);
+            int p = (int)((float)pct * head + 0.5f);
+            if (p < (int)cmd.min_pct) { p = 0; }
+            pct = (uint8_t)p;
+        }
+
+        phal_pump_set_pct(pct);
+
+        portENTER_CRITICAL(&s_lock);
+        s_pressure_ok      = ok;
+        s_pressure_mv      = mv;
+        s_pressure_bar     = sensor.pressure_bar;
+        s_pump_flow_mls    = sensor.flow_mls;
+        s_pump_applied_pct = pct;
+        portEXIT_CRITICAL(&s_lock);
+
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(PUMP_TICK_MS));
+    }
+}
+
 /* Core 1. Polls the HX711, filters, and publishes. Deliberately does nothing
  * else: this is the only task allowed to hold a critical section for tens of
  * microseconds, and giving it other work would make that harder to reason
- * about. */
+ * about.
+ *
+ * Guarded to match its only call site below — the simulator reads weight from
+ * the model and never spawns this. Without the guard the sim build warns that
+ * it is defined and unused. */
+#if !CONFIG_PHILCOINO_SIM
 static void scale_task(void *arg)
 {
     (void)arg;
@@ -726,6 +986,7 @@ static void scale_task(void *arg)
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(SCALE_POLL_MS));
     }
 }
+#endif
 
 esp_err_t machine_start(void)
 {
@@ -769,6 +1030,10 @@ esp_err_t machine_start(void)
     }
     if (xTaskCreatePinnedToCore(heater_task, "heater", 2560, NULL,
                                 HEATER_PRIO, NULL, CTRL_CORE) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (xTaskCreatePinnedToCore(pump_task, "pump", 3072, NULL,
+                                PUMP_PRIO, NULL, CTRL_CORE) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
 #if !CONFIG_PHILCOINO_SIM

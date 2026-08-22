@@ -76,6 +76,27 @@ export interface Telemetry {
   /** Derived, and MEASURED AT ±40 % NOISE. Do not present it as precise. */
   flow_gs: number;
 
+  /** NULL when the transducer is not reporting — disconnected, unpowered, or
+   *  the divider has failed. Null rather than 0 on purpose: 0 bar is a
+   *  legitimate reading on an idle machine, so a numeric fallback would be
+   *  indistinguishable from a working sensor at rest.
+   *
+   *  A missing pressure sensor is a STATE, not a fault. The machine keeps
+   *  running open-loop; show the reading as unavailable, do not raise a banner. */
+  pressure_bar: number | null;
+  /** Millivolts at the ADC pin, uncorrected. For calibrating the two constants
+   *  below against a gauge — the job brew_raw_c does for the temperature
+   *  offsets. Always present, even when pressure_bar is null: it is what tells
+   *  you WHY the reading is being rejected. */
+  pressure_mv: number;
+  /** What the pressure loop is holding to. 0 means open loop — no shot running,
+   *  or that phase has no target set. */
+  pressure_target_bar: number;
+  /** Millilitres per second, MODELLED from the pump's stroke count and the
+   *  pressure, not measured — there is no flowmeter. Good enough to control on,
+   *  which is what it is for. Do not present it as a gauge. */
+  pump_flow_mls: number;
+
   shot: ShotState;
 }
 
@@ -110,6 +131,25 @@ export interface Config {
   pid_steam_kp: number;
   pid_steam_ki: number;
   pid_steam_kd: number;
+
+  /** Pressure transducer calibration. Same shape as scale_offset/scale_factor:
+   *  the sensor's real zero and the divider's real resistor ratio are
+   *  per-machine, so they are trimmed here rather than compiled in.
+   *
+   *  Defaults 250.0 and 145.03 assume an exact 2:1 divider on a 0.5–4.5 V /
+   *  200 psi sensor. Trim the offset from pressure_mv at atmosphere, and the
+   *  scale from the measured resistors — neither needs a reference gauge. */
+  pressure_offset_mv: number;
+  pressure_scale_mv_bar: number;
+
+  /** Target pressure per shot phase. ZERO MEANS OFF — that phase falls back to
+   *  its open-loop percentage. Same sentinel pattern as preinfusion_s. */
+  preinfusion_bar: number;
+  extract_bar: number;
+  /** Millilitres the pump delivers per stroke at zero pressure. Per-pump, and
+   *  the flow model is wrong without it. Ships as Gaggiuino's 0.2225, which is
+   *  a placeholder for their ULKA rather than a calibration of ours. */
+  pump_flow_at_zero: number;
 }
 
 export interface ShotStartResponse {

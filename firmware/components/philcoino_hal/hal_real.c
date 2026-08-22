@@ -19,6 +19,7 @@
 #include "scale_filter.h"
 #include "max6675.h"
 #include "pins.h"
+#include "pressure_adc.h"
 
 static const char *TAG = "hal_real";
 
@@ -52,7 +53,19 @@ esp_err_t phal_init(void)
         return err;
     }
 
-    ESP_LOGI(TAG, "real hardware: thermocouples + heater SSR + pump dimmer + scale");
+    /* Last, and non-fatal. The transducer is the only peripheral here that can
+     * simply be absent — it arrived after the machine was already working — and
+     * refusing to boot without it would make every earlier milestone depend on
+     * the newest wiring. A failed init leaves reads returning an error, which
+     * surfaces as pressure_ok false. */
+    err = pressure_adc_init();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "pressure ADC unavailable (%s) — running without it",
+                 esp_err_to_name(err));
+    }
+
+    ESP_LOGI(TAG, "real hardware: thermocouples + heater SSR + pump dimmer + scale"
+                  " + pressure");
     return max6675_init();
 }
 
@@ -92,9 +105,19 @@ void phal_pump_set_pct(uint8_t pct)
     ac_dimmer_set_pct(pct);
 }
 
+esp_err_t phal_read_pressure_mv(int *mv)
+{
+    return pressure_adc_read_mv(mv);
+}
+
 bool phal_pump_zc_lost(void)
 {
     return ac_dimmer_zc_lost();
+}
+
+uint32_t phal_pump_take_clicks(void)
+{
+    return ac_dimmer_take_clicks();
 }
 
 /* Latest filtered raw reading, published by the scale task on core 1 and read

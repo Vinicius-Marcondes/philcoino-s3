@@ -48,6 +48,22 @@ char *json_telemetry(const machine_snapshot_t *s)
     cJSON_AddNumberToObject(root, "pump_pct",   (double)s->pump_pct);
     cJSON_AddNumberToObject(root, "weight_g",   round_to(s->weight_g, 2));
     cJSON_AddNumberToObject(root, "flow_gs",    round_to(s->flow_gs, 2));
+    /* null rather than 0 when the sensor is not reporting. Zero bar is a
+     * legitimate reading — an idle machine sits there — so a numeric fallback
+     * would be indistinguishable from a working sensor at rest. */
+    if (s->pressure_ok) {
+        cJSON_AddNumberToObject(root, "pressure_bar", round_to(s->pressure_bar, 2));
+    } else {
+        cJSON_AddNullToObject(root, "pressure_bar");
+    }
+    /* Uncorrected, for calibrating the two constants below against a gauge —
+     * the same job brew_raw_c does for the thermocouple offsets. */
+    cJSON_AddNumberToObject(root, "pressure_mv", (double)s->pressure_mv);
+    /* What the loop is holding to. 0 means open loop. */
+    cJSON_AddNumberToObject(root, "pressure_target_bar",
+                            round_to(s->pressure_target_bar, 2));
+    /* MODELLED from stroke count, not measured — see machine.h. */
+    cJSON_AddNumberToObject(root, "pump_flow_mls", round_to(s->pump_flow_mls, 2));
 
     cJSON *shot = cJSON_AddObjectToObject(root, "shot");
     if (shot != NULL) {
@@ -99,6 +115,13 @@ char *json_config(const philcoino_config_t *c)
     cJSON_AddNumberToObject(root, "pid_steam_kp",     round_to(c->pid_steam_kp, 4));
     cJSON_AddNumberToObject(root, "pid_steam_ki",     round_to(c->pid_steam_ki, 5));
     cJSON_AddNumberToObject(root, "pid_steam_kd",     round_to(c->pid_steam_kd, 4));
+    cJSON_AddNumberToObject(root, "pressure_offset_mv",
+                            round_to(c->pressure_offset_mv, 1));
+    cJSON_AddNumberToObject(root, "pressure_scale_mv_bar",
+                            round_to(c->pressure_scale_mv_bar, 2));
+    cJSON_AddNumberToObject(root, "preinfusion_bar",   round_to(c->preinfusion_bar, 2));
+    cJSON_AddNumberToObject(root, "extract_bar",       round_to(c->extract_bar, 2));
+    cJSON_AddNumberToObject(root, "pump_flow_at_zero", round_to(c->pump_flow_at_zero, 4));
 
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -159,6 +182,11 @@ esp_err_t json_apply_config_patch(const char *body, philcoino_config_t *cfg)
     patch_f(root,  "pid_steam_kp",     &cfg->pid_steam_kp);
     patch_f(root,  "pid_steam_ki",     &cfg->pid_steam_ki);
     patch_f(root,  "pid_steam_kd",     &cfg->pid_steam_kd);
+    patch_f(root,  "pressure_offset_mv",    &cfg->pressure_offset_mv);
+    patch_f(root,  "pressure_scale_mv_bar",  &cfg->pressure_scale_mv_bar);
+    patch_f(root,  "preinfusion_bar",        &cfg->preinfusion_bar);
+    patch_f(root,  "extract_bar",            &cfg->extract_bar);
+    patch_f(root,  "pump_flow_at_zero",      &cfg->pump_flow_at_zero);
     patch_i32(root, "scale_offset",    &cfg->scale_offset);
 
     cJSON_Delete(root);

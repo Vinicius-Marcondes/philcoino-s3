@@ -40,6 +40,18 @@ void phal_pump_set_pct(uint8_t pct);
  * zero crossings keeps the triac conducting, so this feeds the fault path. */
 bool phal_pump_zc_lost(void);
 
+/* Millivolts at the pressure transducer's ADC pin, divider included.
+ *
+ * RAW, like the thermocouples above: scaling to bar needs the per-machine
+ * calibration in config, and that is applied one layer up in machine.c so
+ * exactly one converted number circulates. pressure_decode.h has both the
+ * conversion and the plausibility check. */
+esp_err_t phal_read_pressure_mv(int *mv);
+
+/* Pump strokes since the last call, and reset. One conducted mains cycle is
+ * one stroke. Feeds the modelled flow rate — this machine has no flowmeter. */
+uint32_t phal_pump_take_clicks(void);
+
 /* Filtered weight in grams, already scaled and tared. */
 esp_err_t phal_read_weight(float *grams);
 

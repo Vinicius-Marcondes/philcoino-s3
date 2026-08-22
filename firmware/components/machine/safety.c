@@ -15,7 +15,14 @@ void safety_reset(safety_state_t *s)
     s->hot_running    = false;
     s->steam_since_ms = 0;
     s->steam_running  = false;
+    s->over_since_ms  = 0;
+    s->over_running   = false;
 }
+
+/* Every field above is cleared explicitly, and adding one here is easy to
+ * forget — over_running was missed once and left as stack garbage, which can
+ * latch a fault on the first tick after boot. If this list grows again,
+ * consider *s = (safety_state_t){0} instead. */
 
 static bool implausible(float t)
 {
@@ -109,6 +116,29 @@ const char *safety_check(safety_state_t *s, const safety_input_t *in,
      *     forced the gate low by the time this is reported. */
     if (in->pumping && in->zc_lost) {
         return "zc_lost";
+    }
+
+    /* 5c. Over-pressure, sustained. Checked after the temperature ceilings
+     *     because a boiler about to boil dry is the more urgent diagnosis, and
+     *     before the forgotten-steam dwell because that one is a convenience
+     *     rather than a hazard.
+     *
+     *     Skipped entirely without a reading: no transducer is a state, not a
+     *     fault. See pressure_ok in safety_input_t.
+     *
+     *     Dwell rather than instant, because wetting a dry puck spikes
+     *     legitimately. Meanwhile the pump-side taper has been easing power
+     *     off for this whole window — reaching here means the taper is losing,
+     *     which is when latching is the right answer. */
+    if (in->pressure_ok && in->pressure_bar > lim->pressure_max_bar) {
+        if (!s->over_running) {
+            s->over_running  = true;
+            s->over_since_ms = in->now_ms;
+        } else if (in->now_ms - s->over_since_ms > SAFETY_OVERPRESSURE_MS) {
+            return "overpressure";
+        }
+    } else {
+        s->over_running = false;
     }
 
     /* 6. Steam left on and forgotten. Tracked on dwell in steam mode, not on

@@ -55,4 +55,16 @@ esp_err_t ac_dimmer_zc_rearm(void);
 /* Diagnostics: cycles seen and conducted since boot. */
 void ac_dimmer_stats(uint32_t *cycles, uint32_t *conducted);
 
+/* Conducted cycles since the last call, and reset.
+ *
+ * Every conducted cycle is one pump STROKE — the ULKA's series diode means one
+ * stroke per full mains cycle, which is exactly what this counter already
+ * counts. Divided by elapsed time it gives clicks per second, which the flow
+ * model turns into millilitres per second. That is the only flow measurement
+ * this machine has; there is no flowmeter.
+ *
+ * Separate from ac_dimmer_stats() because that one is a monotonic diagnostic
+ * and this one destroys what it reads. Exactly one caller may use it. */
+uint32_t ac_dimmer_take_clicks(void);
+
 #endif /* PHILCOINO_AC_DIMMER_H */

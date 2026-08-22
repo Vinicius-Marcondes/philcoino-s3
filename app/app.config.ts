@@ -57,6 +57,7 @@ const config: ExpoConfig = {
     /* Routes live in src/app rather than app/, so the tree does not read
      * app/app/... — the Expo project itself is the repo's app/ directory. */
     ["expo-router", { root: "./src/app" }],
+    "expo-localization",
   ],
 };
 

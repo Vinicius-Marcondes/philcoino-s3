@@ -70,7 +70,12 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
   "stop_lead_g": 2.0,
   "pid_steam_kp": 0.05,
   "pid_steam_ki": 0.0004,
-  "pid_steam_kd": 0.80
+  "pid_steam_kd": 0.80,
+  "pressure_offset_mv": 250.0,
+  "pressure_scale_mv_bar": 145.03,
+  "preinfusion_bar": 3.0,
+  "extract_bar": 9.0,
+  "pump_flow_at_zero": 0.2225
 }
 ```
 
@@ -78,7 +83,7 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | --- | --- |
 | `brew_setpoint_c` | Target for brew mode, measured on the bottom sensor |
 | `steam_setpoint_c` | Target for steam mode, measured on the top sensor. **Defaults to 130**, giving 10 °C under the 140 °C cutoff — the PID controls on this same probe in steam mode, so its overshoot counts against its own limit. |
-| `brew_offset_c` | Subtracted from the raw bottom-sensor reading before anything sees it |
+| `brew_offset_c` | Subtracted from the raw bottom-sensor reading before anything sees it. **Signed, clamped to ±20** — a probe reading LOW needs a negative offset. |
 | `steam_offset_c` | Same, for the top sensor |
 | `pump_cap_pct` | Hard ceiling on pump power. **Read-only at 90** — writes are clamped. |
 | `pump_min_pct` | Below this the ULKA buzzes without moving water. **50** for this pump — the usable range is 50–90, not 0–90. Any non-zero request below it is raised to it; 0 means off. |
@@ -91,6 +96,11 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | `scale_offset` | Tare point in raw counts. Writable, so a calibration can be backed up and restored over the API instead of needing the scale emptied and re-tared. |
 | `pid_steam_kp/ki/kd` | PID gains used in **steam mode**, separate from the brew set. Only `kd` differs, and it is **double** the brew value: steam overshoot is stored-energy coast, and derivative action is what cuts the heater early enough to absorb it. See [05-control](05-control.md). |
 | `stop_lead_g` | Stop this many grams early to account for drip after shutoff. **Defaults to 2.0**, measured with a puck — see [the drip allowance](#the-drip-allowance). |
+| `pressure_offset_mv` | Millivolts at the ADC pin at 0 bar. Nominally **250** — the sensor's 0.5 V live zero through a 2:1 divider. Trim it from `pressure_mv` with the machine at rest. |
+| `preinfusion_bar` | Target pressure during preinfusion. **0 means off** — that phase runs open-loop on `preinfusion_pct` instead. Sentinel rather than a flag, matching `preinfusion_s`. |
+| `extract_bar` | Target pressure during extraction. **0 means off** → `extract_pct`. **Both default to 0**: a machine gaining this firmware keeps pulling exactly the shots it pulled before until someone enables the loop. Capped at 10, which is where the overpressure taper begins. |
+| `pump_flow_at_zero` | Millilitres the pump delivers per stroke at 0 bar. **Per-pump, and the flow model is meaningless without it.** Ships as Gaggiuino's ULKA figure of 0.2225 — a placeholder, not a calibration. Range 0.210–0.310. |
+| `pressure_scale_mv_bar` | Millivolts at the ADC pin per bar. Nominally **145.03** — 4000 mV over 13.79 bar, halved by the divider. Trim it from the *measured* resistors: `290.06 × R2/(R1+R2)`. Neither constant needs a reference gauge. |
 
 ### `PATCH /api/config`
 
@@ -338,6 +348,10 @@ is purged when an eighth connects.
   "pump_pct": 68,
   "weight_g": 18.24,
   "flow_gs": 1.82,
+  "pressure_bar": 8.97,
+  "pressure_mv": 1551,
+  "pressure_target_bar": 9.0,
+  "pump_flow_mls": 2.14,
   "shot": {
     "active": true,
     "elapsed_ms": 12300,
@@ -365,6 +379,10 @@ is purged when an eighth connects.
 | `pump_pct` | int | Current pump power |
 | `weight_g` | float | Filtered scale reading |
 | `flow_gs` | float | Grams per second, derived |
+| `pressure_bar` | float \| null | Line pressure at the pump outlet. **`null` when the transducer is not reporting** — disconnected, unpowered, or the divider has failed. Null rather than 0, because 0 bar is a legitimate reading on an idle machine and a numeric fallback could not be told apart from a working sensor at rest. A missing sensor is a **state, not a fault**: the machine keeps running open-loop and no banner is raised. |
+| `pressure_target_bar` | float | What the pump loop is holding to. **0 means open loop** — no shot running, or that phase has no target. |
+| `pump_flow_mls` | float | Millilitres per second, **modelled** from the pump's stroke count and the pressure, not measured — there is no flowmeter. It is what the controller runs on; do not present it as a gauge. |
+| `pressure_mv` | int | Millivolts at the ADC pin, uncorrected. For calibrating the two constants above, the same job `brew_raw_c` does for the temperature offsets. **Always present, even when `pressure_bar` is null** — it is what tells you why the reading is being rejected. Under 150 or over 2400 mV is outside what a working sensor can produce. |
 | `shot.active` | bool | Whether an extraction is running |
 | `shot.elapsed_ms` | int | Milliseconds since the shot started; 0 when inactive |
 | `shot.by` | string | Always `weight` |
@@ -390,6 +408,7 @@ nothing in the control path consumes it.
 | `tc_stale` | No valid reading for over 2 s |
 | `runaway` | Full duty with no temperature rise |
 | `steam_forgotten` | Steam mode idle over 10 minutes |
+| `overpressure` | Line pressure over the ceiling **continuously for 1.5 s**. Not instant — wetting a dry puck spikes legitimately, and the pump-side taper is easing power off throughout that window. Reaching the fault means the taper is losing. Never fires without a transducer reading. |
 | `zc_lost` | No mains zero crossing detected |
 | `watchdog` | Control task stopped checking in |
 

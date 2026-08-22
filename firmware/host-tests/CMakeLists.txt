@@ -78,6 +78,22 @@ target_include_directories(test_shot PRIVATE ${MACHINE_DIR}/include ${STORE_DIR}
 target_link_libraries(test_shot PRIVATE m)
 add_test(NAME shot COMMAND test_shot)
 
+add_executable(test_pump_pressure
+    test_pump_pressure.c
+    ${MACHINE_DIR}/pump_pressure.c
+)
+target_include_directories(test_pump_pressure PRIVATE ${MACHINE_DIR}/include)
+target_link_libraries(test_pump_pressure PRIVATE m)
+add_test(NAME pump_pressure COMMAND test_pump_pressure)
+
+add_executable(test_pressure
+    test_pressure.c
+    ${HAL_DIR}/pressure_decode.c
+)
+target_include_directories(test_pressure PRIVATE ${HAL_DIR}/include)
+target_link_libraries(test_pressure PRIVATE m)
+add_test(NAME pressure COMMAND test_pressure)
+
 add_executable(test_scale
     test_scale.c
     ${HAL_DIR}/scale_filter.c

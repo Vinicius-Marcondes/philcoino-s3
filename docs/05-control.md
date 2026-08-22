@@ -416,6 +416,109 @@ moment someone saves a setting, because `nvs_commit()` disables the flash cache.
 
 ---
 
+## Pump: pressure control
+
+**Ported from Gaggiuino**, deliberately — the operator asked for the same control
+system rather than a new one.
+[`src/peripherals/pump.cpp`](https://github.com/Zer0-bit/gaggiuino), branch
+`release/stm32-blackpill`, **CC BY-NC 4.0**. The `SimpleKalmanFilter` it depends on is
+separately MIT (`denyssene/SimpleKalmanFilter`).
+
+### It is not a PID, and that is the point
+
+A vibratory pump against a puck is badly served by integral action: puck resistance changes
+throughout the shot, so an integrator spends the whole extraction chasing a plant that keeps
+moving. What Gaggiuino does instead is **model the pump** and use that model as feed-forward.
+
+```
+diff = target - pressure
+
+hold = clicks_for_flow(current_flow, pressure) / max_clicks   # feed-forward
+max  = 1.0                                                    # or a flow restriction
+
+diff > 2      ->  min(max, 0.25 + 0.2 * diff)          # ramp: just push
+diff > 0      ->  min(max, hold * 0.95 + 0.1 + 0.2*diff)  # hold flow, nudge up
+falling       ->  min(max, hold * 0.2)                 # over target: coast
+otherwise     ->  0
+```
+
+`hold` is the whole idea: the stroke rate that would sustain the flow **already happening**.
+Every branch is a correction on top of it, so the loop never has to discover the operating
+point through accumulated error.
+
+### The flow model
+
+A vibratory pump delivers less per stroke the harder it pushes, reaching roughly nothing
+around 12–15 bar. Gaggiuino's empirical ULKA curve captures that, and it is what converts
+"the flow I want" into "the stroke rate I need" — and why the same pump percentage means
+different things at 2 bar and at 9 bar.
+
+**There is no flowmeter.** Flow is *modelled* from the conducted-cycle counter the dimmer ISR
+already keeps: one conducted mains cycle is one stroke, so strokes per second times
+millilitres per stroke gives millilitres per second.
+
+### Four deviations, all forced by this machine
+
+1. **60 Hz, not 50.** `max_clicks_per_second` is 60 and `fpc_multiplier` is 1.0, where
+   Gaggiuino's defaults are 50 and 1.2.
+2. **`pump_flow_at_zero` is per-pump and lives in config.** Ships as their 0.2225, which is a
+   placeholder for *their* ULKA. **Measure ours** — free-flow into a cup over a known stroke
+   count. The model is wrong until this is real.
+3. **The original divides by pressure and is NaN at exactly 0 bar.** It survives on sensor
+   noise. The leading term expands algebraically —
+   `(k5/p + k6)·(−p²) = −k5·p − k6·p²` — which is identical everywhere `p ≠ 0` and defined at
+   zero. `test_pump_pressure.c` computes both forms and compares, so this is checked rather
+   than asserted.
+4. **`pump_min_pct` fights the low end.** `config_resolve_pump_pct()` raises anything non-zero
+   up to 50, which would turn the coast branch into real flow. Under pressure control anything
+   below the minimum rounds **down to off** instead.
+
+   > Whether that 50 % floor is real under PSM is worth re-measuring. It describes a
+   > *phase-angle* failure mode — a chopped waveform making the plunger buzz. Cycle-skipping
+   > delivers fewer **full-energy** strokes rather than weak ones, so the floor may be an
+   > artefact, and it directly limits how well this controller can behave near target.
+
+### Why a separate task
+
+Gaggiuino samples pressure at **100 Hz** and refreshes stroke rate at 20 Hz. `ctrl_task` runs
+at 250 ms, set by the MAX6675's conversion time, and cannot host this — a 4 Hz sample of a
+signal carrying 60 Hz stroke ripple would alias badly.
+
+So `pump_task` is **the exact analogue of `heater_task`**: same core, same priority, same
+10 ms tick, same publish-and-deadman contract. `ctrl_task` still decides everything — mode,
+shot phase, faults — and publishes a command; the pump task only carries it out. It is the
+**sole caller of `phal_pump_set_pct()`**, because two writers would race and both would feed
+the dimmer's deadman, defeating it.
+
+The two deadmen stack and neither covers the other: the dimmer driver's catches `pump_task`
+dying, `pump_task`'s catches `ctrl_task` dying.
+
+### Losing the sensor is a state, not a fault
+
+No reading means no closed loop: the pump falls straight back to the phase's open-loop
+percentage and the shot carries on. Telemetry reports `pressure_bar: null`, no banner, no
+interlock. The machine spent every milestone before M8 in exactly that condition.
+
+### Over-pressure: taper first, latch second
+
+| Layer | Where | Behaviour |
+| --- | --- | --- |
+| Taper | `pump_task`, 100 Hz | Duty eased linearly to zero over the 2 bar below the ceiling. Reuses `pid_headroom_limit()` — already the pure, host-tested version of this ramp. Applies to **manual pumping too**; a blind basket over-pressurises just as easily open-loop. |
+| Fault | `safety.c` → `machine.c` | Over the ceiling **continuously for 1.5 s** → `overpressure`, latched like any other. |
+
+The dwell is not laziness. Wetting a dry puck spikes genuinely as the basket seals, and
+aborting good shots is how interlocks get switched off by their owners. Throughout that window
+the taper is already easing power off — reaching the fault means the taper is losing, which is
+exactly when latching is right.
+
+`SAFETY_MAX_PRESSURE_BAR` is **12**, under the transducer's 13.79 bar saturation so an
+over-pressure is still *visible* when it trips. It is **provisional** until the machine's OPV
+setting is measured: if the ceiling sits above the OPV it can never be reached and the
+interlock is decorative.
+
+
+---
+
 ## Shot control
 
 ### By time

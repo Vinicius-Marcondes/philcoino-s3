@@ -1,13 +1,27 @@
 import { useEffect, useState } from "react";
-import { StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { useLocales } from "expo-localization";
+import { Platform, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import type { KeyboardTypeOptions } from "react-native";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
 import type { Config } from "../../api/types";
-import { parseDecimal } from "../../format";
+import { formatDecimal, parseDecimal } from "../../format";
 import { DEFAULT_HOST, useMachine } from "../../store/machine";
 import { useTheme } from "../../theme";
 
 type Key = keyof Config;
+
+/* No React Native keyboard type is "signed decimal". The iOS decimal-pad has
+ * no minus key at all, so a field whose firmware bound is genuinely negative —
+ * the sensor offsets — has to give up the tidy keypad for one that has a "-" on
+ * it. Android's "numeric" IS decimal-pad plus the signed flag, which is the
+ * whole difference between the two there; iOS has no such thing, hence
+ * numbers-and-punctuation and the ABC key that comes with it. Junk typed on it
+ * parses to NaN and the field reverts on blur, exactly as it always has. */
+const SIGNED_KEYBOARD = Platform.select<KeyboardTypeOptions>({
+  ios: "numbers-and-punctuation",
+  default: "numeric",
+});
 
 /** Writes on blur, not on keystroke: every PATCH commits to NVS, which disables
  *  the flash cache for tens of milliseconds. Debouncing a slider would still be
@@ -19,6 +33,8 @@ function Field({
   onCommit,
   editable = true,
   suffix,
+  decimalSeparator,
+  signed = false,
 }: {
   label: string;
   hint?: string;
@@ -26,16 +42,22 @@ function Field({
   onCommit: (v: number) => void;
   editable?: boolean;
   suffix?: string;
+  decimalSeparator?: string;
+  /* Opt-in: only for the fields the firmware actually clamps below zero. */
+  signed?: boolean;
 }) {
   const t = useTheme();
-  const [text, setText] = useState(value === undefined ? "" : String(value));
+  const locales = useLocales();
+  const separator = decimalSeparator ?? locales[0]?.decimalSeparator ?? ".";
+  const formattedValue = value === undefined ? "" : formatDecimal(value, undefined, separator);
+  const [text, setText] = useState(formattedValue);
 
   /* Follow the machine when it disagrees — values are CLAMPED rather than
    * rejected, so what comes back may differ from what was typed, and the field
    * must show what was actually stored. */
   useEffect(() => {
-    setText(value === undefined ? "" : String(value));
-  }, [value]);
+    setText(formattedValue);
+  }, [formattedValue]);
 
   return (
     <View style={s.field}>
@@ -50,9 +72,9 @@ function Field({
         onBlur={() => {
           const v = parseDecimal(text);
           if (Number.isFinite(v) && v !== value) onCommit(v);
-          else setText(value === undefined ? "" : String(value));
+          else setText(formattedValue);
         }}
-        keyboardType="decimal-pad"
+        keyboardType={signed ? SIGNED_KEYBOARD : "decimal-pad"}
         style={[
           s.input,
           {
@@ -95,7 +117,10 @@ function Toggle({
 
 export default function Settings() {
   const t = useTheme();
+  const locales = useLocales();
+  const decimalSeparator = locales[0]?.decimalSeparator ?? ".";
   const cfg = useMachine((x) => x.config);
+  const tel = useMachine((x) => x.telemetry);
   const patch = useMachine((x) => x.patchConfig);
   const host = useMachine((x) => x.host);
   const setHost = useMachine((x) => x.setHost);
@@ -115,6 +140,25 @@ export default function Settings() {
   useEffect(() => {
     if (cfg && cfg.preinfusion_s > 0) setLastPreinfusionS(cfg.preinfusion_s);
   }, [cfg?.preinfusion_s]);
+
+  /* Pressure control uses the same sentinel: a target of 0 bar means that
+   * phase runs open-loop on its percentage instead. One toggle drives both
+   * phases, because holding one phase closed-loop and the other open is a
+   * combination nobody has asked for and it doubles the ways to be confused.
+   *
+   * Extraction is the phase that decides whether control is ON — preinfusion
+   * legitimately runs at a lower target, and 3 bar is a reasonable soak. */
+  const pressureOn = (cfg?.extract_bar ?? 0) > 0;
+  const [lastExtractBar, setLastExtractBar] = useState(9);
+  const [lastPreinfusionBar, setLastPreinfusionBar] = useState(3);
+  useEffect(() => {
+    if (cfg && cfg.extract_bar > 0) setLastExtractBar(cfg.extract_bar);
+  }, [cfg?.extract_bar]);
+  useEffect(() => {
+    if (cfg && cfg.preinfusion_bar > 0) setLastPreinfusionBar(cfg.preinfusion_bar);
+  }, [cfg?.preinfusion_bar]);
+
+  const noSensor = tel !== null && tel.pressure_bar === null;
 
   return (
     <Screen>
@@ -144,16 +188,26 @@ export default function Settings() {
 
         <Card>
           <Text style={[s.h, { color: t.text }]}>Temperature</Text>
-          <Field label="Brew setpoint" value={cfg?.brew_setpoint_c} onCommit={set("brew_setpoint_c")} suffix="°C" />
-          <Field label="Steam setpoint" value={cfg?.steam_setpoint_c} onCommit={set("steam_setpoint_c")} suffix="°C" />
+          <Field label="Brew setpoint" value={cfg?.brew_setpoint_c} onCommit={set("brew_setpoint_c")} suffix="°C" decimalSeparator={decimalSeparator} />
+          <Field label="Steam setpoint" value={cfg?.steam_setpoint_c} onCommit={set("steam_setpoint_c")} suffix="°C" decimalSeparator={decimalSeparator} />
           <Field
             label="Brew offset"
-            hint="Both probes read boiler metal, not water. Subtracted from the raw reading before anything else sees it."
+            hint="Both probes read boiler metal, not water. Subtracted from the raw reading before anything else sees it, so go NEGATIVE when the probe reads low. ±20 °C."
             value={cfg?.brew_offset_c}
             onCommit={set("brew_offset_c")}
             suffix="°C"
+            decimalSeparator={decimalSeparator}
+            signed
           />
-          <Field label="Steam offset" value={cfg?.steam_offset_c} onCommit={set("steam_offset_c")} suffix="°C" />
+          <Field
+            label="Steam offset"
+            hint="The same, for the top probe."
+            value={cfg?.steam_offset_c}
+            onCommit={set("steam_offset_c")}
+            suffix="°C"
+            decimalSeparator={decimalSeparator}
+            signed
+          />
         </Card>
 
         <Card>
@@ -186,6 +240,80 @@ export default function Settings() {
             value={cfg?.stop_lead_g}
             onCommit={set("stop_lead_g")}
             suffix="g"
+          />
+        </Card>
+
+        <Card>
+          <Text style={[s.h, { color: t.text }]}>Pressure</Text>
+          <Text style={[s.hint, { color: t.dim }]}>
+            Holds a target pressure through the shot instead of a fixed pump percentage.
+            With this off, both phases run open-loop on their percentages above.
+          </Text>
+          {noSensor ? (
+            <Text style={[s.hint, { color: t.dim }]}>
+              No transducer reading right now — pressure control stays off until there is one.
+              The machine still brews normally.
+            </Text>
+          ) : null}
+          <Toggle
+            label="Pressure control"
+            hint="Both phases. Off restores the fixed percentages."
+            value={pressureOn}
+            onChange={(on) =>
+              patch({
+                extract_bar: on ? lastExtractBar || 9 : 0,
+                preinfusion_bar: on ? lastPreinfusionBar || 3 : 0,
+              })
+            }
+          />
+          <Field
+            label="Extraction target"
+            hint="9 bar is the usual espresso figure. Capped at 10 — above that it would fight the overpressure taper."
+            value={cfg?.extract_bar}
+            onCommit={set("extract_bar")}
+            editable={pressureOn}
+            suffix="bar"
+          />
+          <Field
+            label="Preinfusion target"
+            hint="Lower, to wet the puck without channelling."
+            value={cfg?.preinfusion_bar}
+            onCommit={set("preinfusion_bar")}
+            editable={pressureOn && preinfusionOn}
+            suffix="bar"
+          />
+          <Field
+            label="Flow per stroke"
+            hint="Millilitres the pump moves per stroke at zero pressure. PER-PUMP, and the control model is wrong without it — the default is Gaggiuino's ULKA figure, not a measurement of yours."
+            value={cfg?.pump_flow_at_zero}
+            onCommit={set("pump_flow_at_zero")}
+            suffix="ml"
+          />
+        </Card>
+
+        <Card>
+          <Text style={[s.h, { color: t.text }]}>Pressure calibration</Text>
+          <Text style={[s.hint, { color: t.dim }]}>
+            Neither needs a reference gauge. Set the zero from the live millivolts with the
+            machine at rest, and the scale from the divider's measured resistors.
+          </Text>
+          <Text style={[s.hint, { color: t.dim }]}>
+            Reading now: {tel?.pressure_mv ?? "—"} mV
+          </Text>
+          <Field
+            label="Zero"
+            hint="Millivolts at the ADC with no pressure. Set it to the reading above."
+            value={cfg?.pressure_offset_mv}
+            onCommit={set("pressure_offset_mv")}
+            suffix="mV"
+            signed
+          />
+          <Field
+            label="Scale"
+            hint="Millivolts per bar. 290.06 x R2/(R1+R2) for the divider you actually built."
+            value={cfg?.pressure_scale_mv_bar}
+            onCommit={set("pressure_scale_mv_bar")}
+            suffix="mV/bar"
           />
         </Card>
 

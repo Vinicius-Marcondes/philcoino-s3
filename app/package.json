@@ -7,6 +7,7 @@
     "expo": "~57.0.14",
     "expo-constants": "~57.0.12",
     "expo-linking": "~57.0.6",
+    "expo-localization": "~57.0.1",
     "expo-router": "~57.0.14",
     "expo-status-bar": "~57.0.1",
     "react": "19.2.3",

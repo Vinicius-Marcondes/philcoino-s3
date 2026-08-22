@@ -514,6 +514,144 @@ static void test_zc_lost_only_matters_while_pumping(void)
     CHECK_FAULT(safety_check(&st, &in, &LIM), "zc_lost");
 }
 
+/* ---- over-pressure ---------------------------------------------------------
+ *
+ * Two properties matter as much as the trip itself: it must NOT fire without a
+ * reading (no transducer is a state, not a fault), and it must NOT fire on the
+ * spike a dry puck makes when the basket seals. An interlock that aborts good
+ * shots gets switched off by its owner. */
+
+static void test_no_overpressure_without_a_reading(void)
+{
+    /* The state this machine spent every milestone before M8 in. A pressure
+     * far over the ceiling but flagged unreadable must be ignored entirely —
+     * otherwise a machine with no transducer fitted faults on the first tick. */
+    safety_state_t s;
+    safety_reset(&s);
+    safety_input_t in = healthy(1000);
+    in.pressure_ok  = false;
+    in.pressure_bar = 99.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+
+    in = healthy(9000);
+    in.pressure_ok  = false;
+    in.pressure_bar = 99.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+}
+
+static void test_normal_extraction_pressure_is_fine(void)
+{
+    safety_state_t s;
+    safety_reset(&s);
+    for (uint32_t t = 1000; t < 40000; t += 250) {
+        safety_input_t in = healthy(t);
+        in.pressure_ok  = true;
+        in.pressure_bar = 9.0f;          /* a whole shot at target */
+        CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+    }
+}
+
+static void test_a_brief_spike_does_not_fault(void)
+{
+    /* Wetting a dry puck genuinely spikes as the basket seals. Under the dwell
+     * this must pass — the taper is easing the pump off meanwhile. */
+    safety_state_t s;
+    safety_reset(&s);
+    safety_input_t in = healthy(1000);
+    in.pressure_ok  = true;
+    in.pressure_bar = 13.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+
+    in = healthy(1000 + SAFETY_OVERPRESSURE_MS - 100);
+    in.pressure_ok  = true;
+    in.pressure_bar = 13.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+
+    /* Back under, and the dwell must be forgotten rather than banked. */
+    in = healthy(1000 + SAFETY_OVERPRESSURE_MS - 50);
+    in.pressure_ok  = true;
+    in.pressure_bar = 9.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+
+    in = healthy(1000 + SAFETY_OVERPRESSURE_MS + 500);
+    in.pressure_ok  = true;
+    in.pressure_bar = 13.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);   /* dwell restarted */
+}
+
+static void test_sustained_overpressure_faults(void)
+{
+    safety_state_t s;
+    safety_reset(&s);
+    safety_input_t in = healthy(1000);
+    in.pressure_ok  = true;
+    in.pressure_bar = 13.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+
+    in = healthy(1000 + SAFETY_OVERPRESSURE_MS + 1);
+    in.pressure_ok  = true;
+    in.pressure_bar = 13.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "overpressure");
+}
+
+static void test_overpressure_ceiling_is_under_sensor_saturation(void)
+{
+    /* If the ceiling sat above the transducer's 13.79 bar full scale the
+     * reading would flatten out below it and the interlock could never fire.
+     * The band the pump tapers over has to fit underneath too. */
+    CHECK(LIM.pressure_max_bar < 13.79f);
+    CHECK(PHILCOINO_TARGET_BAR_MAX < LIM.pressure_max_bar);
+}
+
+static void test_a_tighter_pressure_limit_trips_earlier(void)
+{
+    /* The commissioning set, so the interlock can be proven at pressures the
+     * machine makes easily instead of by over-pressurising it. */
+    const safety_limits_t test_lim = SAFETY_LIMITS_TEST;
+    CHECK(test_lim.pressure_max_bar < LIM.pressure_max_bar);
+
+    safety_state_t s;
+    safety_reset(&s);
+    safety_input_t in = healthy(1000);
+    in.pressure_ok  = true;
+    in.pressure_bar = 5.0f;              /* under production, over test */
+    CHECK_FAULT(safety_check(&s, &in, &test_lim), NULL);
+
+    in = healthy(1000 + SAFETY_OVERPRESSURE_MS + 1);
+    in.pressure_ok  = true;
+    in.pressure_bar = 5.0f;
+    CHECK_FAULT(safety_check(&s, &in, &test_lim), "overpressure");
+
+    /* The same pressure against production limits stays healthy. */
+    safety_state_t s2;
+    safety_reset(&s2);
+    safety_input_t ok1 = healthy(1000);
+    ok1.pressure_ok = true; ok1.pressure_bar = 5.0f;
+    CHECK_FAULT(safety_check(&s2, &ok1, &LIM), NULL);
+    safety_input_t ok2 = healthy(1000 + SAFETY_OVERPRESSURE_MS + 1);
+    ok2.pressure_ok = true; ok2.pressure_bar = 5.0f;
+    CHECK_FAULT(safety_check(&s2, &ok2, &LIM), NULL);
+}
+
+static void test_overtemp_outranks_overpressure(void)
+{
+    /* Both wrong at once: a boiler heading for dry is the more urgent
+     * diagnosis, and the priority order in safety.c should say so. */
+    safety_state_t s;
+    safety_reset(&s);
+    safety_input_t in = healthy(1000);
+    /* Start warm, so the step to 105 stays inside SAFETY_MAX_JUMP_C and the
+     * rate check does not answer first with tc_implausible. */
+    in.brew_c = 60.0f;
+    in.pressure_ok = true; in.pressure_bar = 13.0f;
+    safety_check(&s, &in, &LIM);
+
+    safety_input_t hot = healthy(1000 + SAFETY_OVERPRESSURE_MS + 1);
+    hot.brew_c = 105.0f;
+    hot.pressure_ok = true; hot.pressure_bar = 13.0f;
+    CHECK_FAULT(safety_check(&s, &hot, &LIM), "overtemp_brew");
+}
+
 int main(void)
 {
     test_normal_operation_is_silent();
@@ -544,6 +682,13 @@ int main(void)
     test_no_runaway_while_actually_heating();
     test_runaway_window_resets_when_duty_drops();
     test_zc_lost_only_matters_while_pumping();
+    test_no_overpressure_without_a_reading();
+    test_normal_extraction_pressure_is_fine();
+    test_a_brief_spike_does_not_fault();
+    test_sustained_overpressure_faults();
+    test_overpressure_ceiling_is_under_sensor_saturation();
+    test_a_tighter_pressure_limit_trips_earlier();
+    test_overtemp_outranks_overpressure();
     test_steam_forgotten();
     test_leaving_steam_mode_resets_the_dwell();
 

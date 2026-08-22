@@ -25,6 +25,26 @@
 #define PHILCOINO_STEAM_SETPOINT_MAX 137.0f   /* 3 C under the 140 C steam cutoff */
 #define PHILCOINO_OFFSET_ABS_MAX     20.0f
 
+/* Pressure calibration bounds. Wide enough for any sane divider ratio — a 4:1
+ * build lands near 72 mV/bar and no divider at all near 290 — but not so wide
+ * that a corrupt blob can produce absurd pressures. The span can never be zero
+ * or negative: that would invert or explode the conversion. */
+#define PHILCOINO_PRESSURE_OFFSET_MIN_MV    -200.0f
+#define PHILCOINO_PRESSURE_OFFSET_MAX_MV    1500.0f
+#define PHILCOINO_PRESSURE_SCALE_MIN_MV_BAR   30.0f
+#define PHILCOINO_PRESSURE_SCALE_MAX_MV_BAR  500.0f
+
+/* No target may be set above this. It sits under the overpressure taper, which
+ * begins at SAFETY_MAX_PRESSURE_BAR minus its band — asking for a target
+ * inside the taper would mean fighting the safety limiter for the whole shot.
+ * See safety.h. */
+#define PHILCOINO_TARGET_BAR_MAX     10.0f
+
+/* Gaggiuino's accepted range for flow-per-click. Outside it the flow model
+ * stops resembling a ULKA at all. */
+#define PHILCOINO_FLOW_AT_ZERO_MIN   0.210f
+#define PHILCOINO_FLOW_AT_ZERO_MAX   0.310f
+
 typedef struct {
     float   brew_setpoint_c;
     float   steam_setpoint_c;
@@ -73,6 +93,43 @@ typedef struct {
     float   pid_steam_kp;
     float   pid_steam_ki;
     float   pid_steam_kd;
+
+    /* Pressure transducer calibration (M8).
+     *
+     * Same shape and same reasoning as scale_offset / scale_factor: the
+     * sensor's real zero and the divider's real ratio are per-machine, so they
+     * are trimmed over the API rather than compiled in. Nominal defaults are
+     * for a 0.5-4.5 V / 200 psi sensor behind an exact 2:1 divider — see
+     * pressure_decode.h and docs/01-hardware.md.
+     *
+     * Unlike the two thermocouple offsets, these DO ship with usable defaults.
+     * A wrong-by-a-few-percent pressure reading is still informative, whereas
+     * a wrong temperature offset silently moves the brew target. */
+    float   pressure_offset_mv;      /* mV at the pin at 0 bar   */
+    float   pressure_scale_mv_bar;   /* mV at the pin per bar    */
+
+    /* Pressure targets for the two shot phases.
+     *
+     * ZERO MEANS OFF — that phase falls back to its open-loop percentage
+     * (preinfusion_pct / extract_pct). Sentinel rather than a bool field,
+     * following the preinfusion on/off switch: preinfusion_s == 0 already
+     * means "no preinfusion", and the app pairs the sentinel with a Toggle
+     * that remembers the last non-zero value.
+     *
+     * Pressure control also falls back automatically whenever the transducer
+     * is not reporting, whatever these say. */
+    float   preinfusion_bar;
+    float   extract_bar;
+
+    /* Millilitres the pump delivers per stroke at zero pressure. PER-PUMP, and
+     * the one number the flow model cannot work without.
+     *
+     * Gaggiuino's ULKA measures 0.2225 and their accepted range is
+     * 0.210-0.310. Ours is a 48 W 110 V unit and has NOT been measured — the
+     * default is theirs, which makes it a placeholder rather than a
+     * calibration. Measure it by running the pump free-flow into a cup for a
+     * known number of strokes. */
+    float   pump_flow_at_zero;
 } philcoino_config_t;
 
 /* Factory defaults.

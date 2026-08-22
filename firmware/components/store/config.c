@@ -139,6 +139,30 @@ void config_set_defaults(philcoino_config_t *cfg)
     cfg->pid_steam_kp = 0.05f;
     cfg->pid_steam_ki = 0.0004f;
     cfg->pid_steam_kd = 0.80f;
+
+    /* Nominal: an exact 2:1 divider and a sensor zero at exactly 0.5 V.
+     * Neither is exactly true of a real build, so both get trimmed from the
+     * measured resistors and the reading at atmosphere. pressure_mv is in
+     * telemetry for precisely that, the same way brew_raw_c is.
+     *
+     * These two numbers are DUPLICATED from PRESSURE_NOMINAL_* in
+     * philcoino_hal/include/pressure_decode.h, which derives them. They are
+     * not included from there because store must not depend on philcoino_hal —
+     * the dependency runs the other way, and host-tests builds this file with
+     * only store/include on the path. Change one, change both. */
+    cfg->pressure_offset_mv    = 250.0f;
+    cfg->pressure_scale_mv_bar = 145.03f;
+
+    /* Pressure control OFF by default. Both targets ship at 0 so a machine
+     * that gains this firmware keeps pulling exactly the shots it pulled
+     * before, on preinfusion_pct and extract_pct, until someone deliberately
+     * enables it. A control loop that arms itself on first boot is the wrong
+     * default for something driving a pump against a sealed vessel. */
+    cfg->preinfusion_bar = 0.0f;
+    cfg->extract_bar     = 0.0f;
+
+    /* Gaggiuino's ULKA figure, standing in until ours is measured. */
+    cfg->pump_flow_at_zero = 0.2225f;
 }
 
 void config_clamp(philcoino_config_t *cfg)
@@ -186,6 +210,21 @@ void config_clamp(philcoino_config_t *cfg)
     cfg->pid_steam_kp = clampf(cfg->pid_steam_kp, 0.0f, 1.0f);
     cfg->pid_steam_ki = clampf(cfg->pid_steam_ki, 0.0f, 0.1f);
     cfg->pid_steam_kd = clampf(cfg->pid_steam_kd, 0.0f, 20.0f);
+
+    cfg->pressure_offset_mv = clampf(cfg->pressure_offset_mv,
+                                     PHILCOINO_PRESSURE_OFFSET_MIN_MV,
+                                     PHILCOINO_PRESSURE_OFFSET_MAX_MV);
+    cfg->pressure_scale_mv_bar = clampf(cfg->pressure_scale_mv_bar,
+                                        PHILCOINO_PRESSURE_SCALE_MIN_MV_BAR,
+                                        PHILCOINO_PRESSURE_SCALE_MAX_MV_BAR);
+
+    /* 0 stays 0 — it is the off sentinel, not a low target. */
+    cfg->preinfusion_bar = clampf(cfg->preinfusion_bar, 0.0f, PHILCOINO_TARGET_BAR_MAX);
+    cfg->extract_bar     = clampf(cfg->extract_bar,     0.0f, PHILCOINO_TARGET_BAR_MAX);
+
+    cfg->pump_flow_at_zero = clampf(cfg->pump_flow_at_zero,
+                                    PHILCOINO_FLOW_AT_ZERO_MIN,
+                                    PHILCOINO_FLOW_AT_ZERO_MAX);
 }
 
 uint8_t config_resolve_pump_pct(const philcoino_config_t *cfg, int pct)

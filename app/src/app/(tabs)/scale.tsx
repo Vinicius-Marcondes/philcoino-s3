@@ -1,20 +1,28 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocales } from "expo-localization";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
-import { parseDecimal } from "../../format";
+import { formatDecimal, parseDecimal } from "../../format";
 import { useMachine } from "../../store/machine";
 import { useTheme } from "../../theme";
 
 export default function Scale() {
   const t = useTheme();
+  const locales = useLocales();
+  const decimalSeparator = locales[0]?.decimalSeparator ?? ".";
   const weight = useMachine((x) => x.telemetry?.weight_g);
   const cfg = useMachine((x) => x.config);
   const tare = useMachine((x) => x.tare);
   const calibrate = useMachine((x) => x.calibrate);
 
-  const [known, setKnown] = useState("121.6");
+  const [known, setKnown] = useState(() => formatDecimal(121.6, 1, decimalSeparator));
+  const [knownEdited, setKnownEdited] = useState(false);
   const [busy, setBusy] = useState<null | string>(null);
+
+  useEffect(() => {
+    if (!knownEdited) setKnown(formatDecimal(121.6, 1, decimalSeparator));
+  }, [decimalSeparator, knownEdited]);
 
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);
@@ -35,7 +43,7 @@ export default function Scale() {
       <Body>
         <Card>
           <Text style={[s.big, { color: t.text }]}>
-            {weight === undefined ? "—" : weight.toFixed(2)}
+            {formatDecimal(weight, 2, decimalSeparator)}
             <Text style={s.unit}> g</Text>
           </Text>
         </Card>
@@ -61,7 +69,10 @@ export default function Scale() {
           <View style={s.row}>
             <TextInput
               value={known}
-              onChangeText={setKnown}
+              onChangeText={(text) => {
+                setKnownEdited(true);
+                setKnown(text);
+              }}
               keyboardType="decimal-pad"
               style={[s.input, { color: t.text, borderColor: t.line, backgroundColor: t.bg }]}
             />
@@ -77,7 +88,7 @@ export default function Scale() {
         <Card>
           <Text style={[s.h, { color: t.text }]}>Current calibration</Text>
           <Text style={[s.mono, { color: t.dim }]}>
-            factor {cfg?.scale_factor?.toFixed(3) ?? "—"} counts/g{"\n"}
+            factor {formatDecimal(cfg?.scale_factor, 3, decimalSeparator)} counts/g{"\n"}
             offset {cfg?.scale_offset ?? "—"} counts
           </Text>
           {/* Moving the cell or its cable shifts the reading enough to need a

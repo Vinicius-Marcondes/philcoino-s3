@@ -108,6 +108,7 @@ PSRAM. Programmed and powered over native USB during development.
 | HX711 | DT / DOUT | 11 | in | data ready when low |
 | | SCK / PD_SCK | 12 | out | >60 µs high powers the chip down |
 | Heater SSR (Fotek SSR-40DA) | command | 21 | out | active high, 3–32 V input so 3.3 V drives it directly, **must default low at boot** |
+| Pressure transducer | signal | 1 | in (ADC1_CH0) | **through a 2:1 divider — the sensor swings to 4.5 V** |
 | Native USB | D− / D+ | 19 / 20 | — | reserved, do not reconfigure |
 
 ### Pin map validation
@@ -119,7 +120,8 @@ Checked against the ESP32-S3 GPIO table in ESP-IDF v6.0.2:
 - GPIO19/20 are correctly the USB-JTAG pair and are reserved.
 - All pins used are in the GPIO0–21 range, well clear of GPIO26–37 which the octal PSRAM and
   flash consume.
-- GPIO4–12 are all ADC1/ADC2-capable and RTC-capable, but nothing here needs either.
+- GPIO4–12 are all ADC1/ADC2-capable. Only the pressure transducer needs an ADC, and it takes
+  GPIO1 on **ADC1** — see below for why ADC2 was never an option.
 
 **The pin map is clean — no conflicts.** If the firmware ever reconfigures GPIO19/20, the board
 disappears from USB and recovery needs GPIO0 pulled low plus a reset.
@@ -255,6 +257,65 @@ Safety behaviour:
 - No ZC edge for more than 20 ms raises a fault and forces DIM low.
 - A missed ZC fails safe: the triac simply is not triggered that half-cycle, so the pump is
   under-driven, never over-driven.
+
+### Pressure transducer — G1/4, 0.5–4.5 V, 200 psi
+
+Generic G1/4 automotive-style transducer: 5 V supply, **0.5–4.5 V output over 0–200 psi**,
+which is **0–13.79 bar**.
+
+> The same sellers list a 300 psi variant and a 0–5 V variant. Ours is **200 psi** and it has
+> the **0.5 V live zero**, which matters more than it looks: a 0–5 V part reads 0 V at 0 bar,
+> so a disconnected sensor is indistinguishable from an idle machine. The live zero is the
+> whole basis of the plausibility check in `pressure_decode.h`.
+
+#### It is 5 V, so it needs a divider
+
+**Non-negotiable, for the reason at the top of this document**: 4.5 V into an ESP32-S3 GPIO
+destroys the pin.
+
+```
+sensor OUT ──┬── R1 10k ──┬── R2 10k ── GND
+             │            │
+          (0.5-4.5V)      ├── GPIO1  (ADC1_CH0)
+                          └── 100nF ── GND
+```
+
+| | |
+| --- | --- |
+| At the pin | **0.25–2.25 V**, against a ~3.1 V ceiling at 12 dB attenuation |
+| Sensor stuck at 5 V | 2.5 V — still safe, and that headroom is what lets a stuck-high reading be *told apart* from full scale |
+| Thevenin impedance | 5 kΩ. Higher than the ADC likes alone; the 100 nF is what makes it fine, supplying the sample-and-hold's charge |
+| Divider open-circuit (R2 fails) | pin sees 5 V through 10 kΩ = ~140 µA into the clamp diode. Survivable, and gentler than a lower-value divider would be |
+
+Three things worth knowing:
+
+- **Mount the divider at the ESP32 end, not at the sensor.** The long run is then driven by the
+  transducer's low-impedance output, and the 5 kΩ node stays a couple of centimetres long. This
+  is a box containing a triac and an 850 W SSR.
+- **The 100 nF is a charge reservoir and RF shunt, not a ripple filter.** Killing the pump's
+  60 Hz stroke ripple in hardware would need ~3 µF and cost ~16 ms of lag. It is filtered in
+  software instead.
+- **Resistor tolerance does not matter**, because `pressure_scale_mv_bar` is a config field.
+  It also needs no reference gauge to remove: measure R1 and R2 and set the scale to
+  `290.06 × R2/(R1+R2)`.
+
+#### ADC1, never ADC2
+
+**ADC2 is arbitrated with the Wi-Fi driver on the ESP32-S3**, and Wi-Fi is up permanently here,
+so ADC2 reads fail intermittently. That rules out GPIO11–20 entirely. Of ADC1's GPIO1–10:
+GPIO4–10 are the thermocouples and dimmer, and GPIO3 is a strapping pin — leaving **GPIO1 and
+GPIO2**. GPIO1 was taken.
+
+Calibration uses the curve-fitting scheme against the chip's eFuse. A part without those bits
+burnt falls back to a nominal slope and says so loudly at boot; a few percent of slope error is
+absorbed by `pressure_scale_mv_bar` anyway.
+
+#### Bring-up was done on a spare board first
+
+`scripts/bench/pressure_probe/` holds an Arduino sketch that reads the sensor on a spare ESP32
+DevKit v1, so a mis-wired divider costs a GPIO nobody minds. **The meter check in its README is
+the real protection** — measure the divider midpoint before connecting the pin, because by the
+time software prints a number the pin has already survived or not.
 
 ### HX711 — load cell amplifier
 

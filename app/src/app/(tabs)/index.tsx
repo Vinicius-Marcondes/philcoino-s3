@@ -1,13 +1,20 @@
 import { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useLocales } from "expo-localization";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
+import { formatDecimal } from "../../format";
 import { useMachine } from "../../store/machine";
 import { SELECTABLE_MODES, type SelectableMode } from "../../api/types";
 import { state, useTheme } from "../../theme";
 
-const n = (v: number | undefined, dp = 1) =>
-  v === undefined || Number.isNaN(v) ? "—" : v.toFixed(dp);
+/* The bar is scaled to the transducer's full scale rather than to the target,
+ * so the reading does not silently rescale when the target changes. */
+const PRESSURE_FULL_SCALE_BAR = 13.79;
+/* Where the firmware's overpressure taper begins easing the pump off. Worth
+ * colouring, because it is the point at which the machine stops doing what it
+ * was asked and starts protecting itself. */
+const PRESSURE_WARN_BAR = 10;
 
 /** Explanations for the fault codes the firmware can latch. A bare code tells
  *  you nothing while standing at a machine that has stopped. */
@@ -21,6 +28,7 @@ const FAULTS: Record<string, string> = {
   runaway: "Full power for two minutes with almost no temperature rise — the heat is not reaching the probe.",
   zc_lost: "Lost the mains zero-cross signal. Usually means the pump switch is off.",
   steam_forgotten: "Steam mode was left on for ten minutes.",
+  overpressure: "Line pressure stayed over the ceiling. Check the puck grind, the basket and the transducer.",
 };
 
 function Bar({ label, value, pct, color }: { label: string; value: string; pct: number; color: string }) {
@@ -40,6 +48,8 @@ function Bar({ label, value, pct, color }: { label: string; value: string; pct: 
 
 export default function Live() {
   const t = useTheme();
+  const locales = useLocales();
+  const decimalSeparator = locales[0]?.decimalSeparator ?? ".";
   const tel = useMachine((x) => x.telemetry);
   const cfg = useMachine((x) => x.config);
   const setMode = useMachine((x) => x.setMode);
@@ -47,6 +57,8 @@ export default function Live() {
   const stopShot = useMachine((x) => x.stopShot);
   const clearFault = useMachine((x) => x.clearFault);
   const cooldown = useMachine((x) => x.cooldown);
+
+  const n = (v: number | undefined | null, dp = 1) => formatDecimal(v, dp, decimalSeparator);
 
   const shot = tel?.shot;
   const elapsed = useMemo(
@@ -83,6 +95,9 @@ export default function Live() {
   const mode = tel?.mode ?? "idle";
   const busy = mode === "cooldown" || mode === "manual";
   const tooHotToBrew = (tel?.brew_c ?? 0) > (cfg?.brew_setpoint_c ?? 93) + 10;
+  /* undefined (no frame yet) and null (no sensor) both read as "no number". */
+  const bar = tel?.pressure_bar ?? null;
+  const target = tel?.pressure_target_bar ?? 0;
 
   return (
     <Screen>
@@ -104,6 +119,16 @@ export default function Live() {
                pct={(tel?.heater ?? 0) * 100} color={state.hot} />
           <Bar label="pump" value={`${tel?.pump_pct ?? 0}%`}
                pct={tel?.pump_pct ?? 0} color={t.accent} />
+          {/* null means the transducer is not reporting. Show that as "—"
+              rather than 0 bar: a machine at rest also reads 0, and the two
+              must not look the same. It is a state, not an error, so no
+              banner — the machine is still perfectly usable open-loop. */}
+          <Bar
+            label={target > 0 ? `pressure → ${n(target, 1)} bar` : "pressure"}
+            value={bar === null ? "—" : `${n(bar, 1)} bar`}
+            pct={bar === null ? 0 : (bar / PRESSURE_FULL_SCALE_BAR) * 100}
+            color={bar !== null && bar > PRESSURE_WARN_BAR ? state.hot : t.accent}
+          />
         </Card>
 
         <Card>

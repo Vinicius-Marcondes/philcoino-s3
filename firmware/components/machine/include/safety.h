@@ -66,22 +66,52 @@
  * Swap back to SAFETY_LIMITS_DEFAULT before running at the real setpoint. */
 #define SAFETY_COMMISSION_MAX_STEAM_C  125.0f
 
+/* Line pressure ceiling.
+ *
+ * The transducer saturates at 13.79 bar (200 psi), so the ceiling has to sit
+ * below that or an over-pressure would simply stop being visible — the reading
+ * would flatten out and this check would never fire. 12 leaves margin for the
+ * reading to still be climbing when it trips.
+ *
+ * PROVISIONAL, and it must be checked against the machine's OPV. A mechanical
+ * over-pressure valve dumps back to the tank somewhere around 10-12 bar on
+ * most consumer machines; if this ceiling sits above the OPV it can never be
+ * reached and the interlock is decorative. Measure the blind-basket peak and
+ * set this below it. */
+#define SAFETY_MAX_PRESSURE_BAR   12.0f
+
+/* How long over the ceiling before it latches.
+ *
+ * Not instant, deliberately. Wetting a dry puck produces a genuine spike as
+ * the basket seals, and faulting a good shot is a worse failure than a second
+ * of high pressure against a vessel whose OPV is the real backstop. The
+ * pump-side taper is already easing power off throughout this window — the
+ * fault is for the case where the taper is not winning. */
+#define SAFETY_OVERPRESSURE_MS    1500u
+
+/* Commissioning value, so the interlock can be proven at pressures the machine
+ * makes easily rather than by deliberately over-pressurising it. */
+#define SAFETY_TEST_MAX_PRESSURE_BAR  3.0f
+
 typedef struct {
     float brew_max_c;        /* brew probe, in idle/brew modes  */
     float brew_max_steam_c;  /* brew probe, when the boiler is
                                 legitimately hot (steam/cooldown) */
     float steam_max_c;       /* steam probe, all modes          */
+    float pressure_max_bar;  /* line pressure, all modes        */
 } safety_limits_t;
 
 #define SAFETY_LIMITS_DEFAULT ((safety_limits_t){          \
     .brew_max_c       = SAFETY_BREW_MAX_BREW_C,            \
     .brew_max_steam_c = SAFETY_STEAM_MAX_BREW_C,           \
-    .steam_max_c      = SAFETY_MAX_STEAM_C })
+    .steam_max_c      = SAFETY_MAX_STEAM_C,                \
+    .pressure_max_bar = SAFETY_MAX_PRESSURE_BAR })
 
 #define SAFETY_LIMITS_TEST ((safety_limits_t){             \
     .brew_max_c       = SAFETY_TEST_MAX_BREW_C,            \
     .brew_max_steam_c = SAFETY_TEST_STEAM_MAX_BREW_C,      \
-    .steam_max_c      = SAFETY_TEST_MAX_STEAM_C })
+    .steam_max_c      = SAFETY_TEST_MAX_STEAM_C,           \
+    .pressure_max_bar = SAFETY_TEST_MAX_PRESSURE_BAR })
 
 /* For the 115 C steam characterisation runs — see SAFETY_COMMISSION_MAX_STEAM_C.
  * Brew mode keeps its normal 100 C ceiling; only the hot-boiler paths are
@@ -89,7 +119,8 @@ typedef struct {
 #define SAFETY_LIMITS_STEAM_COMMISSION ((safety_limits_t){ \
     .brew_max_c       = SAFETY_BREW_MAX_BREW_C,            \
     .brew_max_steam_c = SAFETY_COMMISSION_MAX_STEAM_C,     \
-    .steam_max_c      = SAFETY_COMMISSION_MAX_STEAM_C })
+    .steam_max_c      = SAFETY_COMMISSION_MAX_STEAM_C,     \
+    .pressure_max_bar = SAFETY_MAX_PRESSURE_BAR })
 
 /* Probes are FTARB03-K, rated 250 C. Past 300 C the sensor is broken. */
 #define SAFETY_IMPLAUSIBLE_MAX_C 300.0f
@@ -121,6 +152,18 @@ typedef struct {
     bool     steam_mode;
     bool     heating;     /* heater duty > 0 — enables the runaway check */
     float    duty;        /* commanded heater duty, 0.0 .. 1.0 */
+
+    /* Line pressure. pressure_ok false means there is no usable reading —
+     * no transducer fitted, unplugged, or out of electrical range.
+     *
+     * A MISSING PRESSURE SENSOR IS NOT A FAULT. It is the state most of this
+     * machine's life was spent in, and the heater interlocks that actually
+     * protect anything do not depend on it. What it does do is disarm pressure
+     * control, which machine.c handles. So the overpressure check is simply
+     * skipped when the reading is absent. */
+    bool     pressure_ok;
+    float    pressure_bar;
+
     uint32_t now_ms;
 } safety_input_t;
 
@@ -150,6 +193,10 @@ typedef struct {
     /* Steam-mode dwell. */
     uint32_t steam_since_ms;
     bool     steam_running;
+
+    /* Overpressure dwell — when the reading first went over the ceiling. */
+    uint32_t over_since_ms;
+    bool     over_running;
 } safety_state_t;
 
 void safety_reset(safety_state_t *s);

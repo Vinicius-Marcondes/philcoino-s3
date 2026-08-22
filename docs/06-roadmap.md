@@ -310,10 +310,54 @@ inside `machine.c`.
 
 ---
 
+## M8 — Pressure
+
+Added after the fact, not part of the original eight. A 5 V G1/4 transducer turned up, so the
+pump can stop being open loop: hold a target pressure through the shot instead of guessing a
+percentage. The control law **follows Gaggiuino's** rather than being invented here — it is a
+model-based feed-forward over an empirical ULKA flow curve, not a PID. See
+[05-control](05-control.md).
+
+- [x] **Step 0** — bench probe on a spare DevKit v1, `scripts/bench/pressure_probe/`. Prove the
+      sensor and the divider on a board nobody minds losing before either meets the S3.
+- [x] **Step 1** — ADC1 driver, calibration in config, `pressure_bar`/`pressure_mv` in
+      telemetry. No control change. Also fixed a **pre-existing sim-build link failure**: M3 and
+      M4 added calls to `phal.h` without updating `hal_sim.c`, and nothing caught it because
+      `sdkconfig` here has `CONFIG_PHILCOINO_SIM` off.
+- [x] **Step 2** — flow model and `getPumpPct` ported, host-tested against Gaggiuino's own
+      expected values, plus a check that the de-singularised expansion equals their original
+- [x] **Step 3** — `pump_task` at 100 Hz, the exact analogue of `heater_task`. It is now the
+      sole caller of `phal_pump_set_pct()`.
+- [x] **Step 4** — overpressure taper in the pump task, sustained-overpressure interlock in
+      `safety.c`. Writing it surfaced a real bug: `safety_reset()` enumerates every field and
+      the two new ones were missed, leaving `over_running` as stack garbage — a spurious fault
+      on boot. Caught by the tests, fixed.
+- [x] **Step 5** — loop closed, and **off by default**. Both targets ship at 0 so a machine
+      gaining this firmware keeps pulling the shots it pulled before.
+- [x] **Step 6** — pressure bar on Live, target + calibration cards in Settings
+
+**Not yet done, and required before the loop can be trusted:** measure `pump_flow_at_zero` for
+this pump, calibrate `pressure_scale_mv_bar` against the real supply voltage, and set
+`SAFETY_MAX_PRESSURE_BAR` from the measured blind-basket peak.
+
+**Done when** a shot holds its target pressure without hunting, and pulling the transducer's
+plug mid-shot drops cleanly back to open-loop rather than faulting.
+
+> The pump is quantised to whole mains cycles and `pump_min_pct` is 50, so the low end of
+> Gaggiuino's controller cannot be reproduced exactly. Whether that 50 % floor is even real
+> under PSM is worth re-measuring — it describes a phase-angle failure mode, and under
+> cycle-skipping a low percentage is fewer **full-energy** strokes rather than weak ones.
+
+---
+
 ## Deliberately not on this roadmap
 
-OTA, authentication, TLS, shot history, cloud sync, an Android build, pressure sensing, flow
-sensing, a group-head thermocouple, profile sharing.
+OTA, authentication, TLS, shot history, cloud sync, an Android build, flow sensing, a
+group-head thermocouple, profile sharing.
+
+> **Pressure sensing came off this list** once a transducer was actually on hand — see M8. The
+> reasoning below still stands for everything left: none of it is needed to pull good coffee,
+> and M8 only started after M5 had the machine working.
 
 Several of these are good ideas. None of them are needed to pull good coffee, and the previous
 version of this project demonstrated what happens when they get added before the machine works

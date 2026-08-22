@@ -211,6 +211,19 @@ bool ac_dimmer_zc_lost(void)
     return s_zc_lost;
 }
 
+uint32_t ac_dimmer_take_clicks(void)
+{
+    /* A 32-bit read-and-clear against an ISR that only increments. A stroke
+     * landing between the two lines is lost rather than double-counted, which
+     * at 60 strokes/s over a 50 ms window is under 2 % worst case and always
+     * in the direction of under-reporting flow. Under-reporting makes the
+     * controller ask for MORE pump, so the error is self-correcting rather
+     * than runaway. Not worth a critical section on the zero-cross path. */
+    const uint32_t n = s_conducted;
+    s_conducted = 0;
+    return n;
+}
+
 void ac_dimmer_stats(uint32_t *cycles, uint32_t *conducted)
 {
     if (cycles)    *cycles    = s_cycles;

@@ -10,5 +10,25 @@
  * changing region, and a dot typed on a comma locale still works.
  */
 export function parseDecimal(text: string): number {
-  return Number(text.trim().replace(",", "."));
+  const normalized = text.trim().replace(",", ".");
+  return normalized === "" ? Number.NaN : Number(normalized);
+}
+
+/** Format a measurement without adding grouping separators.
+ *
+ * JavaScript always emits a dot from toFixed/String, while decimal-pad uses
+ * the device's separator. Keep the fallback here so every caller behaves
+ * sensibly before native locale data is available (or on an incomplete web
+ * implementation).
+ */
+export function formatDecimal(
+  value: number | undefined | null,
+  decimalPlaces?: number,
+  decimalSeparator?: string | null,
+): string {
+  if (value === undefined || value === null || Number.isNaN(value)) return "—";
+
+  const separator = decimalSeparator === "," || decimalSeparator === "." ? decimalSeparator : ".";
+  const formatted = decimalPlaces === undefined ? String(value) : value.toFixed(decimalPlaces);
+  return formatted.replace(".", separator);
 }

@@ -108,3 +108,14 @@ expires every 7 days and re-signs on the next `run:ios`.
 - `docs/03-api.md` is the single source of truth for the wire format. It is hand-synced to one
   TypeScript types file in the app and one C serialiser in the firmware. When you change one,
   change all three in the same commit.
+
+## Attribution
+
+The pressure-controlled pump (M8) is **ported from
+[Gaggiuino](https://github.com/Zer0-bit/gaggiuino)** — its flow model and control law, not a
+reimplementation. Gaggiuino is licensed **CC BY-NC 4.0**: attribution required, non-commercial
+use only. The ported files are `firmware/components/machine/pump_pressure.{c,h}` and they
+carry the same notice.
+
+The one-dimensional Kalman filter it depends on is a port of
+[SimpleKalmanFilter](https://github.com/denyssene/SimpleKalmanFilter) (MIT).

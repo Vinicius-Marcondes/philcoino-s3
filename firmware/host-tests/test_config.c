@@ -125,6 +125,27 @@ static void test_setpoints_stay_below_cutoffs(void)
     CHECK(c.brew_setpoint_c >= PHILCOINO_BREW_SETPOINT_MIN);
 }
 
+static void test_offsets_allow_negative(void)
+{
+    /* The offsets are the one calibration that routinely goes the other way:
+     * a probe reading LOW needs a negative offset, because machine.c corrects
+     * by SUBTRACTING it. Clamping must be symmetric, not floored at zero. */
+    philcoino_config_t c = defaults();
+
+    c.brew_offset_c  = -2.5f;
+    c.steam_offset_c =  1.5f;
+    config_clamp(&c);
+    CHECK_EQF(c.brew_offset_c, -2.5f);
+    CHECK_EQF(c.steam_offset_c, 1.5f);
+
+    /* And the bound applies equally in both directions. */
+    c.brew_offset_c  = -50.0f;
+    c.steam_offset_c =  50.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.brew_offset_c, -PHILCOINO_OFFSET_ABS_MAX);
+    CHECK_EQF(c.steam_offset_c, PHILCOINO_OFFSET_ABS_MAX);
+}
+
 static void test_garbage_is_survivable(void)
 {
     /* Simulates a corrupt NVS blob: every field nonsense. Clamping must
@@ -160,6 +181,7 @@ int main(void)
     test_pump_min_cannot_exceed_cap();
     test_pump_resolution();
     test_setpoints_stay_below_cutoffs();
+    test_offsets_allow_negative();
     test_garbage_is_survivable();
     test_clamp_is_idempotent();
 
