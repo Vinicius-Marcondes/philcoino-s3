@@ -94,7 +94,8 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | `pump_cap_pct` | Hard ceiling on pump power. **Read-only at 90** — writes are clamped. |
 | `pump_min_pct` | Below this the ULKA buzzes without moving water. **50** for this pump — the usable range is 50–90, not 0–90. Any non-zero request below it is raised to it; 0 means off. |
 | `preinfusion_pct` | Pump power during preinfusion |
-| `preinfusion_s` | Preinfusion duration |
+| `preinfusion_s` | Preinfusion duration. **0 means no preinfusion** — the shot starts extracting on the first tick, and the soak goes with it. |
+| `soak_s` | **The soak**: a dwell between preinfusion and extraction with the pump off, letting the water spread through the puck before pressure arrives. 0 removes the phase and restores the old two-phase shot. **Defaults to 4.** Clamped to 30 s — half of `preinfusion_s`'s range, because the no-progress guard is suspended for the soak's whole length and `SHOT_PROGRESS_MS` is 15 s. Turning preinfusion off takes the soak with it: a dwell with nothing to dwell after is just a delayed start against a dry puck. |
 | `extract_pct` | Pump power during extraction proper |
 | `shot_target_g` | Default target for brew-by-weight, used when `/api/shot/start` omits `target` |
 | `shot_target_s` | **Unused.** Brew-by-time was dropped. Retained only because `config_store` falls back to defaults when the stored blob changes size, and removing a field would silently wipe someone's scale calibration on the next boot. |
@@ -104,6 +105,7 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | `stop_lead_g` | Stop this many grams early to account for drip after shutoff. **Defaults to 2.0**, measured with a puck — see [the drip allowance](#the-drip-allowance). |
 | `pressure_offset_mv` | Millivolts at the ADC pin at 0 bar. Nominally **250** — the sensor's 0.5 V live zero through a 2:1 divider. Trim it from `pressure_mv` with the machine at rest. |
 | `preinfusion_bar` | Target pressure during preinfusion. **0 means off** — that phase runs open-loop on `preinfusion_pct` instead. Sentinel rather than a flag, matching `preinfusion_s`. |
+| `soak_bar` | Target pressure during the soak. **0 — the default — means the pump is simply OFF for the duration**, which is the usual choice and the point of the phase. Above 0 it holds that pressure instead, keeping the puck loaded while it wets. Same sentinel and same cap as the two below. |
 | `extract_bar` | Target pressure during extraction. **0 means off** → `extract_pct`. **Both default to 0**: a machine gaining this firmware keeps pulling exactly the shots it pulled before until someone enables the loop. Capped at 10, which is where the overpressure taper begins. |
 | `pump_flow_at_zero` | Millilitres the pump delivers per stroke at 0 bar. **Per-pump, and the flow model is meaningless without it.** Ships as Gaggiuino's ULKA figure of 0.2225 — a placeholder, not a calibration. Range 0.210–0.310. |
 | `pressure_scale_mv_bar` | Millivolts at the ADC pin per bar. Nominally **145.03** — 4000 mV over 13.79 bar, halved by the divider. Trim it from the *measured* resistors: `290.06 × R2/(R1+R2)`. Neither constant needs a reference gauge. |
@@ -478,10 +480,15 @@ is purged when an eighteenth connects.
   "pump_flow_mls": 2.14,
   "shot": {
     "active": true,
+    "phase": "extracting",
     "elapsed_ms": 12300,
+    "preinfusion_ms": 10000,
+    "extraction_ms": 2300,
     "by": "weight",
     "target": 36.0,
     "delivered_g": 18.24,
+    "net_g": 18.24,
+    "disturbed": false,
     "temp_ok": true,
     "last_end": "target"
   }
@@ -504,14 +511,19 @@ is purged when an eighteenth connects.
 | `weight_g` | float | Filtered scale reading |
 | `flow_gs` | float | Grams per second, derived |
 | `pressure_bar` | float \| null | Line pressure at the pump outlet. **`null` when the transducer is not reporting** — disconnected, unpowered, or the divider has failed. Null rather than 0, because 0 bar is a legitimate reading on an idle machine and a numeric fallback could not be told apart from a working sensor at rest. A missing sensor is a **state, not a fault**: the machine keeps running open-loop and no banner is raised. |
-| `pressure_target_bar` | float | What the pump loop is holding to. **0 means open loop** — no shot running, or that phase has no target. |
+| `pressure_target_bar` | float | What the pump loop is holding to, for whichever phase `shot.phase` reports. **0 means open loop** — no shot running, or that phase has no target. Note it reads 0 on both sides of a default soak, which is why `shot.phase` exists rather than leaving a client to infer the profile from this. |
 | `pump_flow_mls` | float | Millilitres per second, **modelled** from the pump's stroke count and the pressure, not measured — there is no flowmeter. It is what the controller runs on; do not present it as a gauge. |
 | `pressure_mv` | int | Millivolts at the ADC pin, uncorrected. For calibrating the two constants above, the same job `brew_raw_c` does for the temperature offsets. **Always present, even when `pressure_bar` is null** — it is what tells you why the reading is being rejected. Under 150 or over 2400 mV is outside what a working sensor can produce. |
 | `shot.active` | bool | Whether an extraction is running |
-| `shot.elapsed_ms` | int | Milliseconds since the shot started; 0 when inactive |
+| `shot.phase` | string | Where the shot is in the profile: `idle`, `preinfusion`, `soak`, `extracting`, or `done`. The soak is the one worth naming on screen — the pump is off and the pressure is falling on purpose, which from outside is indistinguishable from a machine that has stopped. |
+| `shot.elapsed_ms` | int | Total, in milliseconds. **Freezes at the ending** and keeps reporting the finished shot until the next one starts; 0 only before the first shot. A shot timer that blanks the moment the pump stops erases the number at the one instant anybody wants to read it. |
+| `shot.preinfusion_ms` | int | The whole pre-extraction block, **soak included**. Same freeze. |
+| `shot.extraction_ms` | int | Extraction proper. `preinfusion_ms + extraction_ms == elapsed_ms` exactly — the second is derived by subtraction, not recomputed from config, so config PATCHed mid-shot cannot move a boundary already gone past. |
 | `shot.by` | string | Always `weight` |
 | `shot.target` | float | Grams asked for — **not** the early-stop point. That is `target - stop_lead_g`. |
 | `shot.delivered_g` | float | Grams since the shot's own zero. **Keeps updating after the shot ends**, on purpose: watching the drip land is how `stop_lead_g` gets tuned. Reads negative once the cup is lifted. |
+| `shot.net_g` | float | What the scale literally says, relative to the shot's zero. Equal to `delivered_g` on a clean shot; the **gap** between them is the size of whatever disturbed the cell. |
+| `shot.disturbed` | bool | True once any tick had to be clipped as physically impossible. A shot that was knocked is worth knowing about even though it completed. |
 | `shot.temp_ok` | bool | False when the boiler was more than 3 °C off setpoint **at the moment the shot started**. Advisory only. |
 | `shot.last_end` | string | Why the last shot ended — see [Endings](#endings). `none` before the first shot. |
 

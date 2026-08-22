@@ -7,7 +7,12 @@
 
 bool shot_active(const shot_state_t *s)
 {
-    return s->phase == SHOT_PREINFUSION || s->phase == SHOT_EXTRACTING;
+    /* SOAKING is active even though the pump is off. Leaving it out ends the
+     * shot the moment it starts soaking — machine.c stops calling
+     * shot_update(), so nothing ever advances it to extraction. */
+    return s->phase == SHOT_PREINFUSION ||
+           s->phase == SHOT_SOAKING ||
+           s->phase == SHOT_EXTRACTING;
 }
 
 void shot_begin(shot_state_t *s, uint32_t now_ms, float weight_g,
@@ -27,15 +32,19 @@ void shot_begin(shot_state_t *s, uint32_t now_ms, float weight_g,
     s->max_delivered_g  = 0.0f;
     s->last_progress_ms = now_ms;
     s->temp_ok          = fabsf(brew_c - setpoint_c) <= SHOT_TEMP_TOLERANCE_C;
+    s->extract_started    = false;
+    s->extract_started_ms = now_ms;
+    s->ended_ms           = now_ms;
 }
 
-void shot_abort(shot_state_t *s, shot_end_t why)
+void shot_abort(shot_state_t *s, shot_end_t why, uint32_t now_ms)
 {
     if (!shot_active(s)) {
         return;                 /* stopping a finished shot is a no-op, not an error */
     }
-    s->phase = SHOT_DONE;
-    s->ended = why;
+    s->phase    = SHOT_DONE;
+    s->ended    = why;
+    s->ended_ms = now_ms;
 }
 
 float shot_net_g(const shot_state_t *s, float weight_g)
@@ -62,12 +71,55 @@ float shot_stop_at_g(const shot_state_t *s, const philcoino_config_t *cfg)
     return shot_cut_weight_g(cfg, s->target_g);
 }
 
+/* The clock the three accessors below read. It stops at the ending rather than
+ * at "now", so a finished shot keeps reporting what it took — the app shows the
+ * split until the next shot begins, the same way it already keeps showing the
+ * final weight. */
+static uint32_t shot_now(const shot_state_t *s, uint32_t now_ms)
+{
+    return (s->phase == SHOT_DONE) ? s->ended_ms : now_ms;
+}
+
 uint32_t shot_elapsed_ms(const shot_state_t *s, uint32_t now_ms)
 {
     if (s->phase == SHOT_IDLE) {
         return 0;
     }
-    return now_ms - s->started_ms;
+    return shot_now(s, now_ms) - s->started_ms;
+}
+
+uint32_t shot_extraction_ms(const shot_state_t *s, uint32_t now_ms)
+{
+    if (s->phase == SHOT_IDLE || !s->extract_started) {
+        return 0;
+    }
+    return shot_now(s, now_ms) - s->extract_started_ms;
+}
+
+uint32_t shot_preinfusion_ms(const shot_state_t *s, uint32_t now_ms)
+{
+    if (s->phase == SHOT_IDLE) {
+        return 0;
+    }
+    /* Still in the block, so it is simply everything so far. Derived by
+     * subtraction once extraction has started, which keeps the two halves
+     * summing to the total exactly — deriving both from the config clock
+     * instead would let rounding put a stray millisecond on screen. */
+    if (!s->extract_started) {
+        return shot_elapsed_ms(s, now_ms);
+    }
+    return s->extract_started_ms - s->started_ms;
+}
+
+const char *shot_phase_str(shot_phase_t phase)
+{
+    switch (phase) {
+        case SHOT_PREINFUSION: return "preinfusion";
+        case SHOT_SOAKING:     return "soak";
+        case SHOT_EXTRACTING:  return "extracting";
+        case SHOT_DONE:        return "done";
+        default:               return "idle";
+    }
 }
 
 const char *shot_end_str(shot_end_t why)
@@ -152,43 +204,95 @@ uint8_t shot_update(shot_state_t *s, const philcoino_config_t *cfg,
      * Target wins over every abort: if the cup is full, reporting anything else
      * sends whoever reads it hunting a fault that is not there. */
     if (s->delivered_g >= shot_stop_at_g(s, cfg)) {
-        s->phase = SHOT_DONE;
-        s->ended = SHOT_END_TARGET;
+        s->phase    = SHOT_DONE;
+        s->ended    = SHOT_END_TARGET;
+        s->ended_ms = now_ms;
         return 0;
     }
 
     if (elapsed >= SHOT_MAX_MS) {
-        s->phase = SHOT_DONE;
-        s->ended = SHOT_END_TIMEOUT;
+        s->phase    = SHOT_DONE;
+        s->ended    = SHOT_END_TIMEOUT;
+        s->ended_ms = now_ms;
         return 0;
     }
 
     if (now_ms - s->last_change_ms >= SHOT_STALL_MS) {
-        s->phase = SHOT_DONE;
-        s->ended = SHOT_END_STALLED;
+        s->phase    = SHOT_DONE;
+        s->ended    = SHOT_END_STALLED;
+        s->ended_ms = now_ms;
         return 0;
     }
 
-    /* preinfusion_s of 0 falls straight through to extraction on the first
-     * tick, which is how preinfusion gets disabled. */
+    /* The profile, off one clock. Either duration at 0 collapses its phase away:
+     * soak_s of 0 restores the old two-phase shot exactly, and preinfusion_s of
+     * 0 falls straight through to extraction on the first tick.
+     *
+     * Note the second term. THE SOAK IS A DWELL AFTER PREINFUSION, so with no
+     * preinfusion to dwell after there is nothing to soak — it would just be a
+     * delayed start against a dry puck. Turning preinfusion off has to turn the
+     * whole block off, or "off" leaves the pump silent for four seconds and the
+     * operator watching a machine that looks broken. The app already gates the
+     * soak field on the preinfusion toggle; this is the same rule enforced
+     * where it cannot be bypassed by a PATCH. */
     const uint32_t preinfusion_ms = (uint32_t)(cfg->preinfusion_s * 1000.0f);
-    const bool preinfusing = elapsed < preinfusion_ms;
+    const uint32_t soak_end_ms    =
+        (preinfusion_ms == 0) ? 0
+                              : preinfusion_ms + (uint32_t)(cfg->soak_s * 1000.0f);
 
-    /* Extraction only. A dry puck gives up nothing during preinfusion, and that
-     * is correct behaviour rather than a fault — so the clock does not start
-     * until there is something to expect. */
-    if (preinfusing) {
+    shot_phase_t phase;
+    if (elapsed < preinfusion_ms) {
+        phase = SHOT_PREINFUSION;
+    } else if (elapsed < soak_end_ms) {
+        phase = SHOT_SOAKING;
+    } else {
+        phase = SHOT_EXTRACTING;
+    }
+
+    /* Extraction only. A dry puck gives up nothing during preinfusion, and a
+     * soak with the pump off gives up less than that — both are correct
+     * behaviour rather than a fault, so the clock does not start until there is
+     * something to expect.
+     *
+     * The soak exemption is load-bearing, not tidiness: soak_s clamps at 30 s
+     * against a 15 s SHOT_PROGRESS_MS window, so a long soak would otherwise
+     * abort its own shot with no_progress before it ever reached the puck. */
+    if (phase != SHOT_EXTRACTING) {
         s->last_progress_ms = now_ms;
     } else if (now_ms - s->last_progress_ms >= SHOT_PROGRESS_MS) {
-        s->phase = SHOT_DONE;
-        s->ended = SHOT_END_NO_PROGRESS;
+        s->phase    = SHOT_DONE;
+        s->ended    = SHOT_END_NO_PROGRESS;
+        s->ended_ms = now_ms;
         return 0;
     }
 
-    s->phase = preinfusing ? SHOT_PREINFUSION : SHOT_EXTRACTING;
+    /* Latch the boundary the first time we cross it, rather than recomputing it
+     * from config. config can be PATCHed mid-shot, and editing soak_s while the
+     * pump is running would otherwise move a boundary already gone past. */
+    if (phase == SHOT_EXTRACTING && !s->extract_started) {
+        s->extract_started    = true;
+        s->extract_started_ms = now_ms;
+    }
 
-    /* Both go through config_resolve_pump_pct(), so the 90% cap and the 50%
-     * floor apply to a shot exactly as they do to manual control. */
-    return config_resolve_pump_pct(
-        cfg, preinfusing ? cfg->preinfusion_pct : cfg->extract_pct);
+    s->phase = phase;
+
+    switch (phase) {
+        case SHOT_PREINFUSION:
+            return config_resolve_pump_pct(cfg, cfg->preinfusion_pct);
+
+        case SHOT_SOAKING:
+            /* Literal 0, deliberately not routed through
+             * config_resolve_pump_pct() — there is no percentage to resolve.
+             *
+             * This is the OPEN-LOOP command, so it is also what runs if the
+             * transducer is not reporting. With soak_bar set and a live sensor,
+             * machine.c hands the pressure loop the target and it overrides
+             * this; with no sensor the pump simply stays off. Falling back to
+             * pumping blind through a dwell the operator asked to be quiet is
+             * the wrong way to degrade. */
+            return 0;
+
+        default:
+            return config_resolve_pump_pct(cfg, cfg->extract_pct);
+    }
 }

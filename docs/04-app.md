@@ -97,8 +97,15 @@ The default screen and the one that matters.
 │  heater  ████████░░░░  42%  │
 │  pump    ██████████░░  68%  │
 ├─────────────────────────────┤
-│      18.24 g    1.82 g/s    │
-│      0:12       → 36.0 g    │
+│  pressure ███████░░░  9.0bar│
+├─────────────────────────────┤
+│  18.24 g   soaking — pump   │
+│            off, spreading   │
+│  ─────────────────────────  │
+│  pre-inf   extract   total  │
+│   0:10      0:02     0:12   │   the running phase in accent
+│                             │
+│  18.24 g delivered → 36.0 g │
 ├─────────────────────────────┤
 │  [ Idle ] [ Brew ] [ Steam ]│
 │                             │
@@ -108,6 +115,14 @@ The default screen and the one that matters.
 └─────────────────────────────┘
 ```
 
+- **The shot timer is three numbers**: pre-infusion (soak folded in), extraction, and total.
+  The column for the running phase is drawn in the accent colour, and the phase is also named in
+  words beside the weight — the soak is the one that needs saying, because the pump is off and
+  the pressure is falling on purpose, which from outside looks like a machine that has stopped.
+- **The clocks come from telemetry, not from a local timer.** There is no `setInterval` and no
+  `Date.now()` anywhere in `app/src`; the firmware owns the clock, publishes at 10 Hz, and
+  freezes all three at the ending — so a finished shot keeps its split on screen instead of
+  blanking to 0:00 at the one moment it is worth reading.
 - Mode is a segmented control; changing it posts `/api/mode`.
 - The big button is Start when idle and Stop during a shot. It is the largest touch target on
   the screen, because it is the one you reach for with a cup in the other hand.
@@ -122,7 +137,8 @@ commits to NVS).
 - Brew setpoint, steam setpoint
 - Brew offset, steam offset — with a note explaining these correct boiler-metal readings
   against actual water temperature
-- Preinfusion power and duration, extraction power
+- Preinfusion power and duration, **soak time**, extraction power
+- Pressure targets per phase — preinfusion, **soak** (0 = pump off), extraction
 - Pump minimum
 - Pump cap — **displayed but not editable**, fixed at 90 %
 - Default shot targets, weight and time

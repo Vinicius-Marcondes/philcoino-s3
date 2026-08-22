@@ -1,4 +1,4 @@
-/* Extraction: preinfusion, extraction, and stopping on weight.
+/* Extraction: preinfusion, soak, extraction, and stopping on weight.
  *
  * PURE C, no ESP-IDF — host-tests/ compiles this file directly. It decides what
  * the pump should be doing and when to stop; machine.c owns the actuator and
@@ -69,8 +69,11 @@
  * generous: a fine grind can take several seconds to give up its first drops,
  * and aborting a good shot is a worse failure than pumping a few extra seconds.
  *
- * Preinfusion is EXEMPT — a dry puck absorbing water produces nothing at all,
- * and that is the correct behaviour, not a fault. */
+ * PREINFUSION AND THE SOAK ARE BOTH EXEMPT — a dry puck absorbing water
+ * produces nothing at all, and a soak with the pump off produces less than
+ * that. Both are the correct behaviour, not a fault. The exemption is not
+ * optional for the soak: soak_s clamps at 30 s against this 15 s window, so
+ * without it a long soak would abort its own shot with no_progress. */
 #define SHOT_PROGRESS_MS  15000u
 #define SHOT_PROGRESS_G   1.0f
 
@@ -78,9 +81,18 @@
  * not block the shot — see shot_state_t.temp_ok. */
 #define SHOT_TEMP_TOLERANCE_C  3.0f
 
+/* The shot profile, in order. SOAKING sits between the two because that is
+ * where it runs; unlike philcoino_config_t this enum is never persisted, so
+ * inserting into the middle costs nothing.
+ *
+ * Modelled on Gaggiuino's phase list — see the Upstream section in AGENTS.md.
+ * Theirs is a general std::vector<Phase> walked by a profiler; ours is three
+ * fixed phases picked off the config clock, which is what this machine
+ * actually does and keeps this file free of allocation. */
 typedef enum {
     SHOT_IDLE = 0,
     SHOT_PREINFUSION,
+    SHOT_SOAKING,
     SHOT_EXTRACTING,
     SHOT_DONE,
 } shot_phase_t;
@@ -131,6 +143,21 @@ typedef struct {
     /* Captured once at the start rather than sampled live, so the app can say
      * "this shot was pulled cold" after the fact. */
     bool         temp_ok;
+
+    /* When extraction actually began, latched on the tick the phase first
+     * becomes SHOT_EXTRACTING rather than recomputed from config. Config can be
+     * PATCHed mid-shot, and a soak_s edited while the pump is running would
+     * otherwise retroactively move the boundary under a timer someone is
+     * watching.
+     *
+     * The bool is not redundant: now_ms wraps, so 0 is a legal timestamp and
+     * cannot serve as "not yet". */
+    bool         extract_started;
+    uint32_t     extract_started_ms;
+
+    /* Stamped on every ending, so the three times freeze at what the shot
+     * actually took instead of running on while SHOT_DONE sits in telemetry. */
+    uint32_t     ended_ms;
 } shot_state_t;
 
 /* True while the shot owns the pump. */
@@ -153,8 +180,10 @@ void shot_begin(shot_state_t *s, uint32_t now_ms, float weight_g,
 uint8_t shot_update(shot_state_t *s, const philcoino_config_t *cfg,
                     uint32_t now_ms, float weight_g);
 
-/* End it from outside — the operator asked, or an interlock latched. */
-void shot_abort(shot_state_t *s, shot_end_t why);
+/* End it from outside — the operator asked, or an interlock latched. now_ms
+ * stamps the ending so the times freeze where the shot actually stopped; every
+ * caller is already holding it. */
+void shot_abort(shot_state_t *s, shot_end_t why, uint32_t now_ms);
 
 /* What the scale literally says, relative to the shot's zero. Differs from
  * delivered_g exactly when something disturbed the cell, which makes the gap
@@ -170,7 +199,18 @@ float shot_net_g(const shot_state_t *s, float weight_g);
 float shot_cut_weight_g(const philcoino_config_t *cfg, float target_g);
 float shot_stop_at_g(const shot_state_t *s, const philcoino_config_t *cfg);
 
+/* The three clocks the app shows. All are 0 before a shot, live during one,
+ * and FROZEN at the final value afterwards — a shot timer that resets itself
+ * the instant the pump stops is the one moment it is useless.
+ *
+ * preinfusion_ms covers the whole pre-extraction block, soak included: the two
+ * are one operation from the operator's side, and splitting them on screen
+ * buys nothing that the phase name does not already say. */
 uint32_t    shot_elapsed_ms(const shot_state_t *s, uint32_t now_ms);
+uint32_t    shot_preinfusion_ms(const shot_state_t *s, uint32_t now_ms);
+uint32_t    shot_extraction_ms(const shot_state_t *s, uint32_t now_ms);
+
 const char *shot_end_str(shot_end_t why);
+const char *shot_phase_str(shot_phase_t phase);
 
 #endif /* PHILCOINO_SHOT_H */

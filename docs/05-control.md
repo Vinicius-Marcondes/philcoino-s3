@@ -421,7 +421,8 @@ moment someone saves a setting, because `nvs_commit()` disables the flash cache.
 **Ported from Gaggiuino**, deliberately — the operator asked for the same control
 system rather than a new one.
 [`src/peripherals/pump.cpp`](https://github.com/Zer0-bit/gaggiuino), branch
-`release/stm32-blackpill`, **CC BY-NC 4.0**. The `SimpleKalmanFilter` it depends on is
+`release/stm32-blackpill`, **CC BY-NC 4.0**. See the Upstream section in `AGENTS.md` for the rule
+that applies before touching any of this, and for what else is worth reading there. The `SimpleKalmanFilter` it depends on is
 separately MIT (`denyssene/SimpleKalmanFilter`).
 
 ### It is not a PID, and that is the point
@@ -521,12 +522,71 @@ interlock is decorative.
 
 ## Shot control
 
-### By time
+### The profile
 
-Start the timer, run preinfusion at `preinfusion_pct` for `preinfusion_s`, then `extract_pct`
-until `target` seconds elapse. Stop the pump.
+Three phases, in order, off one clock. `shot_update()` picks between them on `elapsed`; there is
+no phase object and no allocation.
 
-### By weight
+| Phase | Length | Pressure target | Open-loop pump |
+| --- | --- | --- | --- |
+| `preinfusion` | `preinfusion_s` | `preinfusion_bar` | `preinfusion_pct` |
+| `soak` | `soak_s` | `soak_bar` | **0 — off** |
+| `extracting` | until the cup is full | `extract_bar` | `extract_pct` |
+
+**Why the soak exists.** Preinfusion wets the top of the puck and stops there. Without a pause
+the target steps straight to `extract_bar` and the water is pushed through before it has spread
+— the puck is unevenly wetted at the moment full pressure arrives, which is what channels. The
+soak is the pause. Gaggiuino inserts the same phase with `addSoakPhase()`; see the Upstream
+section in `AGENTS.md`.
+
+**Note what preinfusion already did and still does.** With `preinfusion_bar` set, the pump goes
+quiet on its own once the target is reached — `pump_pct_for_pressure()` returns 0 at or over
+target when pressure is not falling, the puck bleeds a little, and it nudges again. That is a
+pressure *hold*, and it is correct. It was never the missing piece; the missing piece was what
+came after it.
+
+**Both durations are their own off switch**, matching the `preinfusion_bar` / `extract_bar`
+sentinel: `soak_s` of 0 removes the soak and restores the two-phase shot exactly, and
+`preinfusion_s` of 0 falls through to extraction on the first tick. Turning preinfusion off
+takes the soak with it — a dwell with nothing to dwell after is just a delayed start against a
+dry puck, and "off" that leaves the pump silent for four seconds looks like a broken machine.
+
+**The soak's open-loop command is a literal 0, not a percentage.** That value is what runs when
+the transducer is not reporting, so with no sensor the pump stays off. Falling back to pumping
+blind through a dwell the operator asked to be quiet is the wrong way to degrade.
+
+**The no-progress guard is suspended for both non-extracting phases.** This is load-bearing, not
+tidiness: `soak_s` clamps at 30 s against a 15 s `SHOT_PROGRESS_MS`, and the cup gains nothing at
+all while the pump is off — so without the exemption a long soak aborts its own shot with
+`no_progress` before a drop ever reaches the puck. There is a host test named after exactly that.
+
+**No ramp between the soak and extraction.** Gaggiuino inserts one with
+`insertRampPhaseIfNeeded()`, interpolating the target over `preinfusionRamp` seconds. Skipped
+here: the control law's proportional term already ramps rather than stepping, so a ramp phase
+would be a second, slower ramp bolted onto one that works. Revisit if a real shot shows the step
+channelling.
+
+### Timing
+
+The three clocks — total, pre-extraction, extraction — are kept in `shot_state_t` and published
+in telemetry. `preinfusion_ms` covers the soak too: the two are one operation from the
+operator's side, and the phase name already says which half is running.
+
+Extraction's start is **latched** on the tick the phase first changes, not recomputed from
+config, because config can be PATCHed mid-shot and editing `soak_s` while the pump runs would
+otherwise move a boundary already gone past. `preinfusion_ms` is then derived by subtraction, so
+the two halves sum to the total exactly.
+
+All three **freeze at the ending** and keep being published until the next shot starts, the same
+way `net_g` does. A shot timer that blanks the moment the pump stops erases the number at the one
+instant anybody wants to read it.
+
+### Stopping: by weight
+
+Brew-by-time was **dropped deliberately** — a shot is defined by how much is in the cup, not how
+long the pump ran. `shot_target_s` survives in config only because `config_store` identifies
+fields by byte offset and removing one would silently wipe the scale calibration. Time survives
+as a safety abort, `SHOT_MAX_MS`, and nothing else.
 
 Tare on start, then stop when `weight_g >= target − stop_lead_g`.
 

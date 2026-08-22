@@ -163,6 +163,15 @@ void config_set_defaults(philcoino_config_t *cfg)
 
     /* Gaggiuino's ULKA figure, standing in until ours is measured. */
     cfg->pump_flow_at_zero = 0.2225f;
+
+    /* The soak ships ON, at 4 s, for the same reason preinfusion_s ships on at
+     * 6: it is a brew parameter, not a control loop, and it cannot do anything
+     * a machine is not already doing — the pump is off for the duration.
+     *
+     * soak_bar stays 0, alongside preinfusion_bar and extract_bar above. Off
+     * means the pump idles through the dwell, which is the point of it. */
+    cfg->soak_s   = 4.0f;
+    cfg->soak_bar = 0.0f;
 }
 
 void config_clamp(philcoino_config_t *cfg)
@@ -189,6 +198,10 @@ void config_clamp(philcoino_config_t *cfg)
     cfg->extract_pct     = config_resolve_pump_pct(cfg, cfg->extract_pct);
 
     cfg->preinfusion_s = clampf(cfg->preinfusion_s, 0.0f, 60.0f);
+    /* Half of preinfusion_s's range. The soak is a dwell inside a shot that
+     * SHOT_MAX_MS caps at 60 s, and the no-progress guard is suspended for its
+     * whole length — so it gets the tighter bound of the two. */
+    cfg->soak_s        = clampf(cfg->soak_s, 0.0f, 30.0f);
     cfg->shot_target_g = clampf(cfg->shot_target_g, 1.0f, 200.0f);
     cfg->shot_target_s = clampf(cfg->shot_target_s, 1.0f, 120.0f);
 
@@ -221,6 +234,7 @@ void config_clamp(philcoino_config_t *cfg)
     /* 0 stays 0 — it is the off sentinel, not a low target. */
     cfg->preinfusion_bar = clampf(cfg->preinfusion_bar, 0.0f, PHILCOINO_TARGET_BAR_MAX);
     cfg->extract_bar     = clampf(cfg->extract_bar,     0.0f, PHILCOINO_TARGET_BAR_MAX);
+    cfg->soak_bar        = clampf(cfg->soak_bar,        0.0f, PHILCOINO_TARGET_BAR_MAX);
 
     cfg->pump_flow_at_zero = clampf(cfg->pump_flow_at_zero,
                                     PHILCOINO_FLOW_AT_ZERO_MIN,

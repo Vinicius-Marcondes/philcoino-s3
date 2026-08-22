@@ -25,7 +25,8 @@ firmware/
       temp_controller.h          the swappable interface
       temp_bangbang.c            M0 placeholder
       temp_pid.{c,h}             M2
-      shot.{c,h}                 brew-by-time and brew-by-weight
+      shot.{c,h}                 the three-phase profile, stopping by weight
+      pump_pressure.{c,h}        the pressure loop — PORTED, see AGENTS.md
       safety.{c,h}               interlocks and fault latch
     api/                         core 1 — networking
       net.{c,h}                  Wi-Fi station + mDNS
@@ -58,6 +59,7 @@ the pure half holds the rules worth testing and the other half holds the platfor
 | --- | --- | --- | --- | --- |
 | `ctrl` | 0 | 10 | 250 ms | read both thermocouples, tick the controller, set heater duty |
 | `heater` | 0 | 9 | 10 ms | slow-PWM the SSR against duty over a 1 s window |
+| `pump` | 0 | 11 | 10 ms | filter pressure, run the pressure loop, **sole caller of `phal_pump_set_pct()`** |
 | `scale` | **1** | 3 | 20 ms | HX711 at 10 SPS, median-of-3, publish raw |
 | ZC ISR | 0 | ISR | 120 Hz | PSM decision — IRAM-resident |
 | `httpd` | 1 | 5 | — | REST **and the web UI's static files**, via `httpd_config_t.core_id = 1` |
@@ -484,11 +486,17 @@ being rounded away. Details and the rationale are in
    any state ──── interlock trips ────► FAULT ──── /api/fault/clear ────► IDLE
 ```
 
+`COOLDOWN` and `MANUAL` are deliberately absent from the diagram above: neither is reachable by
+a mode change (`machine_mode_from_str()` accepts only `idle`, `brew` and `steam`), and both are
+entered by their own endpoint and leave on their own. `EXTRACT` is not a machine mode either —
+it is a shot running inside `BREW`, which is why it has its own three phases below.
+
+
 | State | Heater | Pump |
 | --- | --- | --- |
 | `IDLE` | off | off |
 | `BREW` | PID to brew setpoint, bottom sensor | off |
-| `EXTRACT` | PID continues | preinfusion then extraction power |
+| `EXTRACT` | PID continues | preinfusion → soak (**off**) → extraction — see [05-control](05-control.md#shot-control) |
 | `STEAM` | PID to steam setpoint, top sensor | off |
 | `FAULT` | **forced off every pass** | **forced off every pass** |
 
@@ -544,7 +552,9 @@ conditional per HAL module.
 
 - PID against a first-order-plus-dead-time plant — no overshoot from cold, no windup
 - PSM accumulator — average duty over a window matches the requested percentage
-- Shot termination — by time, by weight, and by weight with the predictive lead
+- Shot termination — by weight, with the predictive lead (brew-by-time was dropped)
+- The shot profile — preinfusion → soak → extraction, the phase clocks, and the no-progress
+  exemption that stops a long soak from aborting its own shot
 - MAX6675 word decoding, including the fault bit
 - Unit conversions and config clamping
 

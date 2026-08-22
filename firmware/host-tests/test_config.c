@@ -84,6 +84,8 @@ static void test_pump_min_cannot_exceed_cap(void)
     c.pump_min_pct = 80;
     config_clamp(&c);
     CHECK(c.pump_min_pct <= c.pump_cap_pct);
+    CHECK(!isnan(c.soak_s) && c.soak_s >= 0.0f && c.soak_s <= 30.0f);
+    CHECK(!isnan(c.soak_bar) && c.soak_bar <= PHILCOINO_TARGET_BAR_MAX);
 }
 
 static void test_pump_resolution(void)
@@ -146,6 +148,40 @@ static void test_offsets_allow_negative(void)
     CHECK_EQF(c.steam_offset_c, PHILCOINO_OFFSET_ABS_MAX);
 }
 
+static void test_soak_bounds(void)
+{
+    philcoino_config_t c = defaults();
+
+    /* Ships on, like preinfusion_s. It is a brew parameter, not a control
+     * loop, and the pump is OFF for its duration — it cannot do anything a
+     * machine is not already doing. */
+    CHECK_EQF(c.soak_s, 4.0f);
+    /* Ships off, like preinfusion_bar and extract_bar. 0 means the pump idles
+     * through the dwell, which is the point of the soak. */
+    CHECK_EQF(c.soak_bar, 0.0f);
+
+    /* Half of preinfusion_s's 60 s range: the no-progress guard is suspended
+     * for the soak's whole length, so it gets the tighter bound. */
+    c.soak_s = 999.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.soak_s, 30.0f);
+
+    c.soak_s = -1.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.soak_s, 0.0f);
+
+    /* Same ceiling as the other two targets — above it the overpressure taper
+     * would be fighting the loop. */
+    c.soak_bar = 99.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.soak_bar, PHILCOINO_TARGET_BAR_MAX);
+
+    /* 0 stays 0. It is the off sentinel, not a low target. */
+    c.soak_bar = 0.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.soak_bar, 0.0f);
+}
+
 static void test_garbage_is_survivable(void)
 {
     /* Simulates a corrupt NVS blob: every field nonsense. Clamping must
@@ -161,6 +197,8 @@ static void test_garbage_is_survivable(void)
     CHECK(fabsf(c.scale_factor) > 1e-6f);
     CHECK(c.pump_cap_pct <= PHILCOINO_PUMP_CAP_MAX_PCT);
     CHECK(c.pump_min_pct <= c.pump_cap_pct);
+    CHECK(!isnan(c.soak_s) && c.soak_s >= 0.0f && c.soak_s <= 30.0f);
+    CHECK(!isnan(c.soak_bar) && c.soak_bar <= PHILCOINO_TARGET_BAR_MAX);
 }
 
 static void test_clamp_is_idempotent(void)
@@ -182,6 +220,7 @@ int main(void)
     test_pump_resolution();
     test_setpoints_stay_below_cutoffs();
     test_offsets_allow_negative();
+    test_soak_bounds();
     test_garbage_is_survivable();
     test_clamp_is_idempotent();
 

@@ -31,9 +31,28 @@ export type ShotEnd =
   | "stopped"
   | "fault";
 
+/** Where the shot is in the profile.
+ *
+ * Preinfusion wets the puck, the soak lets the water spread with the pump OFF,
+ * then extraction proper. The soak is the one worth showing by name: nothing
+ * appears to be happening and the operator needs to know that is deliberate.
+ *
+ * `done` persists after the shot, alongside the frozen clocks below.
+ */
+export type ShotPhase = "idle" | "preinfusion" | "soak" | "extracting" | "done";
+
 export interface ShotState {
   active: boolean;
+  phase: ShotPhase;
+  /** The three clocks. `preinfusion_ms` covers the whole pre-extraction block,
+   *  soak included, so the two halves sum to `elapsed_ms` exactly.
+   *
+   *  All three FREEZE at the ending and keep reporting the finished shot until
+   *  the next one starts. A shot timer that blanks the moment the pump stops
+   *  erases the number at the one instant anybody wants to read it. */
   elapsed_ms: number;
+  preinfusion_ms: number;
+  extraction_ms: number;
   /** Always "weight" — brew-by-time was dropped. */
   by: string;
   /** Grams asked for. NOT where the pump cuts out: that is target - stop_lead_g. */
@@ -150,6 +169,20 @@ export interface Config {
    *  the flow model is wrong without it. Ships as Gaggiuino's 0.2225, which is
    *  a placeholder for their ULKA rather than a calibration of ours. */
   pump_flow_at_zero: number;
+
+  /** The soak: a dwell between preinfusion and extraction, with the pump off.
+   *
+   *  `soak_s` of 0 removes the phase and restores the old two-phase shot, so it
+   *  is the off switch — matching `preinfusion_s`. Turning preinfusion off
+   *  takes the soak with it: a dwell with nothing to dwell after is just a
+   *  delayed start against a dry puck.
+   *
+   *  `soak_bar` of 0 — the default — means the pump is OFF for the duration.
+   *  Above 0 it is a pressure to hold through the dwell instead. Same zero
+   *  sentinel as `preinfusion_bar` and `extract_bar`, and like them it falls
+   *  back to open loop — here, off — when the transducer is not reporting. */
+  soak_s: number;
+  soak_bar: number;
 }
 
 export interface ShotStartResponse {

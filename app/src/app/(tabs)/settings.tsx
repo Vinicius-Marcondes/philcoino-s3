@@ -266,6 +266,14 @@ export default function Settings() {
             editable={preinfusionOn}
             suffix="s"
           />
+          <Field
+            label="Soak time"
+            hint="Pump off after preinfusion, letting the water spread through the puck before pressure arrives. 0 skips it. Gated on preinfusion because a soak with nothing to soak after is just a delayed start."
+            value={cfg?.soak_s}
+            onCommit={commit("soak_s")}
+            editable={preinfusionOn}
+            suffix="s"
+          />
           <Field label="Extraction power" value={cfg?.extract_pct} onCommit={commit("extract_pct")} suffix="%" />
           <Field label="Default target" value={cfg?.shot_target_g} onCommit={commit("shot_target_g")} suffix="g" />
           <Field
@@ -313,6 +321,14 @@ export default function Settings() {
             hint="Lower, to wet the puck without channelling."
             value={cfg?.preinfusion_bar}
             onCommit={commit("preinfusion_bar")}
+            editable={pressureOn && preinfusionOn}
+            suffix="bar"
+          />
+          <Field
+            label="Soak target"
+            hint="0 means the pump is simply off through the soak, which is the usual choice. Above 0 it holds that pressure instead, keeping the puck loaded while it wets."
+            value={cfg?.soak_bar}
+            onCommit={commit("soak_bar")}
             editable={pressureOn && preinfusionOn}
             suffix="bar"
           />

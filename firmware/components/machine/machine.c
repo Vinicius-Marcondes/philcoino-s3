@@ -261,7 +261,7 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                 /* Leaving brew ends any shot. A shot outliving the mode that
                  * justifies it would keep the pump running with the boiler no
                  * longer being held at temperature. */
-                shot_abort(shot, SHOT_END_STOPPED);
+                shot_abort(shot, SHOT_END_STOPPED, now_ms);
                 *mode = cmd->mode;
                 /* Integral state from brew must not carry into steam. */
                 s_ctrl->api->reset(s_ctrl);
@@ -299,7 +299,7 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
             if (*mode == MACHINE_MODE_FAULT || *mode == MACHINE_MODE_COOLDOWN) {
                 break;
             }
-            shot_abort(shot, SHOT_END_STOPPED);
+            shot_abort(shot, SHOT_END_STOPPED, now_ms);
             s_ctrl->api->reset(s_ctrl);
             *mode              = MACHINE_MODE_COOLDOWN;
             s_cool_started_ms  = now_ms;
@@ -327,7 +327,7 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
 
         case MACHINE_CMD_SHOT_STOP:
             if (shot_active(shot)) {
-                shot_abort(shot, SHOT_END_STOPPED);
+                shot_abort(shot, SHOT_END_STOPPED, now_ms);
                 *pump_pct = 0;
                 /* The ending is logged and published by ctrl_task's edge
                  * detector, which has the clock and the fresh weight. */
@@ -370,7 +370,7 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
             /* The API only allows this from idle, so a shot cannot normally be
              * running. Abort it anyway rather than leaving two things fighting
              * over the pump every tick. */
-            shot_abort(shot, SHOT_END_STOPPED);
+            shot_abort(shot, SHOT_END_STOPPED, now_ms);
             s_manual_duty = cmd->manual.duty > 1.0f ? 1.0f : cmd->manual.duty;
             s_manual_until_ms = (uint32_t)(esp_timer_get_time() / 1000)
                               + (cmd->manual.seconds > MANUAL_MAX_SECONDS
@@ -560,12 +560,19 @@ static void ctrl_task(void *arg)
         float target_bar = 0.0f;
         if (shot_active(&shot)) {
             if (mode == MACHINE_MODE_FAULT) {
-                shot_abort(&shot, SHOT_END_FAULT);
+                shot_abort(&shot, SHOT_END_FAULT, now_ms);
             } else {
                 pump_pct = shot_update(&shot, &s_cfg, now_ms, weight);
-                target_bar = (shot.phase == SHOT_PREINFUSION)
-                                 ? s_cfg.preinfusion_bar
-                                 : s_cfg.extract_bar;
+                /* One target per phase. soak_bar is 0 by default, and 0 is the
+                 * same off sentinel as everywhere else — so a default soak
+                 * lands on open loop with shot_update()'s 0%, which is the pump
+                 * switched off. No new mechanism, just the existing one asked a
+                 * third question. */
+                switch (shot.phase) {
+                    case SHOT_PREINFUSION: target_bar = s_cfg.preinfusion_bar; break;
+                    case SHOT_SOAKING:     target_bar = s_cfg.soak_bar;        break;
+                    default:               target_bar = s_cfg.extract_bar;     break;
+                }
             }
         }
 
@@ -580,10 +587,12 @@ static void ctrl_task(void *arg)
                 shot_last_end = shot_end_str(shot.ended);
                 pump_pct      = 0;
                 ESP_LOGI(TAG, "shot ended (%s): %.2f g delivered, %.2f g net, "
-                              "%.1f s%s",
+                              "%.1f s (%.1f s preinfusion + %.1f s extraction)%s",
                          shot_last_end, (double)shot.delivered_g,
                          (double)shot_net_g(&shot, weight),
                          (double)shot_elapsed_ms(&shot, now_ms) / 1000.0,
+                         (double)shot_preinfusion_ms(&shot, now_ms) / 1000.0,
+                         (double)shot_extraction_ms(&shot, now_ms) / 1000.0,
                          shot.disturbed ? "  (DISTURBED — scale was knocked)" : "");
             }
         }
@@ -718,8 +727,17 @@ static void ctrl_task(void *arg)
         s_snap.pressure_target_bar = target_bar;
         s_snap.pump_flow_mls  = pump_flow;
         s_snap.shot_active     = shot_active(&shot);
-        s_snap.shot_elapsed_ms = shot_active(&shot)
-                                     ? shot_elapsed_ms(&shot, now_ms) : 0;
+        /* Gated on SHOT_IDLE, not on shot_active(), so the three clocks survive
+         * the end of the shot exactly as shot_delivered_g and shot_net_g below
+         * already do. A shot timer that blanks the moment the pump stops erases
+         * the number at the one instant anybody wants to read it. */
+        s_snap.shot_phase          = shot_phase_str(shot.phase);
+        s_snap.shot_elapsed_ms     = (shot.phase == SHOT_IDLE)
+                                         ? 0 : shot_elapsed_ms(&shot, now_ms);
+        s_snap.shot_preinfusion_ms = (shot.phase == SHOT_IDLE)
+                                         ? 0 : shot_preinfusion_ms(&shot, now_ms);
+        s_snap.shot_extraction_ms  = (shot.phase == SHOT_IDLE)
+                                         ? 0 : shot_extraction_ms(&shot, now_ms);
         s_snap.shot_by         = "weight";
         s_snap.shot_target     = shot.target_g;
         s_snap.shot_delivered_g = (shot.phase == SHOT_IDLE) ? 0.0f : shot.delivered_g;

@@ -44,6 +44,20 @@ static philcoino_config_t cfg_defaults(void)
 
 #define TICK_MS 250u   /* the real control period */
 
+/* Advance a shot to a given time at the real cadence, feeding a live-looking
+ * reading. Jumping the clock instead trips SHOT_STALL_MS at 5 s — the shot ends
+ * before the phase under test is ever reached. */
+static uint8_t tick_to(shot_state_t *s, const philcoino_config_t *cfg,
+                       uint32_t until_ms)
+{
+    uint8_t pct = 0;
+    int     n   = 0;
+    for (uint32_t now = 0; now <= until_ms; now += TICK_MS) {
+        pct = shot_update(s, cfg, now, (n++ % 2) ? 0.01f : -0.01f);
+    }
+    return pct;
+}
+
 /* Runs a shot against a synthetic pour and reports how it ended.
  *
  * flow_gs is applied only once extraction begins, which is what a real puck
@@ -55,9 +69,13 @@ typedef struct {
     float      delivered_g;
     uint32_t   elapsed_ms;
     uint8_t    pct_at_2s;
+    uint8_t    pct_at_8s;
     uint8_t    pct_at_10s;
     bool       saw_preinfusion;
+    bool       saw_soak;
     bool       saw_extraction;
+    uint32_t   preinfusion_ms;
+    uint32_t   extraction_ms;
     float      net_g;
     bool       disturbed;
 } run_t;
@@ -79,8 +97,10 @@ static run_t run_shot(const philcoino_config_t *cfg, float target_g,
         const uint8_t pct = shot_update(&s, cfg, now, weight);
 
         if (s.phase == SHOT_PREINFUSION) r.saw_preinfusion = true;
+        if (s.phase == SHOT_SOAKING)     r.saw_soak        = true;
         if (s.phase == SHOT_EXTRACTING)  r.saw_extraction  = true;
         if (now == 2000)  r.pct_at_2s  = pct;
+        if (now == 8000)  r.pct_at_8s  = pct;
         if (now == 10000) r.pct_at_10s = pct;
 
         /* Stop advancing the moment the shot ends, so delivered_g and
@@ -106,6 +126,10 @@ static run_t run_shot(const philcoino_config_t *cfg, float target_g,
     r.net_g       = shot_net_g(&s, weight);
     r.disturbed   = s.disturbed;
     r.elapsed_ms  = shot_elapsed_ms(&s, now);
+    /* Read a tick LATE on purpose. These must report what the shot took, not
+     * how long ago it finished, so reading them past the ending is the check. */
+    r.preinfusion_ms = shot_preinfusion_ms(&s, now + TICK_MS);
+    r.extraction_ms  = shot_extraction_ms(&s, now + TICK_MS);
     return r;
 }
 
@@ -171,22 +195,144 @@ static void test_a_cup_already_on_the_scale_is_ignored(void)
 
 /* ---- phases -------------------------------------------------------------- */
 
-static void test_preinfusion_then_extraction(void)
+static void test_preinfusion_soak_then_extraction(void)
 {
-    const philcoino_config_t c = cfg_defaults();   /* 55% for 6 s, then 80% */
+    /* The shipped profile: 55% for 6 s, pump off for 4 s, then 80%. */
+    const philcoino_config_t c = cfg_defaults();
+    CHECK_EQF(c.preinfusion_s, 6.0f, 0.001f);
+    CHECK_EQF(c.soak_s,        4.0f, 0.001f);
+
     const run_t r = run_shot(&c, 36.0f, 2.0f, 0.01f, 0.0f);
 
     CHECK(r.saw_preinfusion);
+    CHECK(r.saw_soak);
     CHECK(r.saw_extraction);
-    CHECK(r.pct_at_2s  == 55);      /* inside preinfusion */
-    CHECK(r.pct_at_10s == 80);      /* past it */
+    CHECK(r.pct_at_2s  == 55);      /* inside preinfusion  */
+    CHECK(r.pct_at_8s  == 0);       /* inside the soak     */
+    CHECK(r.pct_at_10s == 80);      /* past both           */
+}
+
+static void test_the_soak_is_pump_off_whatever_soak_bar_says(void)
+{
+    /* soak_bar is a target for the PRESSURE loop, which lives in machine.c.
+     * The percentage shot_update() returns is the open-loop command, and it
+     * must stay 0 either way: it is what runs when the transducer is silent,
+     * and pumping blind through a dwell is the wrong way to degrade. */
+    philcoino_config_t c = cfg_defaults();
+    c.soak_bar = 2.0f;
+    config_clamp(&c);
+
+    shot_state_t s;
+    shot_begin(&s, 0, 0.0f, 36.0f, 93.0f, 93.0f);
+    CHECK(tick_to(&s, &c, 7000) == 0);
+    CHECK(s.phase == SHOT_SOAKING);
+}
+
+static void test_zero_soak_restores_the_two_phase_shot(void)
+{
+    philcoino_config_t c = cfg_defaults();
+    c.soak_s = 0.0f;
+    config_clamp(&c);
+
+    const run_t r = run_shot(&c, 36.0f, 2.0f, 0.01f, 0.0f);
+    CHECK(r.saw_preinfusion);
+    CHECK(!r.saw_soak);
+    CHECK(r.saw_extraction);
+    /* 6 s of preinfusion and nothing between, so 8 s is already extraction. */
+    CHECK(r.pct_at_8s == 80);
+}
+
+static void test_a_soak_longer_than_the_progress_window_does_not_abort(void)
+{
+    /* THE ONE THAT EARNS ITS PLACE. soak_s clamps at 30 s against a 15 s
+     * SHOT_PROGRESS_MS, and the cup gains nothing at all while the pump is off.
+     * Without the exemption a long soak aborts its own shot with no_progress
+     * before a drop ever reaches the puck. */
+    philcoino_config_t c = cfg_defaults();
+    c.soak_s = 30.0f;
+    config_clamp(&c);
+    CHECK(c.soak_s * 1000.0f > (float)SHOT_PROGRESS_MS);
+
+    const run_t r = run_shot(&c, 12.0f, 3.0f, 0.01f, 0.0f);
+    CHECK(r.ended == SHOT_END_TARGET);
+    CHECK(r.saw_soak);
+}
+
+static void test_the_phase_clocks_split_the_shot(void)
+{
+    const philcoino_config_t c = cfg_defaults();   /* 6 s + 4 s = 10 s */
+    const run_t r = run_shot(&c, 36.0f, 2.0f, 0.01f, 0.0f);
+
+    CHECK(r.ended == SHOT_END_TARGET);
+    /* Extraction begins on the first tick at or past 10 s, and TICK_MS divides
+     * it exactly, so the boundary is not approximate. */
+    CHECK(r.preinfusion_ms == 10000u);
+    /* The halves sum to the whole. This is why preinfusion_ms is derived by
+     * subtraction rather than recomputed from config. */
+    CHECK(r.preinfusion_ms + r.extraction_ms == r.elapsed_ms);
+    CHECK(r.extraction_ms > 0u);
+}
+
+static void test_the_clocks_freeze_at_the_ending(void)
+{
+    const philcoino_config_t c = cfg_defaults();
+    shot_state_t s;
+    shot_begin(&s, 0, 0.0f, 36.0f, 93.0f, 93.0f);
+
+    tick_to(&s, &c, 12000);                    /* extracting by now */
+    CHECK(s.phase == SHOT_EXTRACTING);
+    shot_abort(&s, SHOT_END_STOPPED, 20000);
+
+    /* A minute later the shot must still report the 20 s it took, not 80. The
+     * app keeps this on screen until the next shot starts. */
+    CHECK(shot_elapsed_ms(&s, 80000)     == 20000u);
+    CHECK(shot_preinfusion_ms(&s, 80000) == 10000u);
+    CHECK(shot_extraction_ms(&s, 80000)  == 10000u);
+}
+
+static void test_the_clocks_are_zero_before_a_shot(void)
+{
+    shot_state_t s = { .phase = SHOT_IDLE };
+    CHECK(shot_elapsed_ms(&s, 5000)     == 0u);
+    CHECK(shot_preinfusion_ms(&s, 5000) == 0u);
+    CHECK(shot_extraction_ms(&s, 5000)  == 0u);
+}
+
+static void test_a_shot_stopped_during_the_soak_has_no_extraction_time(void)
+{
+    const philcoino_config_t c = cfg_defaults();
+    shot_state_t s;
+    shot_begin(&s, 0, 0.0f, 36.0f, 93.0f, 93.0f);
+
+    tick_to(&s, &c, 7000);
+    CHECK(s.phase == SHOT_SOAKING);
+    CHECK(shot_active(&s));            /* the soak is NOT the end of the shot */
+    shot_abort(&s, SHOT_END_STOPPED, 7000);
+
+    CHECK(shot_preinfusion_ms(&s, 9000) == 7000u);
+    CHECK(shot_extraction_ms(&s, 9000)  == 0u);
+}
+
+static void test_phase_names(void)
+{
+    /* These strings are the wire format — docs/03-api.md and the ShotPhase
+     * union in app/src/api/types.ts carry the same five. */
+    CHECK(shot_phase_str(SHOT_IDLE)[0]        == 'i');
+    CHECK(shot_phase_str(SHOT_PREINFUSION)[0] == 'p');
+    CHECK(shot_phase_str(SHOT_SOAKING)[0]     == 's');
+    CHECK(shot_phase_str(SHOT_EXTRACTING)[0]  == 'e');
+    CHECK(shot_phase_str(SHOT_DONE)[0]        == 'd');
 }
 
 static void test_zero_preinfusion_goes_straight_to_extraction(void)
 {
+    /* soak_s is left at its 4 s default deliberately. Turning preinfusion off
+     * must take the soak with it — otherwise "off" means the pump sits silent
+     * for four seconds against a dry puck. */
     philcoino_config_t c = cfg_defaults();
     c.preinfusion_s = 0.0f;
     config_clamp(&c);
+    CHECK_EQF(c.soak_s, 4.0f, 0.001f);
 
     shot_state_t s;
     shot_begin(&s, 0, 0.0f, 36.0f, 93.0f, 93.0f);
@@ -254,11 +400,13 @@ static void test_a_detached_load_cell_aborts_on_no_progress(void)
     CHECK(r.ended == SHOT_END_NO_PROGRESS);
     CHECK(r.ended != SHOT_END_STALLED);
     CHECK(r.ended != SHOT_END_TIMEOUT);
-    /* Preinfusion is exempt, so the clock starts as preinfusion ends and runs
-     * 15 s. The reference is the LAST preinfusion tick rather than the 6 s mark
-     * exactly, hence a tick of slack either side. */
-    CHECK(r.elapsed_ms > 6000 + SHOT_PROGRESS_MS - 2 * TICK_MS);
-    CHECK(r.elapsed_ms < 6000 + SHOT_PROGRESS_MS + 2 * TICK_MS);
+    /* Preinfusion AND the soak are exempt, so the clock starts as the soak ends
+     * and runs 15 s. The reference is the LAST exempt tick rather than the 10 s
+     * mark exactly, hence a tick of slack either side. */
+    const uint32_t pre = (uint32_t)((c.preinfusion_s + c.soak_s) * 1000.0f);
+    CHECK(pre == 10000u);
+    CHECK(r.elapsed_ms > pre + SHOT_PROGRESS_MS - 2 * TICK_MS);
+    CHECK(r.elapsed_ms < pre + SHOT_PROGRESS_MS + 2 * TICK_MS);
     /* And symmetric noise must not have ratcheted delivered_g upward. */
     CHECK(fabsf(r.delivered_g) < SHOT_PROGRESS_G);
 }
@@ -298,7 +446,7 @@ static void test_operator_stop_ends_it(void)
     shot_update(&s, &c, 1000, 0.1f);
     CHECK(shot_active(&s));
 
-    shot_abort(&s, SHOT_END_STOPPED);
+    shot_abort(&s, SHOT_END_STOPPED, 2000);
     CHECK(!shot_active(&s));
     CHECK(s.ended == SHOT_END_STOPPED);
     CHECK(shot_update(&s, &c, 2000, 0.2f) == 0);   /* pump stays off after */
@@ -311,8 +459,8 @@ static void test_stopping_twice_keeps_the_first_reason(void)
     shot_state_t s;
     shot_begin(&s, 0, 0.0f, 36.0f, 93.0f, 93.0f);
 
-    shot_abort(&s, SHOT_END_FAULT);
-    shot_abort(&s, SHOT_END_STOPPED);
+    shot_abort(&s, SHOT_END_FAULT, 1500);
+    shot_abort(&s, SHOT_END_STOPPED, 2000);
     CHECK(s.ended == SHOT_END_FAULT);
 }
 
@@ -436,7 +584,15 @@ int main(void)
     test_zero_lead_stops_at_the_target();
     test_lead_cannot_exceed_half_the_target();
     test_a_cup_already_on_the_scale_is_ignored();
-    test_preinfusion_then_extraction();
+    test_preinfusion_soak_then_extraction();
+    test_the_soak_is_pump_off_whatever_soak_bar_says();
+    test_zero_soak_restores_the_two_phase_shot();
+    test_a_soak_longer_than_the_progress_window_does_not_abort();
+    test_the_phase_clocks_split_the_shot();
+    test_the_clocks_freeze_at_the_ending();
+    test_the_clocks_are_zero_before_a_shot();
+    test_a_shot_stopped_during_the_soak_has_no_extraction_time();
+    test_phase_names();
     test_zero_preinfusion_goes_straight_to_extraction();
     test_pump_percentages_respect_the_cap_and_floor();
     test_a_shot_that_never_reaches_target_times_out();

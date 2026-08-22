@@ -199,7 +199,9 @@ lands in the cup, not by how long the pump ran.
       `delivered` and `net` in agreement throughout
 - [ ] Reconfirm `stop_lead_g` from a COFFEE shot — every measurement so far is free flow
 - [ ] Reconfirm `stop_lead_g` from a logged coffee shot; 2 g is an operator recollection
-- [ ] Start/Stop in the app, shot timer, live weight and flow — **app pass**
+- [x] Start/Stop in the app, shot timer, live weight and flow — **app pass**. The timer is
+      three numbers (pre-infusion / extraction / total), firmware-driven and frozen at the
+      ending. Charts are still deliberately out — see `docs/04-app.md`.
 - [ ] **Tune `pid_kff` against real shots.** With 850 W into ~100 ml a shot is a large thermal
       disturbance and feedback alone reacts too late. The term exists and is seeded at 0.60;
       nobody has yet watched a real extraction to see whether that is right.
@@ -462,6 +464,37 @@ image reverts itself. ✅
 
 > Cost of the layout: 8.125 MB of 16 MB committed, up from 5.06 MB. The app binary is ~950 KB,
 > so each 3 MB slot is 69% empty. On the wire: ~15 s for the firmware, ~30 s for the UI.
+
+---
+
+## M11 — Soak
+
+Preinfusion had no dwell after it: the pressure target stepped straight from `preinfusion_bar` to
+`extract_bar` and the water was pushed through a puck that had only been wetted on top. Added the
+phase Gaggiuino calls the soak, and made the profile visible from outside while doing it.
+
+- [x] Third shot phase, `SHOT_SOAKING`, between preinfusion and extraction. `soak_s` long,
+      pump off, or holding `soak_bar` when that is set and the transducer is reporting.
+- [x] The no-progress guard suspended for it — without that a soak longer than 15 s aborts its
+      own shot. Host-tested.
+- [x] `shot.phase`, `shot.preinfusion_ms` and `shot.extraction_ms` in telemetry, frozen at the
+      ending so a finished shot keeps its split.
+- [x] Three-column timer on Live; `soak_s` and `soak_bar` in Settings.
+- [x] `AGENTS.md` gained an **Upstream: Gaggiuino** section — the provenance and the CC BY-NC
+      licence used to live only in `README.md` and source comments, so nothing told a
+      contributor to read upstream *before* writing pump or shot code.
+
+**Not yet run on hardware.** Everything above is host-tested and compiles; the phase → target
+selection lives in `machine.c` and is not host-compilable, so `pressure_target_bar` actually
+stepping 3 → 0 → 9 across a real shot is unverified. So is whether 4 s is the right default
+dwell — that is a taste question and needs shots pulled.
+
+**Done when** a real shot shows the pump genuinely quiet through the soak and the split on
+screen matches a stopwatch.
+
+> No ramp phase between the soak and extraction, unlike upstream's
+> `insertRampPhaseIfNeeded()`. The control law's proportional term already ramps rather than
+> stepping. Revisit if a shot shows the step channelling.
 
 ---
 

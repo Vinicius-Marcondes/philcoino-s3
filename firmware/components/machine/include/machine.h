@@ -73,7 +73,19 @@ typedef struct {
     float          pump_flow_mls;
 
     bool           shot_active;
+    /* Which phase the shot is in: "idle", "preinfusion", "soak", "extracting"
+     * or "done". The only outward sign of the profile — before this existed a
+     * client had to infer it from pressure_target_bar, which reads 0 on both
+     * sides of the soak whenever pressure control is off. */
+    const char    *shot_phase;
+    /* The three clocks. shot_preinfusion_ms covers the whole pre-extraction
+     * block, soak included, so the two halves sum to shot_elapsed_ms exactly.
+     *
+     * All three FREEZE at the ending and stay published until the next shot
+     * begins, like shot_net_g below. 0 only before the first shot. */
     uint32_t       shot_elapsed_ms;
+    uint32_t       shot_preinfusion_ms;
+    uint32_t       shot_extraction_ms;
     const char    *shot_by;      /* always "weight" — see shot.h */
     float          shot_target;  /* grams asked for, not the early-stop point */
     /* What the stop decision runs on: per-tick gains, each limited to what the

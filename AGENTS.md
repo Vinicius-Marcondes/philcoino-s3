@@ -31,6 +31,35 @@ as a shell function that cannot survive an `exec`. `scripts/with-idf.sh` already
 whatever is already in `firmware/web/` into the SPIFFS image; it does not run Expo. After
 touching `app/src`, use `./pc deploy` or `./pc build`.
 
+## Upstream: Gaggiuino
+
+The control system is a **deliberate port**, not an invention. The operator asked for the same
+system rather than a new one, so upstream is the reference — where this machine differs, it is
+because something forced it, and every such deviation is recorded in `docs/05-control.md`.
+
+**https://github.com/Zer0-bit/gaggiuino** — branch **`release/stm32-blackpill`** (not `main`;
+`main` carries only the README).
+
+**Before changing pump, pressure or shot-profile behaviour, read how Gaggiuino does it first.**
+Diverging by accident is the failure to avoid: it costs a working control law and there is no
+test that catches it. Diverging on purpose is fine — write down why, next to the code.
+
+| What | Where upstream |
+|---|---|
+| Shot phases, transitions, stop conditions | `lib/Common/profiling_phases.{h,cpp}` |
+| How a profile is assembled from settings  | `src/gaggiuino.ino` — `updateProfilerPhases()`, `addPreinfusionPhases()`, `addSoakPhase()` |
+| The pump control law and flow model       | `src/peripherals/pump.cpp` |
+| Their defaults                            | `src/eeprom_data/default_profiles.h` |
+
+Fetch a file with `curl -sL
+https://raw.githubusercontent.com/Zer0-bit/gaggiuino/release/stm32-blackpill/<path>` — the repo
+is large and cloning it to read three files is not worth it.
+
+**Licence: CC BY-NC 4.0 — attribution required, non-commercial only.** This is stricter than
+anything else in the tree and it is not optional. `firmware/components/machine/pump_pressure.{c,h}`
+is ported code and keeps its notice; `README.md` carries the attribution. Anything further
+ported from upstream must do both.
+
 ## Invariants that bite
 
 These are all silent failures. Each one cost real debugging; none is theoretical.

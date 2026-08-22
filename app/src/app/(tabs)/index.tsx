@@ -1,10 +1,9 @@
-import { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
-import { formatDecimal } from "../../format";
+import { formatClock, formatDecimal } from "../../format";
 import { useMachine } from "../../store/machine";
-import { SELECTABLE_MODES, type SelectableMode } from "../../api/types";
+import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../../api/types";
 import { state, useTheme } from "../../theme";
 
 /* The bar is scaled to the transducer's full scale rather than to the target,
@@ -28,6 +27,36 @@ const FAULTS: Record<string, string> = {
   zc_lost: "Lost the mains zero-cross signal. Usually means the pump switch is off.",
   steam_forgotten: "Steam mode was left on for ten minutes.",
   overpressure: "Line pressure stayed over the ceiling. Check the puck grind, the basket and the transducer.",
+};
+
+/** One column of the shot timer. `live` highlights the phase running now.
+ *
+ * Its own component only so the three read identically; there is no state here
+ * and nothing to memoise — the whole screen re-renders at 10 Hz regardless,
+ * which is fine because it holds no text input to yank a caret out of.
+ */
+function Clock({ label, ms, live }: { label: string; ms: number | undefined; live: boolean }) {
+  const t = useTheme();
+  return (
+    <View style={s.clock}>
+      <Text style={[s.clockLabel, { color: live ? t.accent : t.dim }]}>{label}</Text>
+      <Text style={[s.clockValue, { color: live ? t.accent : t.text }]}>{formatClock(ms ?? 0)}</Text>
+    </View>
+  );
+}
+
+/** What the machine is doing right now, in words.
+ *
+ * The soak is the reason this exists. During it the pump is off and the
+ * pressure is falling on purpose, which from the outside is indistinguishable
+ * from a machine that has stopped working — so it says so.
+ */
+const PHASE_TEXT: Record<ShotPhase, string> = {
+  idle: "",
+  preinfusion: "wetting the puck",
+  soak: "soaking — pump off",
+  extracting: "extracting",
+  done: "",
 };
 
 function Bar({ label, value, pct, color }: { label: string; value: string; pct: number; color: string }) {
@@ -58,10 +87,10 @@ export default function Live() {
   const n = (v: number | undefined | null, dp = 1) => formatDecimal(v, dp);
 
   const shot = tel?.shot;
-  const elapsed = useMemo(
-    () => (shot?.active ? `${Math.floor(shot.elapsed_ms / 60000)}:${String(Math.floor((shot.elapsed_ms % 60000) / 1000)).padStart(2, "0")}` : "0:00"),
-    [shot?.active, shot?.elapsed_ms],
-  );
+  /* Older firmware sends no `phase`. Falling back to "idle" keeps the timer
+   * rendering rather than throwing on a missing field — `./pc dev` runs the new
+   * UI against whatever is currently flashed. */
+  const phase: ShotPhase = shot?.phase ?? "idle";
 
   /* A latched fault replaces the whole screen. No partial UI, and no ambiguity
    * about whether the machine is live. */
@@ -131,8 +160,22 @@ export default function Live() {
         <Card>
           <View style={s.shotRow}>
             <Text style={[s.shotWeight, { color: t.text }]}>{n(tel?.weight_g, 2)} g</Text>
-            <Text style={[s.readout, { color: t.dim }]}>{elapsed}</Text>
+            {PHASE_TEXT[phase] ? (
+              <Text style={[s.readout, s.phase, { color: t.accent }]}>{PHASE_TEXT[phase]}</Text>
+            ) : null}
           </View>
+
+          {/* The split, straight from telemetry — no setInterval and no
+              Date.now() anywhere in this app. The firmware owns the clock, it
+              publishes at 10 Hz, and it FREEZES these three at the ending, so
+              the finished shot's times stay on screen instead of blanking to
+              0:00 at the one moment they are worth reading. */}
+          <View style={[s.clockRow, { borderTopColor: t.line }]}>
+            <Clock label="pre-infusion" ms={shot?.preinfusion_ms} live={phase === "preinfusion" || phase === "soak"} />
+            <Clock label="extraction"   ms={shot?.extraction_ms}  live={phase === "extracting"} />
+            <Clock label="total"        ms={shot?.elapsed_ms}     live={false} />
+          </View>
+
           {shot?.active ? (
             <Text style={[s.readout, { color: t.dim }]}>
               {n(shot.delivered_g, 2)} g delivered → {n(shot.target, 1)} g
@@ -206,6 +249,17 @@ const s = StyleSheet.create({
   readout: { fontSize: 14, fontVariant: ["tabular-nums"] },
   shotRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
   shotWeight: { fontSize: 34, fontWeight: "300", fontVariant: ["tabular-nums"] },
+
+  /* Shrinks and right-aligns so a long phase name wraps under itself rather
+     than pushing the weight off the left edge on a narrow phone. */
+  phase: { flexShrink: 1, textAlign: "right" },
+
+  clockRow: { flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
+  /* Equal thirds rather than space-between, so the columns hold still as the
+     digits change instead of shuffling sideways every time one rolls over. */
+  clock: { flex: 1, gap: 2 },
+  clockLabel: { fontSize: 12 },
+  clockValue: { fontSize: 22, fontWeight: "300", fontVariant: ["tabular-nums"] },
 
   barRow: { flexDirection: "row", justifyContent: "space-between" },
   barLabel: { fontSize: 13 },

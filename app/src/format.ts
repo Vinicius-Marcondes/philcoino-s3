@@ -45,3 +45,20 @@ export function formatDecimal(value: number | undefined | null, decimalPlaces?: 
   const formatted = decimalPlaces === undefined ? String(value) : value.toFixed(decimalPlaces);
   return formatted.replace(".", DECIMAL_SEPARATOR);
 }
+
+/** A shot clock, as m:ss.
+ *
+ * Seconds are floored, not rounded, so the display never shows a time the shot
+ * has not reached yet — a timer that reads 0:30 at 29.6 s is lying about a
+ * number people pull shots against.
+ *
+ * No sub-second digit on purpose. Telemetry arrives at 10 Hz, and a tenths
+ * place flickering ten times a second is unreadable at a glance and adds
+ * nothing: nobody dials a shot to the tenth.
+ */
+export function formatClock(ms: number | undefined | null): string {
+  if (ms === undefined || ms === null || Number.isNaN(ms)) return "—";
+
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}

@@ -130,6 +130,24 @@ typedef struct {
      * calibration. Measure it by running the pump free-flow into a cup for a
      * known number of strokes. */
     float   pump_flow_at_zero;
+
+    /* The soak: a dwell between preinfusion and extraction, with the pump off.
+     *
+     * Preinfusion wets the top of the puck and stops there; without a pause the
+     * pressure target steps straight to extract_bar and the water is pushed
+     * through before it has spread. The soak is the pause — the same phase
+     * Gaggiuino inserts with addSoakPhase(), see AGENTS.md.
+     *
+     * soak_s == 0 removes the phase entirely and restores the old two-phase
+     * shot exactly, so it is the off switch, matching preinfusion_s.
+     *
+     * soak_bar == 0 — the default — means the pump is OFF for the duration.
+     * Above 0 it is a pressure to hold instead, which keeps the puck loaded
+     * while it wets. Same zero sentinel as preinfusion_bar and extract_bar, and
+     * like them it falls back to open loop (here: off) whenever the transducer
+     * is not reporting. */
+    float   soak_s;
+    float   soak_bar;
 } philcoino_config_t;
 
 /* Factory defaults.

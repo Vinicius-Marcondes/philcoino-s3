@@ -68,7 +68,18 @@ char *json_telemetry(const machine_snapshot_t *s)
     cJSON *shot = cJSON_AddObjectToObject(root, "shot");
     if (shot != NULL) {
         cJSON_AddBoolToObject(shot, "active", s->shot_active);
+        /* Guarded like shot_by and shot_last_end below: the snapshot is zeroed
+         * until the first control tick has run. */
+        cJSON_AddStringToObject(shot, "phase",
+                                s->shot_phase ? s->shot_phase : "idle");
+        /* All three freeze at the ending and keep reporting the finished shot
+         * until the next one starts — see machine.h. preinfusion_ms covers the
+         * soak too, so the two halves sum to elapsed_ms. */
         cJSON_AddNumberToObject(shot, "elapsed_ms", (double)s->shot_elapsed_ms);
+        cJSON_AddNumberToObject(shot, "preinfusion_ms",
+                                (double)s->shot_preinfusion_ms);
+        cJSON_AddNumberToObject(shot, "extraction_ms",
+                                (double)s->shot_extraction_ms);
         cJSON_AddStringToObject(shot, "by", s->shot_by ? s->shot_by : "weight");
         cJSON_AddNumberToObject(shot, "target", round_to(s->shot_target, 2));
         cJSON_AddNumberToObject(shot, "delivered_g", round_to(s->shot_delivered_g, 2));
@@ -122,6 +133,8 @@ char *json_config(const philcoino_config_t *c)
     cJSON_AddNumberToObject(root, "preinfusion_bar",   round_to(c->preinfusion_bar, 2));
     cJSON_AddNumberToObject(root, "extract_bar",       round_to(c->extract_bar, 2));
     cJSON_AddNumberToObject(root, "pump_flow_at_zero", round_to(c->pump_flow_at_zero, 4));
+    cJSON_AddNumberToObject(root, "soak_s",            round_to(c->soak_s, 2));
+    cJSON_AddNumberToObject(root, "soak_bar",          round_to(c->soak_bar, 2));
 
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -187,6 +200,8 @@ esp_err_t json_apply_config_patch(const char *body, philcoino_config_t *cfg)
     patch_f(root,  "preinfusion_bar",        &cfg->preinfusion_bar);
     patch_f(root,  "extract_bar",            &cfg->extract_bar);
     patch_f(root,  "pump_flow_at_zero",      &cfg->pump_flow_at_zero);
+    patch_f(root,  "soak_s",                 &cfg->soak_s);
+    patch_f(root,  "soak_bar",               &cfg->soak_bar);
     patch_i32(root, "scale_offset",    &cfg->scale_offset);
 
     cJSON_Delete(root);
