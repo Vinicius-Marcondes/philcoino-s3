@@ -561,13 +561,25 @@ esp_err_t http_api_start(httpd_handle_t *out)
     /* Pin the server to the networking core — the machine owns core 0. */
     cfg.core_id = HTTPD_CORE;
     /* The server reserves 3 sockets internally, and httpd_start() REJECTS the
-     * whole config if this exceeds CONFIG_LWIP_MAX_SOCKETS - 3. We raise that
-     * pool to 16 in sdkconfig.defaults, so 10 here leaves 7 real clients —
-     * enough for the phone plus a laptop debugging alongside it. */
-    cfg.max_open_sockets = 10;
+     * whole config if this exceeds CONFIG_LWIP_MAX_SOCKETS - 3, which is 24 in
+     * sdkconfig.defaults. 20 here leaves 17 real clients.
+     *
+     * RAISED FROM 10 FOR THE WEB UI. A browser opens several parallel
+     * connections for the page and its assets on top of its own telemetry
+     * socket, and with lru_purge_enable the socket evicted when the pool fills
+     * is the LEAST RECENTLY USED — the phone's quiet server-push telemetry
+     * socket. At 10 (7 usable), loading the web UI silently killed the phone's
+     * live view. See the note in sdkconfig.defaults. */
+    cfg.max_open_sockets = 20;
     cfg.lru_purge_enable = true;
-    /* Routes above, plus /ws registered by ws_telemetry_start(). */
+    /* Routes above, plus /ws from ws_telemetry_start() and the catch-all from
+     * web_ui_start(). Two of the four spare slots are used. */
     cfg.max_uri_handlers = sizeof(k_routes) / sizeof(k_routes[0]) + 4;
+    /* Wildcard matching, for the catch-all web_ui_start() registers. Safe for
+     * every route above: httpd_uri_match_wildcard only treats a template as a
+     * pattern when it ENDS IN an asterisk or question mark, and all of them are
+     * literals, so they keep matching exactly as under the default matcher. */
+    cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.stack_size = 6144;
 
     httpd_handle_t server = NULL;

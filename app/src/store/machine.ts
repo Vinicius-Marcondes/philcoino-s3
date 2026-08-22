@@ -6,7 +6,7 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AppState, type AppStateStatus } from "react-native";
+import { AppState, Platform, type AppStateStatus } from "react-native";
 import { create } from "zustand";
 
 import { api, ApiFailure, wsUrl } from "../api/client";
@@ -15,7 +15,22 @@ import type { Config, SelectableMode, Telemetry } from "../api/types";
 export type Connection = "connecting" | "open" | "retrying" | "offline";
 
 const HOST_KEY = "philcoino.host";
-export const DEFAULT_HOST = "philcoino-s3.local";
+const MDNS_HOST = "philcoino-s3.local";
+
+/* On the web build the page was almost certainly served BY the machine, so the
+ * browser already knows the right host and using it skips .local resolution
+ * altogether — no mDNS, no permission prompt, works from a raw IP for free.
+ *
+ * The exception is the dev server: `expo start --web` runs on localhost, and
+ * pointing the API at localhost:8081 would just fetch the bundler. Fall back to
+ * the mDNS name there, which is what a laptop wants anyway. */
+const webHost = () => {
+  const { hostname, host } = window.location;
+  const dev = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+  return dev ? MDNS_HOST : host;
+};
+
+export const DEFAULT_HOST = Platform.OS === "web" ? webHost() : MDNS_HOST;
 
 /* Backoff with jitter. The floor is short because the common case is the
  * machine rebooting after a flash and coming back in seconds; the ceiling stops

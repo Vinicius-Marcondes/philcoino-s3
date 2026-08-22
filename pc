@@ -1,0 +1,311 @@
+#!/usr/bin/env bash
+# philcoino — build, flash and run the machine.
+#
+#   ./pc deploy     compile the web UI and the firmware, then flash both
+#   ./pc help       everything else
+#
+# Why a script and not a Makefile: every command here is a task, not a file
+# target. idf.py and expo each do their own incremental builds, so there is no
+# dependency graph for make to manage — and macOS ships GNU Make 3.81, which has
+# no .ONESHELL, so multi-step recipes would be \-continuations and ; chains.
+#
+# A thin Makefile forwards to this script, so `make deploy` and tab completion
+# work too.
+
+set -eo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$root"
+
+# ---- output -----------------------------------------------------------------
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  b=$'\033[1m'; dim=$'\033[2m'; red=$'\033[31m'; grn=$'\033[32m'; yel=$'\033[33m'; off=$'\033[0m'
+else
+  b=""; dim=""; red=""; grn=""; yel=""; off=""
+fi
+
+step() { printf '%s==>%s %s%s%s\n' "$grn" "$off" "$b" "$*" "$off"; }
+info() { printf '%s    %s%s\n' "$dim" "$*" "$off"; }
+warn() { printf '%s!!! %s%s\n' "$yel" "$*" "$off" >&2; }
+die()  { printf '%s!!! %s%s\n' "$red" "$*" "$off" >&2; exit 1; }
+
+# ---- port -------------------------------------------------------------------
+
+# The board has two USB-C ports and only ONE of them can drive a reset. Flash
+# over the UART BRIDGE port: its EN/GPIO0 lines go through real auto-reset
+# transistors. The native USB port maps those lines inside the chip, and macOS
+# asserts DTR whenever a process opens the port, so every host-initiated reset
+# lands in download mode and needs the physical RESET button. See docs/01-hardware.md.
+find_port() {
+  local p
+  for p in /dev/cu.usbmodem* /dev/cu.usbserial* /dev/cu.wchusbserial*; do
+    [ -e "$p" ] && { printf '%s' "$p"; return 0; }
+  done
+  return 1
+}
+
+resolve_port() {
+  if [ -n "$PORT" ]; then
+    [ -e "$PORT" ] || die "No such port: $PORT"
+    return 0
+  fi
+  PORT="$(find_port)" || die "$(printf '%s\n' \
+    "No board found on /dev/cu.usbmodem*, /dev/cu.usbserial* or /dev/cu.wchusbserial*." \
+    "" \
+    "  - Connect the board's UART BRIDGE port (not the native USB one) —" \
+    "    only the bridge can auto-reset for flashing. See docs/01-hardware.md." \
+    "  - Or name it yourself:  ./pc flash --port /dev/cu.something")"
+  info "port: $PORT"
+}
+
+idf() { "$root/scripts/with-idf.sh" idf.py "$@"; }
+
+# ---- commands ---------------------------------------------------------------
+
+cmd_web() {
+  step "web UI"
+  PC_RUN=1 "$root/scripts/build-web.sh"
+}
+
+cmd_firmware() {
+  step "firmware"
+  # This turns whatever is currently in firmware/web/ into the SPIFFS image, so
+  # `build` runs the web export first. Building firmware alone leaves the last
+  # exported bundle in place, which is what you want when only C changed.
+  idf build
+}
+
+cmd_build() {
+  cmd_web
+  cmd_firmware
+}
+
+cmd_flash() {
+  resolve_port
+  if [ "$WEB_ONLY" = 1 ]; then
+    step "flashing web partition only"
+    info "firmware is untouched; the chip still resets to enter download mode"
+    idf -p "$PORT" web-flash
+  elif [ "$APP_ONLY" = 1 ]; then
+    step "flashing app partition only"
+    idf -p "$PORT" app-flash
+  else
+    step "flashing bootloader + partition table + app + web"
+    idf -p "$PORT" flash
+  fi
+}
+
+cmd_deploy() {
+  if [ "$WEB_ONLY" = 1 ]; then
+    # UI-only iteration: export, regenerate the image, write just that partition.
+    cmd_web
+    cmd_firmware
+    cmd_flash
+  else
+    cmd_build
+    cmd_flash
+  fi
+  if [ "$MONITOR" = 1 ]; then
+    cmd_monitor
+  else
+    info "done — http://philcoino-s3.local/ in a browser, /api/state for JSON"
+  fi
+}
+
+cmd_monitor() {
+  resolve_port
+  step "monitor (ctrl-] to quit)"
+  idf -p "$PORT" monitor
+}
+
+cmd_dev() {
+  step "expo dev server (web)"
+  info "hot reload, no flashing. Talks to the real machine over Wi-Fi:"
+  info "on localhost the app falls back to philcoino-s3.local for the API."
+  cd "$root/app" && exec bunx expo start --web
+}
+
+cmd_ios() {
+  step "ios device build"
+  cd "$root/app" && exec bunx expo run:ios --device
+}
+
+cmd_test() {
+  step "host tests"
+  cmake -S "$root/firmware/host-tests" -B "$root/firmware/host-tests/build" \
+        -DCMAKE_BUILD_TYPE=Debug >/dev/null
+  cmake --build "$root/firmware/host-tests/build" >/dev/null
+  ctest --test-dir "$root/firmware/host-tests/build" --output-on-failure
+}
+
+cmd_check() {
+  step "typecheck (app, strict)"
+  cd "$root/app" && bun run tsc
+}
+
+cmd_smoke() {
+  step "smoke test against a live machine"
+  exec "$root/scripts/smoke-test.sh" "$@"
+}
+
+cmd_size() {
+  step "firmware size"
+  idf size
+  step "web UI size"
+  local bytes files
+  bytes=$(find "$root/firmware/web" -type f -exec stat -f%z {} + 2>/dev/null | awk '{s+=$1} END {print s+0}')
+  files=$(find "$root/firmware/web" -type f 2>/dev/null | wc -l | tr -d ' ')
+  printf '    %s bytes in %s files (2 MB partition, %s%%)\n' \
+    "$bytes" "$files" "$((bytes * 100 / (2 * 1024 * 1024)))"
+}
+
+cmd_menuconfig() {
+  step "menuconfig"
+  # NOTE: writes firmware/sdkconfig, which is gitignored and holds the Wi-Fi
+  # credentials. Changing a value here does NOT update sdkconfig.defaults, and a
+  # symbol already present in sdkconfig will NOT pick up a new default — that is
+  # how CONFIG_LWIP_MAX_SOCKETS silently stayed at 16 once. Keep both in step.
+  idf menuconfig
+}
+
+cmd_erase_web() {
+  resolve_port
+  warn "This erases the web partition (0x310000, 2 MB). The API and the machine"
+  warn "keep working; the UI answers 503 until reflashed. Ctrl-C to abort."
+  sleep 3
+  step "erasing web partition"
+  "$root/scripts/with-idf.sh" python -m esptool --chip esp32s3 -p "$PORT" \
+    erase-region 0x310000 0x200000
+}
+
+cmd_clean() {
+  step "cleaning"
+  idf fullclean || true
+  rm -rf "$root/firmware/host-tests/build"
+  # Keep .gitkeep: CMake needs the directory to exist to build the SPIFFS image.
+  find "$root/firmware/web" -mindepth 1 ! -name '.gitkeep' -delete 2>/dev/null || true
+  info "firmware/build, host-tests/build and firmware/web cleared"
+}
+
+# Escape hatch for anything not wrapped above: set-target, erase-flash,
+# partition-table, reconfigure, efuse tooling. Runs inside the IDF environment
+# from firmware/, with --port applied if given.
+cmd_idf() {
+  [ "$#" -gt 0 ] || die "usage: ./pc idf <idf.py args...>   e.g. ./pc idf set-target esp32s3"
+  step "idf.py $*"
+  if [ -n "$PORT" ]; then
+    idf -p "$PORT" "$@"
+  else
+    idf "$@"
+  fi
+}
+
+cmd_help() {
+  cat <<HELP
+${b}philcoino${off} — build, flash and run the machine
+
+${b}usage${off}
+  ./pc <command> [options]        (or: make <command>)
+
+${b}the one command${off}
+  deploy         compile the web UI + firmware, then flash both
+                 --web-only   reflash just the UI (~10s, no firmware write)
+                 --monitor    attach the serial monitor afterwards
+
+${b}compile only${off}
+  web            export the web UI into firmware/web/ (expo + gzip + size check)
+  firmware       idf.py build — turns firmware/web/ into the SPIFFS image
+  build          both of the above, no flashing
+
+${b}flash only${off}
+  flash          bootloader + partition table + app + web
+                 --web-only   only the web partition
+                 --app-only   only the app partition
+
+${b}run and inspect${off}
+  monitor        serial monitor
+  dev            expo dev server for the web UI — no flashing, hot reload
+  ios            expo run:ios --device
+  size           firmware and web UI sizes against their partitions
+  smoke          scripts/smoke-test.sh against a live machine
+
+${b}checks${off}
+  test           host tests (ctest)
+  check          app typecheck under strict
+
+${b}maintenance${off}
+  menuconfig     idf.py menuconfig
+  idf <args...>  run any idf.py command in the IDF env
+                 e.g. ./pc idf set-target esp32s3   (needed once per board)
+  erase-web      erase the web partition, to test the missing-UI path
+  clean          fullclean + drop host-tests/build and firmware/web
+
+${b}options${off}
+  --port <dev>   serial port (default: first /dev/cu.usbmodem*)
+  -h, --help     this
+
+${b}notes${off}
+  Compiling React and flashing are separate steps, in that order. 'firmware'
+  packs whatever is already in firmware/web/ — it does not run expo. So after
+  changing app/src, use 'deploy' or 'build', not 'firmware' alone.
+
+  Flash over the board's UART BRIDGE port; the native USB port cannot auto-reset.
+HELP
+}
+
+# ---- dispatch ---------------------------------------------------------------
+
+PORT="${PORT:-}"
+WEB_ONLY=0
+APP_ONLY=0
+MONITOR=0
+
+cmd=""
+args=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --web-only) WEB_ONLY=1 ;;
+    --app-only) APP_ONLY=1 ;;
+    --monitor)  MONITOR=1 ;;
+    --port)     shift; [ -n "${1:-}" ] || die "--port needs a value"; PORT="$1" ;;
+    --port=*)   PORT="${1#--port=}" ;;
+    -h|--help|help) cmd="help" ;;
+    --) shift; args+=("$@"); break ;;
+    -*) die "Unknown option: $1  (./pc help)" ;;
+    *)  if [ -z "$cmd" ]; then
+          cmd="$1"
+          # Passthrough commands own everything after them, verbatim — otherwise
+          # `./pc idf --version` would have its flag eaten by this parser.
+          case "$cmd" in
+            idf|smoke) shift; args+=("$@"); break ;;
+          esac
+        else
+          args+=("$1")
+        fi ;;
+  esac
+  shift
+done
+
+[ "$WEB_ONLY" = 1 ] && [ "$APP_ONLY" = 1 ] && die "--web-only and --app-only are mutually exclusive"
+
+case "${cmd:-help}" in
+  deploy)              cmd_deploy ;;
+  web)                 cmd_web ;;
+  firmware|fw)         cmd_firmware ;;
+  build)               cmd_build ;;
+  flash)               cmd_flash ;;
+  monitor|mon)         cmd_monitor ;;
+  dev)                 cmd_dev ;;
+  ios)                 cmd_ios ;;
+  test)                cmd_test ;;
+  check|tsc)           cmd_check ;;
+  smoke)               cmd_smoke "${args[@]}" ;;
+  size)                cmd_size ;;
+  menuconfig|config)   cmd_menuconfig ;;
+  idf)                 cmd_idf "${args[@]}" ;;
+  erase-web)           cmd_erase_web ;;
+  clean)               cmd_clean ;;
+  help)                cmd_help ;;
+  *)                   die "Unknown command: $cmd  (./pc help)" ;;
+esac

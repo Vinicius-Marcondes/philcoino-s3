@@ -21,6 +21,12 @@ port 80).
 No authentication, no TLS, no versioning. Local network only, one user. JSON throughout,
 `Content-Type: application/json`.
 
+**Everything under `/api/` is this contract; everything else is the web UI.** The firmware
+serves a client-rendered SPA from its `web` partition, so any non-API path returns
+`index.html` with status 200 so the client-side router can handle it. An unmatched path that
+*does* start with `/api/` still returns a JSON 404 — a client expecting an object must never be
+handed HTML. See `docs/04-app.md`.
+
 ## Conventions
 
 - Temperatures are °C, floats.
@@ -326,10 +332,15 @@ fault is still present — a thermocouple that is still open cannot be cleared p
 protocol-level pongs. Commands go over REST. This keeps the firmware trivial — no request
 correlation, no RPC framing, no command parsing on the socket.
 
-At most **7 concurrent clients**. `max_open_sockets` is 10 with 3 reserved internally by the
-server, which in turn requires `CONFIG_LWIP_MAX_SOCKETS=16` — `httpd_start()` rejects the whole
+At most **17 concurrent clients**. `max_open_sockets` is 20 with 3 reserved internally by the
+server, which in turn requires `CONFIG_LWIP_MAX_SOCKETS=24` — `httpd_start()` rejects the whole
 config if `max_open_sockets` exceeds the lwIP pool minus 3. The least-recently-used connection
-is purged when an eighth connects.
+is purged when an eighteenth connects.
+
+> That pool was 10 (7 usable) until the web UI arrived, and the limit was not academic. A
+> browser opens several parallel connections for the page and its assets, so a laptop loading
+> the UI could fill the pool — and the LRU victim is the phone's quiet server-push telemetry
+> socket. See `docs/02-firmware.md`.
 
 ### Telemetry frame
 

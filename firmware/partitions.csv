@@ -2,3 +2,7 @@
 nvs,        data, nvs,      0x9000,   0x6000,
 phy_init,   data, phy,      0xf000,   0x1000,
 factory,    app,  factory,  0x10000,  3M,
+# Web UI (gzipped SPA, ~330 KB today). Offset left blank so it lands straight
+# after the app at 0x310000. Read-only at runtime; written by
+# spiffs_create_partition_image() in CMakeLists.txt and `idf.py flash`.
+web,        data, spiffs,   ,         2M,

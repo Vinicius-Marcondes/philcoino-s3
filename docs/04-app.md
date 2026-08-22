@@ -209,11 +209,88 @@ One thing in this spec that is **not** built: the pump slider referenced under *
 below. Manual pump control has no place in the three screens, and `/api/pump` is a
 commissioning tool. The safety reasoning still applies to whatever eventually exposes it.
 
+## Web UI
+
+> **Built and running on the machine.** The firmware serves a browser version of this app from
+> its own flash at `http://philcoino-s3.local/`, built and flashed by `./pc deploy`.
+>
+> Two checks worth doing deliberately when the chance comes up, because both are silent
+> failures rather than obvious ones: the phone's connection dot staying green while the web UI
+> is hard-reloaded repeatedly (the socket-pool problem in M9), and a page load during an
+> extraction not disturbing heater duty or pump percentage.
+
+The same three screens, from **the same source files**, rendered through `react-native-web`.
+There is no second copy of the UI: `src/app/(tabs)/*.tsx`, `src/components/Common.tsx`,
+`src/store/machine.ts` and `src/theme.ts` compile to both targets. That was the whole point of
+choosing this over a hand-written SPA — `settings.tsx` alone carries 28 config fields, and a
+parallel implementation of it would drift the first time one was added.
+
+Why it works with almost no changes: the screens use only `View`, `Text`, `Pressable`,
+`ScrollView`, `TextInput` and `Switch`, and `src/api/client.ts` is plain `fetch` +
+`AbortController` + `WebSocket`. No SVG, no Reanimated, no charts, no native module beyond
+AsyncStorage and safe-area — and each of those has a real web implementation (AsyncStorage over
+`localStorage`, `AppState` over `visibilitychange`, `useColorScheme` over
+`prefers-color-scheme`).
+
+### Config
+
+```ts
+web: { bundler: "metro", output: "single" }
+```
+
+`single` emits one `index.html` rendered on the client. `static` would pre-render one HTML file
+per route — useless for a live control panel, and more files to serve out of a size-limited
+SPIFFS partition. Requires three extra packages: `react-dom`, `react-native-web`,
+`@expo/metro-runtime`.
+
+### Host defaulting
+
+`DEFAULT_HOST` is `philcoino-s3.local` on the phone, but on web it is `window.location.host` —
+the browser already knows what it loaded from, so there is no `.local` resolution to get wrong
+and a raw IP works for free. The exception is the dev server: `expo start --web` runs on
+localhost, where the API would just be the bundler, so localhost falls back to the mDNS name.
+The persisted host override in Settings still wins over both.
+
+### Building and flashing
+
+```sh
+./pc deploy                # web + firmware + flash, one command
+./pc deploy --web-only     # UI changed only: ~10 s, no firmware write
+./pc dev                   # hot reload against the real machine, no flashing
+```
+
+`./pc` is the repo's entry point (`./pc help`); a `Makefile` forwards to it. Under the hood
+that is `scripts/build-web.sh` followed by `idf.py build` and a flash.
+
+`build-web.sh` exports into `firmware/web/`, which `firmware/CMakeLists.txt` turns into a SPIFFS
+image via `spiffs_create_partition_image(... FLASH_IN_PROJECT)`. `spiffsgen.py` has no
+dependency tracking so the image is rebuilt on every `idf.py build` — the only staleness risk is
+forgetting to re-export, which is exactly what `./pc deploy` removes. Today that is **327 KB in 21
+files, 15% of the 2 MB `web` partition** — one 299 KB gzipped JS bundle, `index.html.gz`, and
+18 small PNGs that `expo-router` pulls in.
+
+Two non-obvious things the script guards:
+
+- **Only the gzipped copy of each text asset is stored.** The JS bundle is 1.1 MB raw against
+  299 KB gzipped, and keeping both would spend 70% of the partition on a file nothing requests.
+  Serving it to a client that sent no `Accept-Encoding` is legal — RFC 9110 says an absent
+  header means any coding is acceptable — so use `curl --compressed`, since curl sends none.
+- **SPIFFS has no directories.** It stores each file's *entire path* as one flat object name,
+  capped by `CONFIG_SPIFFS_OBJ_NAME_LEN`, which defaults to **32**. Expo's content-hashed asset
+  paths run to 117 characters today, so the default silently breaks the image. We set 160 (the
+  ceiling is 188, from `SPIFFS_PAGE_SIZE - 64 - SPIFFS_META_LENGTH`) and the script fails the
+  build if an exported path outgrows it.
+
+A missing or unflashed `web` partition is not an error: `web_ui.c` logs a warning and answers
+503 with a pointer at `build-web.sh`. The REST API, the WebSocket and the machine are
+unaffected — a static asset is not allowed to matter that much on something that heats water.
+
 ## Tooling
 
 ```sh
 bun install                  # package manager
 bunx expo run:ios --device   # Metro still does the bundling
+bunx expo start --web        # the web UI against a real machine, no flashing
 ```
 
 Bun is fine as the package manager. If Metro fails to resolve a transitive dependency (a known

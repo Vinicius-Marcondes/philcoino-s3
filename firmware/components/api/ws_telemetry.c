@@ -23,7 +23,7 @@ static const char *TAG = "ws";
 #define TELEMETRY_PERIOD_MS 100    /* 10 Hz */
 #define TELEMETRY_CORE        1    /* networking core */
 #define TELEMETRY_PRIO        4
-#define MAX_WS_CLIENTS       10    /* must match httpd_config_t.max_open_sockets */
+#define MAX_WS_CLIENTS       20    /* must match httpd_config_t.max_open_sockets */
 
 static httpd_handle_t s_server;
 

@@ -4,7 +4,8 @@
 
 A retrofit controller for a single-boiler espresso machine. An ESP32-S3 reads two thermocouples
 and a load cell, drives the heating element through a solid-state relay and the pump through a
-triac dimmer, and exposes the whole thing to an iOS app over the local Wi-Fi.
+triac dimmer, and exposes the whole thing over the local Wi-Fi — to an iOS app, and to any
+browser on the network via a web UI the firmware serves from its own flash.
 
 ## What it does
 
@@ -13,7 +14,8 @@ triac dimmer, and exposes the whole thing to an iOS app over the local Wi-Fi.
 - **Extract by weight** — stop when the cup reaches a target
 - **Extract by time** — stop after a target duration
 - **Calibrate the scale** and **offset each temperature sensor**
-- Stream live telemetry to the app at 10 Hz
+- Stream live telemetry to every connected client at 10 Hz
+- Serve its **own web UI**, so a browser is a first-class client and no app install is needed
 
 Later, once the machine works: shape the brew temperature over the course of a shot.
 
@@ -32,7 +34,7 @@ version of this project grew and then had to carry.
         │   ┌──────────────────┐            ┌──────────────────┐          │
         │   │ ctrl    250 ms   │            │ httpd            │          │
         │   │  read sensors    │  snapshot  │  REST handlers   │          │
-        │   │  tick controller │ ─────────► │                  │          │
+        │   │  tick controller │ ─────────► │  web UI files    │          │
         │   │  set duty        │            │ telemetry 100 ms │ ───────► │ WebSocket
         │   ├──────────────────┤            │  push WS frames  │          │
         │   │ heater   20 ms   │            └──────────────────┘          │
@@ -46,8 +48,13 @@ version of this project grew and then had to carry.
        │MAX6675 │ │ scale │ │heater│ │ pump  │
        └────────┘ └───────┘ └──────┘ └───────┘
                                                     ┌──────────────┐
-                        philcoino-s3.local  ◄──────────┤  iOS app     │
-                        HTTP + WebSocket            └──────────────┘
+                                            ┌───────┤  iOS app     │
+                        philcoino-s3.local  │       └──────────────┘
+                        HTTP + WebSocket  ◄─┤       ┌──────────────┐
+                                            └───────┤   browser    │
+                                                    │ served from  │
+                                                    │  own flash   │
+                                                    └──────────────┘
 ```
 
 The control core owns all machine state. The networking core reads a guarded snapshot of it and
@@ -62,6 +69,8 @@ posts commands back through a queue. **No networking task ever touches an actuat
 | Temperature controller behind a **C vtable** | PID today, a curve-following implementation later, without touching the API or the app. |
 | Both thermocouples **bit-banged on one shared clock** | ESP-IDF binds one MISO per SPI bus, and two SPI hosts cannot both drive the clock pad. Bit-banging reads both in a single pass. |
 | App talks **straight to the ESP32** | No intermediate server. Nothing to keep running, nothing to drift. |
+| The web UI is **the same source as the app**, via react-native-web | One set of screens, two render targets. A hand-written second UI would mean maintaining `settings.tsx`'s 28 config fields twice. See [04-app](04-app.md). |
+| Web assets live in a **separate SPIFFS partition**, not the app binary | The bundler emits content-hashed names an `EMBED_FILES` list cannot track, and it keeps the app partition's headroom for a future OTA layout. |
 | Simulator lives **in the firmware**, not a separate app | A build flag fakes the sensors, so a bare board serves the real API. One implementation, not two. |
 | Documentation is a **flat numbered set** | Small project, solo developer. No PRD ceremony. |
 
@@ -80,13 +89,17 @@ posts commands back through a queue. **No networking task ever touches an actuat
 | **Offset** | A fixed per-sensor correction, subtracted at the point of reading |
 | **Fault** | A latched safety condition. Heater and pump off until explicitly cleared. |
 | **SIM** | The `CONFIG_PHILCOINO_SIM` build, which fakes all peripherals |
+| **Web UI** | The browser client, built from `app/src` through react-native-web and served out of the `web` SPIFFS partition |
 
 ## Reading order
 
 New to the project: this document, then [01-hardware](01-hardware.md) for what is physically
 wired, then [02-firmware](02-firmware.md) for how the code is arranged.
 
-Working on the app: [03-api](03-api.md) then [04-app](04-app.md).
+Working on the app or the web UI: [03-api](03-api.md) then [04-app](04-app.md) — they are the
+same codebase.
+
+Building or flashing anything: `./pc help` at the repo root.
 
 Working on control behaviour: [05-control](05-control.md).
 

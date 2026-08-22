@@ -44,10 +44,18 @@ CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y
 
 # httpd_config_t.max_open_sockets cannot exceed CONFIG_LWIP_MAX_SOCKETS - 3
 # (the server reserves 3 internally), and httpd_start() rejects the config
-# outright if it does. The default pool of 10 would leave only 7/4 usable.
-# 16 costs a few hundred bytes per slot and leaves room for the phone and a
-# laptop to be connected at once.
-CONFIG_LWIP_MAX_SOCKETS=16
+# outright if it does.
+#
+# RAISED FROM 16 FOR THE WEB UI. A browser opens several parallel TCP
+# connections to one origin for the page and its assets, on top of its own
+# telemetry WebSocket. At 16 (13 usable) a browser loading the UI could push the
+# total past the limit, and because lru_purge_enable is on, the socket dropped
+# is the LEAST RECENTLY USED one — which is exactly the phone's quiet
+# server-push telemetry socket. Opening the web UI would have silently killed
+# the phone's live view. 24 leaves 21 usable: a browser fanning out, the phone,
+# and a laptop on curl, all at once, with room spare.
+# Kconfig range is 1-253; a socket costs a few hundred bytes of control block.
+CONFIG_LWIP_MAX_SOCKETS=24
 
 # --- task watchdog ---
 # Both core-0 tasks subscribe. Without PANIC the watchdog only LOGS when a task
@@ -57,3 +65,17 @@ CONFIG_LWIP_MAX_SOCKETS=16
 # GPIO21 low.
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
+
+# --- web UI partition (SPIFFS) ---
+# SPIFFS HAS NO DIRECTORIES: it stores each file's ENTIRE path as one flat
+# object name, capped by this symbol (terminator included). Expo emits
+# content-hashed asset paths — the longest today is 117 characters:
+#   /assets/node_modules/expo-router/assets/react-navigation/elements/...png
+# At the default of 32 the image silently fails to build. 160 leaves real
+# headroom as the asset tree grows.
+#
+# Constraint: SPIFFS_OBJ_NAME_LEN + SPIFFS_META_LENGTH must not exceed
+# SPIFFS_PAGE_SIZE - 64. With PAGE_SIZE 256 and META_LENGTH 4 the ceiling is
+# 188, so 160 fits (160 + 4 = 164 <= 192). scripts/build-web.sh checks the
+# longest exported path against this number and fails the build if it grows.
+CONFIG_SPIFFS_OBJ_NAME_LEN=160

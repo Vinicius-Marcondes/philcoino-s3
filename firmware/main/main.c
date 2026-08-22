@@ -41,5 +41,17 @@ void app_main(void)
     ESP_ERROR_CHECK(http_api_start(&server));
     ESP_ERROR_CHECK(ws_telemetry_start(server));
 
-    ESP_LOGI(TAG, "ready: http://%s.local/api/state", CONFIG_PHILCOINO_HOSTNAME);
+    /* LAST, and not error-checked, for two separate reasons.
+     *
+     * Last: it registers a wildcard catch-all, and the server's duplicate
+     * check runs the wildcard matcher over the existing table — so anything
+     * registered after it comes back ESP_ERR_HTTPD_HANDLER_EXISTS. Any future
+     * route goes ABOVE this line.
+     *
+     * Not checked: the web UI is a convenience. A missing or corrupt `web`
+     * partition must not stop a machine that heats water from being
+     * controlled. */
+    (void)web_ui_start(server);
+
+    ESP_LOGI(TAG, "ready: http://%s.local/", CONFIG_PHILCOINO_HOSTNAME);
 }

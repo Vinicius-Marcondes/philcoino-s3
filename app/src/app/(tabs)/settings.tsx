@@ -36,6 +36,11 @@ const commit = (k: Key) => {
  * parses to NaN and the field reverts on blur, exactly as it always has. */
 const SIGNED_KEYBOARD = Platform.select<KeyboardTypeOptions>({
   ios: "numbers-and-punctuation",
+  /* react-native-web maps keyboardType to inputMode, and "numeric" there means
+   * a digits-only touch keypad with no minus key — same trap as iOS, so the
+   * signed fields need the plain keyboard on web too. Harmless on a laptop,
+   * which is what the web UI is mostly for, and necessary on a phone browser. */
+  web: "default",
   default: "numeric",
 });
 

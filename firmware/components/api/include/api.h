@@ -25,4 +25,15 @@ esp_err_t http_api_start(httpd_handle_t *out);
 /* Registers the /ws route and starts the telemetry push task. */
 esp_err_t ws_telemetry_start(httpd_handle_t server);
 
+/* Mounts the `web` SPIFFS partition and registers the wildcard catch-all that
+ * serves the web UI, falling back to index.html for client-side routes.
+ *
+ * CALL THIS LAST. The catch-all matches every URI, so any route registered
+ * after it is rejected as a duplicate — see the comment in web_ui.c.
+ *
+ * Best-effort: a missing or corrupt web partition is logged and the route
+ * answers 503. The API and the machine are unaffected, so the return value
+ * does not need checking. */
+esp_err_t web_ui_start(httpd_handle_t server);
+
 #endif /* PHILCOINO_API_H */

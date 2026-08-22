@@ -53,6 +53,18 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: false,
   },
 
+  /* Served from the machine's own flash at http://philcoino-s3.local/ — the
+   * same three screens as the native app, from the same source files. See
+   * docs/04-app.md.
+   *
+   * `single` emits one index.html rendered on the client. `static` would
+   * pre-render one HTML file per route, which is both useless for a live
+   * control panel and more files to serve out of a SPIFFS partition. */
+  web: {
+    bundler: "metro",
+    output: "single",
+  },
+
   plugins: [
     /* Routes live in src/app rather than app/, so the tree does not read
      * app/app/... — the Expo project itself is the repo's app/ directory. */

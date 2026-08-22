@@ -24,16 +24,21 @@ serves the real API. No peripheral is driven yet — that starts at M1. See
 ## Scope
 
 Deliberately minimal. Local network only, single user, no authentication, no TLS, no OTA.
-iOS first; Android later. This is a rewrite of an earlier project that grew past the point of
+iOS first, plus a browser UI served by the machine itself; Android later. This is a rewrite of an earlier project that grew past the point of
 being fun to work on — the goal here is a working machine with the least code that does the job.
 
 ## Layout
 
 ```
+pc             build / flash / run — start here, or `./pc help`
 docs/          the design — read 00-overview.md first
 firmware/      ESP-IDF v6.0.2 project (C)
-app/           Expo React Native app (TypeScript)
+app/           Expo React Native app (TypeScript) — iOS and the web UI
+scripts/       bench harnesses, smoke tests, web build
 ```
+
+The web UI is not a separate front-end: it is `app/` built for `react-native-web` and served
+from the machine's own flash, so the browser and the phone render the same source.
 
 ## Documentation
 
@@ -43,7 +48,7 @@ app/           Expo React Native app (TypeScript)
 | [`01-hardware.md`](docs/01-hardware.md) | Pin map, wiring, **mains safety**, machine parameters |
 | [`02-firmware.md`](docs/02-firmware.md) | Task and core split, module boundaries, state machine |
 | [`03-api.md`](docs/03-api.md) | REST + WebSocket contract — the seam between the two halves |
-| [`04-app.md`](docs/04-app.md) | Screens, connection handling, iOS specifics |
+| [`04-app.md`](docs/04-app.md) | Screens, connection handling, iOS specifics, the web UI |
 | [`05-control.md`](docs/05-control.md) | PID, the swappable controller interface, temperature curves |
 | [`06-roadmap.md`](docs/06-roadmap.md) | Milestones |
 
@@ -51,13 +56,54 @@ app/           Expo React Native app (TypeScript)
 
 ### Firmware
 
+One command builds the web UI and the firmware and flashes both:
+
 ```sh
+./pc deploy          # or: make deploy
+./pc help            # every other command
+```
+
+`./pc` handles sourcing the ESP-IDF environment and finding the serial port. A `Makefile`
+forwards to it, so `make deploy` and tab completion work too.
+
+| | |
+| --- | --- |
+| `./pc deploy` | compile web + firmware, flash both |
+| `./pc deploy --web-only` | reflash just the UI, ~10 s, no firmware write |
+| `./pc dev` | Expo dev server for the web UI — hot reload, no flashing |
+| `./pc build` | compile both, no flashing |
+| `./pc monitor` | serial monitor |
+| `./pc test` / `./pc check` | host tests / app typecheck |
+
+Then the machine is at `http://philcoino-s3.local/` in a browser, and `/api/state` for the
+JSON.
+
+**Compiling React and flashing are separate steps, in that order.** `./pc firmware` packs
+whatever is already in `firmware/web/` into the SPIFFS image — it does not run Expo. After
+changing anything in `app/src`, use `./pc deploy` or `./pc build`, not `./pc firmware` alone.
+
+Flash over the board's **UART bridge** port; the native USB port cannot auto-reset. A board
+being set up for the first time needs the target selected once:
+
+```sh
+./pc idf set-target esp32s3
+```
+
+`./pc idf <args...>` forwards anything to `idf.py` inside the IDF environment, for the commands
+that are not wrapped — `erase-flash`, `partition-table`, `reconfigure`, and so on.
+
+<details>
+<summary>Doing it by hand, without <code>./pc</code></summary>
+
+```sh
+./scripts/build-web.sh
 source /Users/vinicius/.espressif/tools/activate_idf_v6.0.2.sh
 cd firmware
 idf.py set-target esp32s3
 idf.py build
 idf.py -p /dev/cu.usbmodem* flash monitor
 ```
+</details>
 
 Requires ESP-IDF **v6.0.2**. The board is an ESP32-S3-N16R8 (16 MB flash, 8 MB octal PSRAM),
 flashed over native USB.

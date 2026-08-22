@@ -1,7 +1,8 @@
 # 06 — Roadmap
 
-Eight milestones. Each one ends with something that demonstrably works, so the project is never
-in a state where nothing can be shown.
+Eight milestones, plus two added after the fact once the hardware made them worth doing (M8
+pressure, M9 web UI). Each one ends with something that demonstrably works, so the project is
+never in a state where nothing can be shown.
 
 **M2 is the first genuinely useful machine.** **M5 is the MVP.** M7 is the "last thing", as
 scoped.
@@ -347,6 +348,65 @@ plug mid-shot drops cleanly back to open-loop rather than faulting.
 > Gaggiuino's controller cannot be reproduced exactly. Whether that 50 % floor is even real
 > under PSM is worth re-measuring — it describes a phase-angle failure mode, and under
 > cycle-skipping a low percentage is fewer **full-energy** strokes rather than weak ones.
+
+---
+
+## M9 — Web UI ✅
+
+Added after the fact, like M8. The iOS app needs a development build re-signed every seven days
+against a free Apple ID, which makes the control panel awkward to reach from a laptop and
+impossible from anything that is not the one provisioned phone. So the firmware now serves a
+browser UI from its own flash at `http://philcoino-s3.local/`.
+
+**It is the same source as the app**, rendered through `react-native-web` — not a second
+implementation. The screens use only `View`/`Text`/`Pressable`/`ScrollView`/`TextInput`/`Switch`
+and plain `fetch`, so they compiled to web essentially unmodified. A hand-written SPA would have
+meant maintaining `settings.tsx`'s 28 config fields in two places, in a repo whose own
+`api/types.ts` already opens by warning that the wire format is hand-synced to two.
+
+- [x] **Step 0** — `react-dom`, `react-native-web`, `@expo/metro-runtime`, and
+      `web: { bundler: "metro", output: "single" }`. `single` gives one client-rendered
+      `index.html`; `static` would pre-render one file per route, which is useless for a live
+      control panel and multiplies the file count.
+- [x] **Step 1** — a 2 MB `web` SPIFFS partition in the ~13 MB of flash that was unallocated,
+      built and flashed by `spiffs_create_partition_image(... FLASH_IN_PROJECT)`. The app
+      partition's headroom is left alone for a future OTA layout.
+- [x] **Step 2** — `components/api/web_ui.c`: mounts the partition read-only and serves it off
+      the existing server, gzip-first, with unmatched non-API paths falling back to
+      `index.html`. Unmatched `/api/` paths still 404 as JSON.
+- [x] **Step 3** — `./pc`, one command for the whole pipeline. Compiling the web bundle and
+      flashing are separate steps and only the first runs Expo, so doing it by hand silently
+      flashes stale assets.
+
+**Three things this surfaced**, all of which would have failed on first run:
+
+- **A guaranteed boot panic.** `httpd_register_uri_handler()` checks for duplicates by running
+  the server's own matcher over the existing table, so once a wildcard route is registered every
+  later registration returns `ESP_ERR_HTTPD_HANDLER_EXISTS`. `/ws` registers *after*
+  `http_api_start()` under `ESP_ERROR_CHECK`, so the catch-all had to move into its own
+  `web_ui_start()` called last. New routes go above that call, forever.
+- **`CONFIG_LWIP_MAX_SOCKETS` silently ignored** — exactly what `sdkconfig.defaults`' own header
+  warns about. The symbol was already set explicitly in the generated `sdkconfig`, so raising it
+  in the defaults file did nothing, and `max_open_sockets = 20` against a pool of 16 would have
+  been rejected by `httpd_start()`. It needed raising because a browser opens several parallel
+  connections, and with `lru_purge_enable` the socket evicted when the pool fills is the
+  *least recently used* — the phone's quiet telemetry socket. Opening the web UI would have
+  killed the phone's live view.
+- **`CONFIG_SPIFFS_OBJ_NAME_LEN` defaults to 32.** SPIFFS has no directories: it stores each
+  file's entire path as one flat object name, and Expo's content-hashed asset paths run to 117
+  characters. `scripts/build-web.sh` now fails the build if a path outgrows the configured limit.
+
+Serving from SPIFFS means bursts of flash reads, which disable the flash cache. That is safe
+here only because the zero-cross ISR is already `IRAM_ATTR` and installed with
+`ESP_INTR_FLAG_IRAM` — worth having checked rather than assumed on a machine that heats water.
+
+**Done when** the three screens work in a browser with the phone connected alongside, neither
+client disturbing the other. ✅
+
+> Today the UI is **327 KB in 21 files, 15% of the partition** — one 299 KB gzipped JS bundle
+> (1.1 MB raw), `index.html.gz`, and 18 small PNGs `expo-router` pulls in. Only the gzipped copy
+> of each text asset is stored; keeping both would have spent 70% of the partition on files
+> nothing requests.
 
 ---
 

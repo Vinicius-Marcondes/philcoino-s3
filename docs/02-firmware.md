@@ -31,6 +31,7 @@ firmware/
       net.{c,h}                  Wi-Fi station + mDNS
       http_api.{c,h}             REST handlers
       ws_telemetry.{c,h}         10 Hz push
+      web_ui.c                   serves the web UI out of the `web` partition
       json.{c,h}                 serialise/parse the wire format
     store/
       config.{c,h}               settings struct + clamping — pure
@@ -58,7 +59,7 @@ the pure half holds the rules worth testing and the other half holds the platfor
 | `heater` | 0 | 9 | 10 ms | slow-PWM the SSR against duty over a 1 s window |
 | `scale` | **1** | 3 | 20 ms | HX711 at 10 SPS, median-of-3, publish raw |
 | ZC ISR | 0 | ISR | 120 Hz | PSM decision — IRAM-resident |
-| `httpd` | 1 | 5 | — | REST, via `httpd_config_t.core_id = 1` |
+| `httpd` | 1 | 5 | — | REST **and the web UI's static files**, via `httpd_config_t.core_id = 1` |
 | `telemetry` | 1 | 4 | 100 ms | snapshot state, push a WebSocket frame |
 
 `ctrl` runs at 250 ms because that is the MAX6675 conversion time — see below. The controller
@@ -126,6 +127,48 @@ if (httpd_get_client_list(server, &n, fds) == ESP_OK) {
 
 `max_open_sockets` defaults to 7, but **3 are reserved internally** — that is 4 real clients.
 Set `lru_purge_enable = true` so a stale connection is dropped rather than a new one refused.
+
+### The socket pool has to allow for a browser
+
+We run `CONFIG_LWIP_MAX_SOCKETS=24` and `max_open_sockets = 20`, giving 17 real clients. That
+looks extravagant for one machine and one user, and it is not.
+
+A browser opens **several parallel TCP connections** to one origin to fetch a page and its
+assets, on top of the telemetry WebSocket the app itself holds open. At the original 10
+(7 usable), a browser loading the web UI could fill the pool — and because `lru_purge_enable`
+is on, the connection evicted is the **least recently used**, which is precisely the phone's
+quiet server-push telemetry socket. The phone's live view would die, silently, whenever
+somebody opened the web UI on a laptop.
+
+`lru_purge_enable` is still the right setting; it just needs enough headroom that the thing it
+purges is genuinely stale. Note the ceiling: `max_open_sockets` may not exceed
+`CONFIG_LWIP_MAX_SOCKETS - 3`, and `httpd_start()` rejects the whole config if it does.
+
+### Serving the web UI from the same server
+
+`web_ui.c` mounts the `web` SPIFFS partition read-only and registers a **wildcard catch-all**,
+which requires `cfg.uri_match_fn = httpd_uri_match_wildcard`. Three things about that:
+
+- The switch is safe for the existing `/api/...` routes. `httpd_uri_match_wildcard` only treats
+  a template as a pattern when it *ends in* an asterisk or question mark, and all of them are
+  literal strings.
+- **The catch-all must be registered last, and `web_ui_start()` must be called last.**
+  `httpd_register_uri_handler()` rejects duplicates by running the server's matcher over the
+  table it already has, so once a match-everything template is in there, every later
+  registration comes back `ESP_ERR_HTTPD_HANDLER_EXISTS`. `main.c` wraps the other registrations
+  in `ESP_ERROR_CHECK`, so getting this backwards panics the board on boot rather than failing
+  quietly. New routes go **above** the `web_ui_start()` call.
+- An unmatched `/api/...` path still 404s as JSON. Only non-API paths fall through to
+  `index.html`, which is the rewrite rule a client-side-routed SPA needs.
+
+Loading the page stalls telemetry briefly: `CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y` means the
+telemetry task blocks on the server's control socket while the httpd task streams a file. It is
+a few hundred milliseconds, once, at page load. The UI holds its last frame and `t` is
+monotonic so a client can see the gap. Not worth engineering around.
+
+Serving from SPIFFS also means a burst of SPI-flash reads, which disable the flash cache — see
+the next section. The zero-cross ISR is IRAM-resident precisely so it survives that, so loading
+the web UI mid-shot is safe.
 
 Receiving a frame uses the two-call pattern: `httpd_ws_recv_frame(req, &pkt, 0)` fills
 `pkt.len`, then allocate and call again with the real length.
