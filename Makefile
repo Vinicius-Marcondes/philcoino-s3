@@ -2,13 +2,15 @@
 # completion work. All the logic lives in ./pc; see `./pc help`.
 #
 # Pass a port with:  make flash PORT=/dev/cu.usbmodem1101
+# Pass a host with:  make ota HOST=192.168.1.50
 
 PC   := ./pc
 PORT ?=
-ARGS := $(if $(PORT),--port $(PORT),)
+HOST ?=
+ARGS := $(if $(PORT),--port $(PORT),)$(if $(HOST), --host $(HOST),)
 
 .DEFAULT_GOAL := help
-.PHONY: help deploy run web firmware build flash flash-web flash-app monitor dev ios test check smoke size menuconfig erase-web clean
+.PHONY: help deploy run web firmware build flash flash-web flash-app ota monitor dev ios test check smoke size menuconfig erase-web clean
 
 ## list every command
 help:
@@ -45,6 +47,10 @@ flash-web:
 ## flash only the app partition
 flash-app:
 	@$(PC) flash --app-only $(ARGS)
+
+## build the firmware and push it over Wi-Fi (machine must be idle)
+ota:
+	@$(PC) ota $(ARGS)
 
 ## serial monitor
 monitor:

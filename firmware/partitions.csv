@@ -1,8 +1,24 @@
 # Name,     Type, SubType,  Offset,   Size,  Flags
 nvs,        data, nvs,      0x9000,   0x6000,
 phy_init,   data, phy,      0xf000,   0x1000,
-factory,    app,  factory,  0x10000,  3M,
+# OTA selector. Must be exactly 0x2000 (two sectors — the bootloader keeps two
+# generations and picks the newer valid one). Blank or corrupt means "boot the
+# first app partition", which is ota_0.
+otadata,    data, ota,      0x10000,  0x2000,
+# Two app slots. There is deliberately NO `factory` partition: with one, the
+# bootloader falls back to it whenever otadata is invalid, and a rollback from
+# ota_1 would land on a factory image nobody has updated since the bench. With
+# only ota_0/ota_1, a rollback lands on the previous real firmware.
+#
+# App partitions must be 64 KB aligned, so ota_0 starts at 0x20000 and the 56 KB
+# after otadata is left unused. 3M each keeps the headroom the single `factory`
+# slot had — the app binary is ~950 KB today.
+ota_0,      app,  ota_0,    0x20000,  3M,
+ota_1,      app,  ota_1,    ,         3M,
 # Web UI (gzipped SPA, ~330 KB today). Offset left blank so it lands straight
-# after the app at 0x310000. Read-only at runtime; written by
+# after the app slots at 0x620000. Read-only at runtime; written by
 # spiffs_create_partition_image() in CMakeLists.txt and `idf.py flash`.
+#
+# NOT updated over the air — `./pc ota` writes the app slot only. The UI still
+# goes over serial with `./pc deploy --web-only`.
 web,        data, spiffs,   ,         2M,

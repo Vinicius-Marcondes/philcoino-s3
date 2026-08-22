@@ -70,7 +70,7 @@ posts commands back through a queue. **No networking task ever touches an actuat
 | Both thermocouples **bit-banged on one shared clock** | ESP-IDF binds one MISO per SPI bus, and two SPI hosts cannot both drive the clock pad. Bit-banging reads both in a single pass. |
 | App talks **straight to the ESP32** | No intermediate server. Nothing to keep running, nothing to drift. |
 | The web UI is **the same source as the app**, via react-native-web | One set of screens, two render targets. A hand-written second UI would mean maintaining `settings.tsx`'s 28 config fields twice. See [04-app](04-app.md). |
-| Web assets live in a **separate SPIFFS partition**, not the app binary | The bundler emits content-hashed names an `EMBED_FILES` list cannot track, and it keeps the app partition's headroom for a future OTA layout. |
+| Web assets live in a **separate SPIFFS partition**, not the app binary | The bundler emits content-hashed names an `EMBED_FILES` list cannot track, and it kept the app partition's headroom free for the OTA layout M10 went on to use. |
 | Simulator lives **in the firmware**, not a separate app | A build flag fakes the sensors, so a bare board serves the real API. One implementation, not two. |
 | Documentation is a **flat numbered set** | Small project, solo developer. No PRD ceremony. |
 

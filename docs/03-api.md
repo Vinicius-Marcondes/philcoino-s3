@@ -324,6 +324,79 @@ fault is still present — a thermocouple that is still open cannot be cleared p
 
 ---
 
+## Firmware updates
+
+The **app partition only**. The `web` SPIFFS image is not updatable over the air and still goes
+over serial with `./pc deploy --web-only`.
+
+### `GET /api/ota`
+
+```json
+{
+  "running": "ota_0",
+  "next": "ota_1",
+  "state": "valid",
+  "project": "philcoino",
+  "version": "d05344e",
+  "idf": "v6.0.2",
+  "built": "Aug 22 2026 09:26:11",
+  "slot_bytes": 3145728
+}
+```
+
+`state` is the running image's rollback status: `valid` once confirmed, `pending_verify` in the
+window between boot and confirmation, and `unknown` for an image flashed over serial, which has
+no `otadata` entry at all. `next` is the slot the next upload lands in.
+
+### `POST /api/ota`
+
+Body is the **raw `.bin`**, `Content-Type: application/octet-stream`. Not multipart — there is
+nothing to name and nothing else to send, and `curl --data-binary` puts the file on the wire
+as-is.
+
+```sh
+curl -X POST -H 'Content-Type: application/octet-stream' -H 'Expect:' \
+     --data-binary @firmware/build/philcoino.bin \
+     http://philcoino-s3.local/api/ota
+```
+
+> `-H 'Expect:'` matters. curl adds `Expect: 100-continue` for bodies over 1 MB, the firmware
+> never answers it, and curl waits out its full second before sending. The image is around
+> 950 KB today. `./pc ota` does all of this for you.
+
+```json
+{ "ok": true, "slot": "ota_1", "bytes": 963536, "reboot_in_ms": 1000 }
+```
+
+The response is sent first and the reboot follows a second later, so the client sees the result
+rather than a dropped socket.
+
+**`409` — the machine must be idle.** Not brewing, steaming, cooling down, faulted or in manual,
+and no shot running. The error names the mode it found (`{"error":"machine is in steam, must be
+idle"}`), because steaming, cooling down and sitting on a latched fault call for three different
+things to do about it. This is not about the write, which lands in the slot that is *not*
+executing; it is that the update ends in a reboot, and a reboot mid-extraction drops the pump
+and the heater in the middle of a shot.
+
+**`400`** — empty body, larger than the slot, not an ESP32 image, no IDF app descriptor, or an
+image whose `project_name` is not `philcoino`. All four are checked from the first 4 KB
+**before anything is erased**, so a mistyped `--data-binary @web.bin` leaves the standby slot
+intact. A `400` from `esp_ota_end` means the bytes arrived corrupt.
+
+**The rest of the API stalls for the duration.** `esp_http_server` runs a single task, so for
+the ~10–20 s of the upload `/api/state`, the web UI and the `/ws` telemetry push all wait.
+Telemetry blocks rather than dropping frames and resumes afterwards. Requiring an idle machine
+is what makes that acceptable.
+
+### Rollback
+
+A new image boots on probation and confirms itself at the end of `app_main`, once storage, the
+HAL, the machine and the HTTP server are all up. An image that cannot get that far aborts,
+resets, and the bootloader puts the previous firmware back — no timeout, no intervention. What
+this does *not* catch is a bug that only appears minutes in. See `docs/02-firmware.md`.
+
+---
+
 ## WebSocket
 
 `ws://philcoino-s3.local/ws`

@@ -54,6 +54,7 @@ expect "GET  /api/state"       200 "${BASE}/api/state"
 expect "GET  /api/config"      200 "${BASE}/api/config"
 expect "POST /api/scale/tare"  200 -X POST "${BASE}/api/scale/tare"
 expect "POST /api/fault/clear" 200 -X POST "${BASE}/api/fault/clear"
+expect "GET  /api/ota"         200 "${BASE}/api/ota"
 
 echo "== shots =="
 # Nothing here starts a shot: from idle, start is refused. Stopping when nothing
@@ -73,6 +74,12 @@ expect "POST /api/pump {}"      400 -X POST -H 'content-type: application/json' 
 # factor makes every later reading absurd.
 expect "POST /api/scale/calibrate {}" 400 -X POST -H 'content-type: application/json' \
        -d '{}' "${BASE}/api/scale/calibrate"
+# An OTA payload that is not a firmware image must be refused BEFORE the standby
+# slot is erased. Rejected on the header, so nothing is written and the running
+# image is untouched — safe to run against a live machine.
+expect "POST /api/ota {not an image}" 400 -X POST \
+       -H 'content-type: application/octet-stream' -H 'Expect:' \
+       --data-binary 'this is not a firmware image' "${BASE}/api/ota"
 
 echo "== config patch persists =="
 curl -s -X PATCH -H 'content-type: application/json' \

@@ -61,6 +61,16 @@ resolve_port() {
 
 idf() { "$root/scripts/with-idf.sh" idf.py "$@"; }
 
+# ---- host -------------------------------------------------------------------
+
+# The OTA path talks to the machine over Wi-Fi, not over the wire, so it wants a
+# hostname rather than a serial port. Same default the app and the smoke test
+# use; see docs/03-api.md on why it is philcoino-s3 and not philcoino.
+resolve_host() {
+  HOST="${HOST:-philcoino-s3.local}"
+  info "host: $HOST"
+}
+
 # ---- commands ---------------------------------------------------------------
 
 cmd_web() {
@@ -88,7 +98,15 @@ cmd_flash() {
     info "firmware is untouched; the chip still resets to enter download mode"
     idf -p "$PORT" web-flash
   elif [ "$APP_ONLY" = 1 ]; then
-    step "flashing app partition only"
+    # `idf.py app-flash` writes the DEFAULT app partition, which is ota_0. If an
+    # OTA has left the board booting ota_1, that write lands in a slot nothing
+    # runs — the flash succeeds, the board reboots, and the new code is simply
+    # not there. Erasing otadata first sends the bootloader back to ota_0, which
+    # is the slot we are about to write. Costs one 8 KB erase.
+    step "resetting the boot slot to ota_0"
+    "$root/scripts/with-idf.sh" python -m esptool --chip esp32s3 -p "$PORT" \
+      erase-region 0x10000 0x2000
+    step "flashing app partition only (ota_0)"
     idf -p "$PORT" app-flash
   else
     step "flashing bootloader + partition table + app + web"
@@ -111,6 +129,93 @@ cmd_deploy() {
   else
     info "done — http://philcoino-s3.local/ in a browser, /api/state for JSON"
   fi
+}
+
+# Push the firmware over Wi-Fi. No serial port, no cable, no walk to the bench.
+#
+# App partition only — the web UI still goes over serial with
+# `./pc deploy --web-only`, because the SPIFFS image is not OTA-able.
+cmd_ota() {
+  resolve_host
+  local bin="$root/firmware/build/philcoino.bin"
+
+  cmd_firmware
+  [ -f "$bin" ] || die "no firmware image at $bin"
+
+  # Retried, not a single shot. A .local name can take several seconds to
+  # resolve on the first hit, and one short timeout reports a healthy board as
+  # dead — the same trap scripts/smoke-test.sh documents at its reachability
+  # check. Five attempts before we believe it.
+  local before size
+  before=""
+  for _ in 1 2 3 4 5; do
+    before=$(curl -sf --max-time 6 "http://$HOST/api/ota") && [ -n "$before" ] && break
+    before=""
+  done
+  [ -n "$before" ] \
+    || die "$(printf '%s\n' \
+      "Cannot reach http://$HOST/api/ota." \
+      "" \
+      "  - Is the machine on the network?  curl http://$HOST/api/state" \
+      "  - Running firmware from before OTA existed? It has no /api/ota and no" \
+      "    ota_0/ota_1 slots — flash once over the wire first:  ./pc flash" \
+      "  - Or name the host yourself:  ./pc ota --host 192.168.1.50")"
+  info "now:  $before"
+
+  # Pre-flight the idle check the firmware is about to make anyway. The firmware
+  # is still the authority — this only exists so a busy machine costs one GET
+  # instead of a megabyte uploaded into a 409, which curl reports as a write
+  # failure rather than as the readable error the machine actually sent.
+  #
+  # `|| true` is load-bearing. This script runs under `set -eo pipefail`, so
+  # without it a curl that merely times out — which an mDNS lookup does often
+  # enough — takes the whole script down before the `-n` guard below is even
+  # reached, and does it silently.
+  local mode
+  mode=$(curl -s --max-time 10 "http://$HOST/api/state" \
+         | sed -n 's/.*"mode": *"\([a-z]*\)".*/\1/p') || true
+  if [ -n "$mode" ] && [ "$mode" != "idle" ]; then
+    die "$(printf '%s\n' \
+      "The machine is in '$mode', and an update ends in a reboot." \
+      "" \
+      "  curl -X POST -H 'content-type: application/json' \\" \
+      "       -d '{\"mode\":\"idle\"}' http://$HOST/api/mode")"
+  fi
+
+  size=$(stat -f%z "$bin")
+  step "uploading $size bytes to $HOST"
+  info "the whole API stalls until this finishes — about 10-20 s on Wi-Fi"
+
+  # -H 'Expect:' is NOT optional. curl adds `Expect: 100-continue` for bodies
+  # over 1 MB, esp_http_server never answers it, and curl then waits out its
+  # full second before sending anything. The image is around 950 KB today, so
+  # this is one good commit away from mattering.
+  #
+  # --fail-with-body so a 409 "machine must be idle" is printed rather than
+  # swallowed into a bare exit code.
+  curl --fail-with-body -sS -X POST \
+    -H 'Content-Type: application/octet-stream' \
+    -H 'Expect:' \
+    --data-binary "@$bin" \
+    --max-time 300 \
+    "http://$HOST/api/ota" || die "upload rejected (see the response above)"
+  echo
+
+  step "waiting for the reboot"
+  local after=""
+  for _ in $(seq 1 30); do
+    sleep 2
+    after=$(curl -sf --max-time 6 "http://$HOST/api/ota") && [ -n "$after" ] && break
+    after=""
+  done
+  if [ -z "$after" ]; then
+    warn "the board did not answer within 60 s"
+    warn "if the new image failed to boot, the bootloader reverts on the next"
+    warn "reset — power-cycle it, then check ./pc monitor"
+    exit 1
+  fi
+  info "now:  $after"
+  info "done — http://$HOST/"
 }
 
 cmd_monitor() {
@@ -171,12 +276,12 @@ cmd_menuconfig() {
 
 cmd_erase_web() {
   resolve_port
-  warn "This erases the web partition (0x310000, 2 MB). The API and the machine"
+  warn "This erases the web partition (0x620000, 2 MB). The API and the machine"
   warn "keep working; the UI answers 503 until reflashed. Ctrl-C to abort."
   sleep 3
   step "erasing web partition"
   "$root/scripts/with-idf.sh" python -m esptool --chip esp32s3 -p "$PORT" \
-    erase-region 0x310000 0x200000
+    erase-region 0x620000 0x200000
 }
 
 cmd_clean() {
@@ -221,7 +326,11 @@ ${b}compile only${off}
 ${b}flash only${off}
   flash          bootloader + partition table + app + web
                  --web-only   only the web partition
-                 --app-only   only the app partition
+                 --app-only   only the app partition (resets the boot slot to ota_0)
+
+${b}over the air${off}
+  ota            build the firmware and push it over Wi-Fi — no cable
+                 --host <name>   default philcoino-s3.local
 
 ${b}run and inspect${off}
   monitor        serial monitor
@@ -251,12 +360,18 @@ ${b}notes${off}
   changing app/src, use 'deploy' or 'build', not 'firmware' alone.
 
   Flash over the board's UART BRIDGE port; the native USB port cannot auto-reset.
+
+  'ota' needs the machine IDLE — not brewing, steaming, cooling down or faulted —
+  because it ends in a reboot. It writes the app slot only; the web UI still goes
+  over serial with 'deploy --web-only'. A board flashed before OTA existed has no
+  ota_0/ota_1 slots, so it needs one 'flash' over the wire first.
 HELP
 }
 
 # ---- dispatch ---------------------------------------------------------------
 
 PORT="${PORT:-}"
+HOST="${HOST:-}"
 WEB_ONLY=0
 APP_ONLY=0
 MONITOR=0
@@ -270,6 +385,8 @@ while [ "$#" -gt 0 ]; do
     --monitor)  MONITOR=1 ;;
     --port)     shift; [ -n "${1:-}" ] || die "--port needs a value"; PORT="$1" ;;
     --port=*)   PORT="${1#--port=}" ;;
+    --host)     shift; [ -n "${1:-}" ] || die "--host needs a value"; HOST="$1" ;;
+    --host=*)   HOST="${1#--host=}" ;;
     -h|--help|help) cmd="help" ;;
     --) shift; args+=("$@"); break ;;
     -*) die "Unknown option: $1  (./pc help)" ;;
@@ -295,6 +412,7 @@ case "${cmd:-help}" in
   firmware|fw)         cmd_firmware ;;
   build)               cmd_build ;;
   flash)               cmd_flash ;;
+  ota)                 cmd_ota ;;
   monitor|mon)         cmd_monitor ;;
   dev)                 cmd_dev ;;
   ios)                 cmd_ios ;;

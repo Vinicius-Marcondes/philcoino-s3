@@ -32,6 +32,7 @@ firmware/
       http_api.{c,h}             REST handlers
       ws_telemetry.{c,h}         10 Hz push
       web_ui.c                   serves the web UI out of the `web` partition
+      ota.c                      firmware updates over the LAN, and rollback
       json.{c,h}                 serialise/parse the wire format
     store/
       config.{c,h}               settings struct + clamping — pure
@@ -225,17 +226,70 @@ negotiates flash mode by other means.
 
 ### Partition table
 
-No OTA in the MVP:
+Two app slots, so firmware can be pushed over Wi-Fi:
 
 ```csv
 # Name,     Type, SubType,  Offset,   Size,  Flags
 nvs,        data, nvs,      0x9000,   0x6000,
 phy_init,   data, phy,      0xf000,   0x1000,
-factory,    app,  factory,  0x10000,  3M,
+otadata,    data, ota,      0x10000,  0x2000,
+ota_0,      app,  ota_0,    0x20000,  3M,
+ota_1,      app,  ota_1,    ,         3M,
+web,        data, spiffs,   ,         2M,
 ```
 
-Adding OTA later means inserting an `otadata` partition (`data`, `ota`, `0x2000`) and replacing
-the single `factory` slot with `ota_0`/`ota_1`.
+Resolved offsets: `ota_0` `0x20000`, `ota_1` `0x320000`, `web` `0x620000`. That is 8.125 MB of
+the 16 MB committed, and the app binary is ~950 KB, so each 3 MB slot keeps the headroom the
+single `factory` partition had.
+
+**There is deliberately no `factory` partition.** With one, the bootloader falls back to it
+whenever `otadata` is invalid — so a rollback from `ota_1` would land on whatever was flashed at
+the bench rather than on the firmware that was running an hour ago. With only `ota_0`/`ota_1`,
+a rollback lands on the previous real image.
+
+App partitions must be 64 KB aligned, so `ota_0` starts at `0x20000` and the 56 KB after
+`otadata` is unused. `otadata` itself must be exactly `0x2000` — two sectors, because the
+bootloader keeps two generations and picks the newer valid one.
+
+Three things that follow from this and will otherwise be found the hard way:
+
+- **`nvs` did not move.** Config and Wi-Fi credentials survive the layout change. But the change
+  itself needs one full `./pc flash` over the UART bridge per board; OTA cannot install a new
+  partition table.
+- **`idf.py app-flash` writes `ota_0`**, the default app partition. If an OTA has left the board
+  booting `ota_1`, that write lands in a slot nothing runs — the flash succeeds and the new code
+  simply is not there. `./pc flash --app-only` erases `otadata` first so the bootloader goes back
+  to `ota_0`, which is the slot it is about to write.
+- **`./pc erase-web` moved** with the partition, from `0x310000` to `0x620000`.
+
+### OTA and rollback
+
+`components/api/ota.c` serves `GET`/`POST /api/ota` — see `docs/03-api.md` for the contract. The
+app slot only; the `web` SPIFFS image is still flashed over serial.
+
+`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` means a freshly booted OTA image starts as
+`PENDING_VERIFY` and reverts on the next reset unless it confirms itself.
+`ota_mark_valid()` does that from the **very end of `app_main`**, and the placement is the whole
+mechanism: `config_store_init`, `phal_init`, `machine_start`, `http_api_start`,
+`ws_telemetry_start` and `ota_register` are all `ESP_ERROR_CHECK`-wrapped above it, so an image
+that cannot bring any of them up aborts, resets, and the bootloader restores the previous slot.
+No timer, no soak, no extra code.
+
+The limit is worth stating plainly: this catches a push that does not boot, not a bug that
+appears ten minutes later. Confirming after an N-second soak would catch more, at the cost of a
+new failure mode — a board that boots slowly, or loses power during the soak, reverts a
+perfectly good image.
+
+Two effects of writing flash while the machine runs, both of which the idle requirement on
+`POST /api/ota` is there to make moot:
+
+- **The HTTP server is single-tasked.** For the ~10–20 s of an upload, `/api/state`, the web UI
+  and the `/ws` push all wait. `CONFIG_HTTPD_QUEUE_WORK_BLOCKING` means telemetry blocks rather
+  than dropping frames, and resumes.
+- **Flash writes disable the cache on both cores.** `CONFIG_SPI_FLASH_ERASE_YIELD_DURATION_MS`
+  caps each burst at 20 ms — well inside the 5 s task watchdog — but the 10 ms heater and pump
+  ticks jitter through an upload. The zero-cross handler is `IRAM_ATTR` and installed with
+  `ESP_INTR_FLAG_IRAM` (`ac_dimmer.c`), so it keeps firing through a cache disable regardless.
 
 ---
 

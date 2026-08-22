@@ -7,7 +7,7 @@
 # execs whatever it was given:
 #
 #   scripts/with-idf.sh idf.py build
-#   scripts/with-idf.sh python -m esptool --chip esp32s3 erase-region 0x310000 0x200000
+#   scripts/with-idf.sh python -m esptool --chip esp32s3 erase-region 0x620000 0x200000
 #
 # Override the activate script with IDF_ACTIVATE=/path/to/activate_idf_vX.Y.Z.sh.
 #

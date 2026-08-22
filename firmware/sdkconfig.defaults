@@ -30,6 +30,19 @@ CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# --- OTA rollback ---
+# A freshly booted OTA image starts as PENDING_VERIFY. If it does not call
+# esp_ota_mark_app_valid_cancel_rollback() before the next reset, the bootloader
+# reverts to the slot it came from. ota.c does that at the very END of app_main,
+# so an image that cannot bring up the config store, the HAL, the machine or the
+# HTTP server reverts by itself — every one of those is ESP_ERROR_CHECK-wrapped,
+# and an abort() is a reset.
+#
+# Without this symbol the new image is simply trusted, and a firmware that
+# panics on boot bricks the machine until somebody finds a USB cable. This is a
+# device that heats water; it has to be able to undo a bad push.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
 # --- core split: core 0 = machine control, core 1 = networking ---
 # Wi-Fi driver task defaults to core 0; lwIP defaults to no affinity.
 # NOTE: esp_event_loop_create_default() hardcodes core 0 with no Kconfig escape,

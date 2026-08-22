@@ -370,7 +370,7 @@ meant maintaining `settings.tsx`'s 28 config fields in two places, in a repo who
       control panel and multiplies the file count.
 - [x] **Step 1** — a 2 MB `web` SPIFFS partition in the ~13 MB of flash that was unallocated,
       built and flashed by `spiffs_create_partition_image(... FLASH_IN_PROJECT)`. The app
-      partition's headroom is left alone for a future OTA layout.
+      partition's headroom is left alone for a future OTA layout — which M10 then used.
 - [x] **Step 2** — `components/api/web_ui.c`: mounts the partition read-only and serves it off
       the existing server, gzip-first, with unmatched non-API paths falling back to
       `index.html`. Unmatched `/api/` paths still 404 as JSON.
@@ -410,14 +410,64 @@ client disturbing the other. ✅
 
 ---
 
+## M10 — OTA ✅
+
+Flashing meant unplugging the machine, carrying it to a laptop and finding the UART bridge port
+— the native USB port cannot auto-reset, so it is a real trip, not a cable swap. With the
+firmware working and in daily use, that friction was the thing standing between a small fix and
+actually shipping it.
+
+**The layout was reserved for this in M9.** `factory` becomes `ota_0`/`ota_1` at 3 MB each plus
+an `otadata` selector, `web` slides from `0x310000` to `0x620000`, and `nvs` does not move, so
+calibration survives. One full serial flash per board buys every later update over Wi-Fi.
+
+- [x] **Step 1** — the partition table above, and `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`.
+      No `factory` slot on purpose: with one, an invalid `otadata` sends the bootloader to
+      whatever was flashed at the bench instead of to the firmware that was running an hour ago.
+- [x] **Step 2** — `components/api/ota.c`: `GET /api/ota` reports the running slot and version,
+      `POST /api/ota` takes the raw `.bin` and reboots into it. Registered before the web UI's
+      catch-all, like every other route.
+- [x] **Step 3** — `./pc ota`, which builds and pushes. App slot only; the `web` SPIFFS image
+      still goes over serial with `./pc deploy --web-only`.
+
+### Three things that were not obvious
+
+**An upload is refused unless the machine is idle.** Not because writing the standby slot is
+risky — it is not the slot executing — but because the update ends in a reboot, and a reboot
+mid-extraction drops the pump and the heater in the middle of a shot.
+
+**The image is checked before anything is erased.** `esp_ota_write` validates the magic byte
+itself, but only after `esp_ota_begin` has already erased the slot, so a mistyped
+`--data-binary @web.bin` would destroy the standby image on its way to failing. Reading the
+header out of the first 4 KB — magic byte, app descriptor, `project_name` — costs nothing and
+turns that into a `400` with the slot intact.
+
+**Rollback is a placement decision, not a feature.** `ota_mark_valid()` sits at the very end of
+`app_main`, behind every `ESP_ERROR_CHECK` in the boot path, so an image that cannot start
+storage, the HAL, the machine or the server never reaches it — it aborts, resets, and the
+bootloader restores the previous slot. No timer, no soak. It catches a push that does not boot,
+which is the failure that strands the machine; it does not catch a bug that surfaces ten minutes
+later, and a soak long enough to catch those would revert good images on a slow boot or a power
+blip.
+
+**Done when** a firmware change reaches the machine without a cable, and a deliberately broken
+image reverts itself. ✅
+
+> Cost of the layout: 8.125 MB of 16 MB committed, up from 5.06 MB. The app binary is ~950 KB,
+> so each 3 MB slot is 69% empty.
+
+---
+
 ## Deliberately not on this roadmap
 
-OTA, authentication, TLS, shot history, cloud sync, an Android build, flow sensing, a
-group-head thermocouple, profile sharing.
+Authentication, TLS, shot history, cloud sync, an Android build, flow sensing, a group-head
+thermocouple, profile sharing.
 
-> **Pressure sensing came off this list** once a transducer was actually on hand — see M8. The
-> reasoning below still stands for everything left: none of it is needed to pull good coffee,
-> and M8 only started after M5 had the machine working.
+> **Pressure sensing came off this list** once a transducer was actually on hand — see M8, and
+> **OTA came off it** once the machine was in daily use and the walk to the bench had become the
+> tax on every small fix — see M10. The reasoning below still stands for everything left: none
+> of it is needed to pull good coffee, and neither M8 nor M10 started before M5 had the machine
+> working.
 
 Several of these are good ideas. None of them are needed to pull good coffee, and the previous
 version of this project demonstrated what happens when they get added before the machine works

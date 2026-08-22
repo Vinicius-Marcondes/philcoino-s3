@@ -40,6 +40,7 @@ void app_main(void)
     httpd_handle_t server = NULL;
     ESP_ERROR_CHECK(http_api_start(&server));
     ESP_ERROR_CHECK(ws_telemetry_start(server));
+    ESP_ERROR_CHECK(ota_register(server));
 
     /* LAST, and not error-checked, for two separate reasons.
      *
@@ -54,4 +55,10 @@ void app_main(void)
     (void)web_ui_start(server);
 
     ESP_LOGI(TAG, "ready: http://%s.local/", CONFIG_PHILCOINO_HOSTNAME);
+
+    /* Everything above is up, so an image pushed over the air has proved it
+     * boots. Confirming here cancels the bootloader's rollback; NOT reaching
+     * here — because any ESP_ERROR_CHECK above aborted — is what puts the
+     * previous firmware back on the next reset. See ota.c. */
+    ota_mark_valid();
 }

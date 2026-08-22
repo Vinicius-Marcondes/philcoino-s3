@@ -25,6 +25,22 @@ esp_err_t http_api_start(httpd_handle_t *out);
 /* Registers the /ws route and starts the telemetry push task. */
 esp_err_t ws_telemetry_start(httpd_handle_t server);
 
+/* Registers GET and POST /api/ota — read the running image, or push a new one.
+ *
+ * CALL THIS BEFORE web_ui_start(), like every other route: the catch-all it
+ * registers matches everything, so anything after it is rejected as a
+ * duplicate. See the comment in web_ui.c. */
+esp_err_t ota_register(httpd_handle_t server);
+
+/* Confirms a freshly-booted OTA image so the bootloader stops holding it on
+ * probation. Does nothing when the running image is not PENDING_VERIFY, which
+ * is every boot of a serial-flashed build.
+ *
+ * CALL THIS LAST, after everything else is up. Reaching it is the test: an
+ * image that cannot start the machine or the server never gets here, and the
+ * bootloader reverts to the previous slot. See ota.c. */
+void ota_mark_valid(void);
+
 /* Mounts the `web` SPIFFS partition and registers the wildcard catch-all that
  * serves the web UI, falling back to index.html for client-side routes.
  *
