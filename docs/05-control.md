@@ -336,6 +336,84 @@ ceilings are always armed, in both modes. See the interlock table in
 
 `reset()` runs on every mode change so integral windup from brew does not carry into steam.
 
+### Steam water fill
+
+Gaggiuino calls it **DreamSteam**: while steaming, if boiler pressure is low, run the pump at a
+trickle so the boiler does not run its water level down. Upstream is eight lines in
+`src/functional/just_do_coffee.cpp` → `steamCtrl()`, guarded by a compile-time
+`-DDREAM_STEAM_DISABLED` that bigger-boiler machines set:
+
+```cpp
+if (currentState.smoothedPressure < activeSteamPressure_) setPumpToRawValue(3);
+else setPumpOff();
+```
+
+with `activeSteamPressure_` at 2.0 bar. Boiler hot, pressure low, pump at 3 %. That is all of it.
+
+**Be clear about what it fixes.** Injecting cold water cannot *raise* steam pressure — short
+term it lowers boiler temperature and therefore pressure. What it buys is not running out of
+water: the element stays submerged and there is mass left to boil. On 850 W against
+~2.2 MJ/kg of latent heat, a sag that is heat-limited rather than water-limited gets slightly
+worse for the first seconds. [01-hardware](01-hardware.md) already says steam capacity here is a
+property of the machine.
+
+Ported in `machine/steam_fill.{c,h}`, **off by default**, with four deviations.
+
+**1 — the 2.0 bar threshold is not copied.** It is a saturation-pressure statement about
+upstream's ~155 °C steam setpoint, where saturated steam sits near 4.3 bar gauge. Ours is 130 °C,
+where it sits at **≈1.7 bar** — *below* their trigger. Copied verbatim it would inject into a
+sealed, idle, perfectly happy boiler. `steam_fill_on_bar` is config, defaults to **1.5**, and has
+to be commissioned: read the pressure sealed at setpoint, then with the steam tap open, and put
+the threshold between the two.
+
+**1.5 is a thin margin and that is deliberate.** It leaves 0.2 bar under saturation at a 130 °C
+setpoint. The measured steam hold swings 4.75 °C peak-to-peak, worth roughly ±0.06 bar of
+saturation pressure, so it clears — but it clears at 130 °C and nowhere higher. Raise the steam
+setpoint and this number has to come down with it, not stay put.
+
+| Boiler at 130 °C | Gauge pressure | What it means |
+| --- | --- | --- |
+| Sealed, at setpoint | ~1.7 bar | not steaming — do not inject |
+| Steam tap open | measured, expect 0.5–1.0 | actively steaming — inject |
+
+That pairing is also the whole trick for detecting "the operator is steaming" with no switch to
+read: **hot boiler plus low pressure means the tap is open**, because a sealed boiler at
+temperature sits at its saturation pressure. The temperature half of it is a hard gate
+(`STEAM_FILL_HOT_BAND_C`, 15 °C under setpoint) — without it, a cold boiler also reads low
+pressure and the whole session budget is spent during warm-up.
+
+**2 — the pressure reading is contaminated while the pump runs.** The transducer is teed into
+the pipe between pump and boiler, so during an injection it reads pump discharge, not boiler
+pressure. A bare `if (pressure < threshold)` trips its own trigger and chatters at the control
+rate, delivering nothing. So injection is a **dose then settle** cycle: pump for
+`steam_fill_dose_s`, then hold off for `STEAM_FILL_SETTLE_MS` (2 s) and only re-evaluate on a
+pump-free reading. Nothing the reading says can end a dose; only the clock and the budget can.
+
+**3 — the dose percentage bypasses `config_resolve_pump_pct()`.** `pump_min_pct` is 50 and that
+helper raises anything non-zero up to it, which would turn a 3 % trickle into a 50 % flush.
+`pump_task`'s overpressure taper floors sub-minimum percentages to zero for the same reason, so
+`ctrl_task` publishes `min_pct = 0` for the duration of a dose. This is the open question in
+[M8](06-roadmap.md#m8--pressure) being answered in the affirmative: the 50 % floor describes a
+**phase-angle** failure mode, and under PSM a low percentage is fewer *full-energy* strokes
+rather than weak ones. 3 % is ~1.8 strokes/s, about 0.4 ml/s.
+
+**4 — a bounded session budget, which upstream does not have.** There is no water-level sensor
+and no tank sensor on this machine, so nothing else stops the pump emptying the tank into a
+boiler that is boiling it away. `steam_fill_max_s` caps cumulative dose time per steam session;
+when it is spent, injection latches off until the mode changes. Deliberately **not** a fault —
+steaming carries on, unassisted.
+
+One upstream condition is dropped: their `temperature > setpoint ⇒ everything off` would forbid
+injecting exactly while the PID holds *at* setpoint, which is when steaming happens. The
+temperature gate here is a floor, not a window; the 140 °C ceilings and the overpressure
+interlock in `safety.c` stand in for their `steamThreshold_` cut.
+
+Two behaviours it deliberately does **not** change. The `steam_forgotten` dwell still fires at
+10 minutes in steam mode — injection does not reset it, and a ten-minute steam session is a
+mistake whether or not the boiler is being topped up. And losing the transducer stops injection
+dead, with no timer fallback: a bare timer pumping into a vessel that may be sealed is how you
+overpressurise.
+
 ---
 
 ## Pump: PSM
@@ -430,6 +508,15 @@ separately MIT (`denyssene/SimpleKalmanFilter`).
 A vibratory pump against a puck is badly served by integral action: puck resistance changes
 throughout the shot, so an integrator spends the whole extraction chasing a plant that keeps
 moving. What Gaggiuino does instead is **model the pump** and use that model as feed-forward.
+
+### Pressure calibration at the group
+
+The electrical conversion first turns ADC millivolts into bar using `pressure_offset_mv` and
+`pressure_scale_mv_bar`, then filters the result. `pressure_offset_bar` is added to that final
+number before **every** downstream consumer sees it. The current machine needs `-1.0`: 6 bar at
+the transducer is 5 bar at the group. It is persisted and writable through `/api/config`, so a
+future measurement can replace it without rebuilding. The correction is additive: a sensor
+reading of 6 with an offset of -1 reports and controls at 5 bar.
 
 ```
 diff = target - pressure

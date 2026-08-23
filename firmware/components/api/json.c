@@ -64,6 +64,11 @@ char *json_telemetry(const machine_snapshot_t *s)
                             round_to(s->pressure_target_bar, 2));
     /* MODELLED from stroke count, not measured — see machine.h. */
     cJSON_AddNumberToObject(root, "pump_flow_mls", round_to(s->pump_flow_mls, 2));
+    /* Steam water fill. True only while the pump is actually dosing, which is
+     * under half the time even when the feature is working — the rest is the
+     * settle window. steam_fill_s is the session budget already used. */
+    cJSON_AddBoolToObject(root, "steam_fill", s->steam_fill);
+    cJSON_AddNumberToObject(root, "steam_fill_s", round_to(s->steam_fill_s, 1));
 
     cJSON *shot = cJSON_AddObjectToObject(root, "shot");
     if (shot != NULL) {
@@ -130,11 +135,17 @@ char *json_config(const philcoino_config_t *c)
                             round_to(c->pressure_offset_mv, 1));
     cJSON_AddNumberToObject(root, "pressure_scale_mv_bar",
                             round_to(c->pressure_scale_mv_bar, 2));
+    cJSON_AddNumberToObject(root, "pressure_offset_bar",
+                            round_to(c->pressure_offset_bar, 2));
     cJSON_AddNumberToObject(root, "preinfusion_bar",   round_to(c->preinfusion_bar, 2));
     cJSON_AddNumberToObject(root, "extract_bar",       round_to(c->extract_bar, 2));
     cJSON_AddNumberToObject(root, "pump_flow_at_zero", round_to(c->pump_flow_at_zero, 4));
     cJSON_AddNumberToObject(root, "soak_s",            round_to(c->soak_s, 2));
     cJSON_AddNumberToObject(root, "soak_bar",          round_to(c->soak_bar, 2));
+    cJSON_AddNumberToObject(root, "steam_fill_pct",    (double)c->steam_fill_pct);
+    cJSON_AddNumberToObject(root, "steam_fill_on_bar", round_to(c->steam_fill_on_bar, 2));
+    cJSON_AddNumberToObject(root, "steam_fill_dose_s", round_to(c->steam_fill_dose_s, 2));
+    cJSON_AddNumberToObject(root, "steam_fill_max_s",  round_to(c->steam_fill_max_s, 1));
 
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -197,11 +208,16 @@ esp_err_t json_apply_config_patch(const char *body, philcoino_config_t *cfg)
     patch_f(root,  "pid_steam_kd",     &cfg->pid_steam_kd);
     patch_f(root,  "pressure_offset_mv",    &cfg->pressure_offset_mv);
     patch_f(root,  "pressure_scale_mv_bar",  &cfg->pressure_scale_mv_bar);
+    patch_f(root,  "pressure_offset_bar",     &cfg->pressure_offset_bar);
     patch_f(root,  "preinfusion_bar",        &cfg->preinfusion_bar);
     patch_f(root,  "extract_bar",            &cfg->extract_bar);
     patch_f(root,  "pump_flow_at_zero",      &cfg->pump_flow_at_zero);
     patch_f(root,  "soak_s",                 &cfg->soak_s);
     patch_f(root,  "soak_bar",               &cfg->soak_bar);
+    patch_u8(root, "steam_fill_pct",         &cfg->steam_fill_pct);
+    patch_f(root,  "steam_fill_on_bar",      &cfg->steam_fill_on_bar);
+    patch_f(root,  "steam_fill_dose_s",      &cfg->steam_fill_dose_s);
+    patch_f(root,  "steam_fill_max_s",       &cfg->steam_fill_max_s);
     patch_i32(root, "scale_offset",    &cfg->scale_offset);
 
     cJSON_Delete(root);

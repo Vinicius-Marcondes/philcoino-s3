@@ -53,6 +53,15 @@ target_include_directories(test_safety PRIVATE ${MACHINE_DIR}/include ${STORE_DI
 target_link_libraries(test_safety PRIVATE m)
 add_test(NAME safety COMMAND test_safety)
 
+add_executable(test_steam_fill
+    test_steam_fill.c
+    ${MACHINE_DIR}/steam_fill.c
+    ${STORE_DIR}/config.c
+)
+target_include_directories(test_steam_fill PRIVATE ${MACHINE_DIR}/include ${STORE_DIR}/include)
+target_link_libraries(test_steam_fill PRIVATE m)
+add_test(NAME steam_fill COMMAND test_steam_fill)
+
 add_executable(test_pid
     test_pid.c
     ${MACHINE_DIR}/temp_pid.c

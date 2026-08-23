@@ -172,6 +172,43 @@ void config_set_defaults(philcoino_config_t *cfg)
      * means the pump idles through the dwell, which is the point of it. */
     cfg->soak_s   = 4.0f;
     cfg->soak_bar = 0.0f;
+
+    /* Measured against the group gauge: the converted transducer reading is
+     * one bar high, so 6 reported by the sensor is 5 at the group. This is a
+     * signed addition after electrical calibration, not a replacement for the
+     * 0-bar millivolt offset above. */
+    cfg->pressure_offset_bar = -1.0f;
+
+    /* Steam water fill OFF, for the same reason the pressure targets above are
+     * off: a machine gaining this firmware must steam exactly the way it
+     * steamed before until someone deliberately enables it. This one runs a
+     * pump into a boiler at 130 C with no level sensor anywhere in the system,
+     * so it is the last feature that should arm itself on first boot.
+     *
+     * The thresholds below are only sane STARTING points; steam_fill_on_bar in
+     * particular has to be measured on the machine, because it is a statement
+     * about saturation pressure at the steam setpoint.
+     *
+     * Gaggiuino's activeSteamPressure_ is 2.0 bar and CANNOT be copied. That
+     * number belongs to their ~155 C steam setpoint, where saturated steam sits
+     * near 4.3 bar gauge. Ours is 130 C, where it sits at ~1.7 — BELOW their
+     * trigger — so 2.0 here would inject into a sealed, idle, perfectly happy
+     * boiler. The default has to sit between "sealed at setpoint" and "tap open
+     * and steaming"; commissioning replaces it with the measured pair.
+     *
+     * 1.5 is the operator's figure and the margin is THIN — 0.2 bar under
+     * saturation at a 130 C setpoint. The measured steam hold swings 4.75 C
+     * peak-to-peak (see docs/06-roadmap.md), which is about +/-0.06 bar of
+     * saturation pressure, so it clears — but only just, and only at 130. Raise
+     * the setpoint and this needs lowering, not leaving. If it ever fires on a
+     * sealed boiler, this is the number to drop. */
+    cfg->steam_fill_pct     = 0;
+    cfg->steam_fill_on_bar  = 1.5f;
+    cfg->steam_fill_dose_s  = 1.5f;
+    /* 60 s of cumulative pump-on is ~24 ml at 3 %, ~48 ml at 6 %, against a
+     * ~100 ml boiler. Enough to matter, small enough that a stuck trigger or a
+     * dry tank cannot run unattended. */
+    cfg->steam_fill_max_s   = 60.0f;
 }
 
 void config_clamp(philcoino_config_t *cfg)
@@ -230,6 +267,9 @@ void config_clamp(philcoino_config_t *cfg)
     cfg->pressure_scale_mv_bar = clampf(cfg->pressure_scale_mv_bar,
                                         PHILCOINO_PRESSURE_SCALE_MIN_MV_BAR,
                                         PHILCOINO_PRESSURE_SCALE_MAX_MV_BAR);
+    cfg->pressure_offset_bar = clampf(cfg->pressure_offset_bar,
+                                      -PHILCOINO_PRESSURE_OFFSET_ABS_MAX_BAR,
+                                      PHILCOINO_PRESSURE_OFFSET_ABS_MAX_BAR);
 
     /* 0 stays 0 — it is the off sentinel, not a low target. */
     cfg->preinfusion_bar = clampf(cfg->preinfusion_bar, 0.0f, PHILCOINO_TARGET_BAR_MAX);
@@ -239,6 +279,18 @@ void config_clamp(philcoino_config_t *cfg)
     cfg->pump_flow_at_zero = clampf(cfg->pump_flow_at_zero,
                                     PHILCOINO_FLOW_AT_ZERO_MIN,
                                     PHILCOINO_FLOW_AT_ZERO_MAX);
+
+    /* NOT config_resolve_pump_pct() — that raises anything non-zero to
+     * pump_min_pct, which is 50 and is exactly what this field exists to sit
+     * below. Only the cap applies; 0 stays 0 as the off sentinel. */
+    cfg->steam_fill_pct    = clampu8(cfg->steam_fill_pct, 0, cfg->pump_cap_pct);
+    cfg->steam_fill_on_bar = clampf(cfg->steam_fill_on_bar, 0.0f,
+                                    PHILCOINO_TARGET_BAR_MAX);
+    cfg->steam_fill_dose_s = clampf(cfg->steam_fill_dose_s,
+                                    PHILCOINO_STEAM_FILL_DOSE_MIN_S,
+                                    PHILCOINO_STEAM_FILL_DOSE_MAX_S);
+    cfg->steam_fill_max_s  = clampf(cfg->steam_fill_max_s, 0.0f,
+                                    PHILCOINO_STEAM_FILL_MAX_S);
 }
 
 uint8_t config_resolve_pump_pct(const philcoino_config_t *cfg, int pct)

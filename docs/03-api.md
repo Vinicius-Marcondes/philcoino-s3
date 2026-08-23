@@ -79,9 +79,14 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
   "pid_steam_kd": 0.80,
   "pressure_offset_mv": 250.0,
   "pressure_scale_mv_bar": 145.03,
+  "pressure_offset_bar": -1.0,
   "preinfusion_bar": 3.0,
   "extract_bar": 9.0,
-  "pump_flow_at_zero": 0.2225
+  "pump_flow_at_zero": 0.2225,
+  "steam_fill_pct": 0,
+  "steam_fill_on_bar": 1.5,
+  "steam_fill_dose_s": 1.5,
+  "steam_fill_max_s": 60.0
 }
 ```
 
@@ -104,11 +109,16 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | `pid_steam_kp/ki/kd` | PID gains used in **steam mode**, separate from the brew set. Only `kd` differs, and it is **double** the brew value: steam overshoot is stored-energy coast, and derivative action is what cuts the heater early enough to absorb it. See [05-control](05-control.md). |
 | `stop_lead_g` | Stop this many grams early to account for drip after shutoff. **Defaults to 2.0**, measured with a puck — see [the drip allowance](#the-drip-allowance). |
 | `pressure_offset_mv` | Millivolts at the ADC pin at 0 bar. Nominally **250** — the sensor's 0.5 V live zero through a 2:1 divider. Trim it from `pressure_mv` with the machine at rest. |
+| `pressure_offset_bar` | Signed correction **added after** the electrical conversion and filter. This machine's transducer reads 6 bar when the group gauge reads 5, so it defaults to **−1.0**. It is writable and clamped to ±2 bar; use −1.0 for a one-bar high reading. |
 | `preinfusion_bar` | Target pressure during preinfusion. **0 means off** — that phase runs open-loop on `preinfusion_pct` instead. Sentinel rather than a flag, matching `preinfusion_s`. |
 | `soak_bar` | Target pressure during the soak. **0 — the default — means the pump is simply OFF for the duration**, which is the usual choice and the point of the phase. Above 0 it holds that pressure instead, keeping the puck loaded while it wets. Same sentinel and same cap as the two below. |
 | `extract_bar` | Target pressure during extraction. **0 means off** → `extract_pct`. **Both default to 0**: a machine gaining this firmware keeps pulling exactly the shots it pulled before until someone enables the loop. Capped at 10, which is where the overpressure taper begins. |
 | `pump_flow_at_zero` | Millilitres the pump delivers per stroke at 0 bar. **Per-pump, and the flow model is meaningless without it.** Ships as Gaggiuino's ULKA figure of 0.2225 — a placeholder, not a calibration. Range 0.210–0.310. |
 | `pressure_scale_mv_bar` | Millivolts at the ADC pin per bar. Nominally **145.03** — 4000 mV over 13.79 bar, halved by the divider. Trim it from the *measured* resistors: `290.06 × R2/(R1+R2)`. Neither constant needs a reference gauge. |
+| `steam_fill_pct` | **Steam water fill** — Gaggiuino's DreamSteam, see [05-control](05-control.md#steam-water-fill). Pump power for one injection while steaming. **0 means off, and 0 is the default.** Deliberately allowed *below* `pump_min_pct` and clamped only against `pump_cap_pct`: under cycle-skipping a low percentage is fewer full-energy strokes rather than weak ones, so 3 % is a real ~0.4 ml/s trickle. Upstream's value is 3. |
+| `steam_fill_on_bar` | Inject when the **settled** pressure is below this. **Must be measured, not copied.** It is a statement about saturation pressure at your steam setpoint: at 130 °C a sealed boiler sits near 1.7 bar, so Gaggiuino's 2.0 — which belongs to their ~155 °C setpoint — would inject into an idle machine. Read the pressure sealed at setpoint, then with the steam tap open, and set this between the two. Defaults to **1.5**, which leaves only ~0.2 bar under saturation at a 130 °C setpoint — a thin margin, and the first number to drop if injection ever fires on a sealed boiler. Capped at 10. |
+| `steam_fill_dose_s` | How long one injection runs. Each dose is followed by a fixed 2 s settle window, because the transducer sits between pump and boiler and reads pump *discharge* while the pump runs. Default **1.5**, range 0.2–5.0. |
+| `steam_fill_max_s` | Cumulative pump-on budget for one steam session, reset on leaving steam mode. Upstream has no such bound; this machine has **no water-level sensor**, so nothing else stops the pump emptying the tank into a boiler that is boiling it away. When spent, injection stops for the rest of the session — steaming continues, and this is **not** a fault. Default **60**, capped at 180. |
 
 ### `PATCH /api/config`
 
@@ -283,6 +293,12 @@ to a 100 ml single boiler.
 Manual pump power, for flushing and for testing. Clamped to `pump_cap_pct`. Ignored during an
 active shot, which owns the pump — ignored by the machine rather than rejected here, so a
 request racing the end of a shot cannot slip between the two checks.
+
+Ignored for the same reason during a **cooldown**, and in **steam mode when `steam_fill_pct` is
+non-zero** — the fill cycle re-asserts the pump every control tick, so a manual percentage would
+be overwritten within 250 ms and only look like it worked. With the fill off, which is the
+default, manual pumping in steam works normally; that is what commissioning
+`steam_fill_on_bar` needs.
 
 ### `POST /api/heater`
 
@@ -478,6 +494,8 @@ is purged when an eighteenth connects.
   "pressure_mv": 1551,
   "pressure_target_bar": 9.0,
   "pump_flow_mls": 2.14,
+  "steam_fill": false,
+  "steam_fill_s": 0.0,
   "shot": {
     "active": true,
     "phase": "extracting",
@@ -510,9 +528,11 @@ is purged when an eighteenth connects.
 | `pump_pct` | int | Current pump power |
 | `weight_g` | float | Filtered scale reading |
 | `flow_gs` | float | Grams per second, derived |
-| `pressure_bar` | float \| null | Line pressure at the pump outlet. **`null` when the transducer is not reporting** — disconnected, unpowered, or the divider has failed. Null rather than 0, because 0 bar is a legitimate reading on an idle machine and a numeric fallback could not be told apart from a working sensor at rest. A missing sensor is a **state, not a fault**: the machine keeps running open-loop and no banner is raised. |
+| `pressure_bar` | float \| null | Final pressure after the persisted signed `pressure_offset_bar` correction. It is the value used by pressure control, flow, taper and safety. **`null` when the transducer is not reporting** — disconnected, unpowered, or the divider has failed. Null rather than 0, because 0 bar is a legitimate reading on an idle machine and a numeric fallback could not be told apart from a working sensor at rest. A missing sensor is a **state, not a fault**: the machine keeps running open-loop and no banner is raised. |
 | `pressure_target_bar` | float | What the pump loop is holding to, for whichever phase `shot.phase` reports. **0 means open loop** — no shot running, or that phase has no target. Note it reads 0 on both sides of a default soak, which is why `shot.phase` exists rather than leaving a client to infer the profile from this. |
 | `pump_flow_mls` | float | Millilitres per second, **modelled** from the pump's stroke count and the pressure, not measured — there is no flowmeter. It is what the controller runs on; do not present it as a gauge. |
+| `steam_fill` | bool | **True only while the pump is actually injecting** during steam. False most of the time even when the feature is working, because every dose is followed by a settle window. Always false when `steam_fill_pct` is 0. |
+| `steam_fill_s` | float | Seconds of pump-on already spent from this steam session's budget (`steam_fill_max_s`). Resets on leaving steam mode. **Steps at the end of each dose** rather than ramping through one — the credit is booked when the dose finishes. |
 | `pressure_mv` | int | Millivolts at the ADC pin, uncorrected. For calibrating the two constants above, the same job `brew_raw_c` does for the temperature offsets. **Always present, even when `pressure_bar` is null** — it is what tells you why the reading is being rejected. Under 150 or over 2400 mV is outside what a working sensor can produce. |
 | `shot.active` | bool | Whether an extraction is running |
 | `shot.phase` | string | Where the shot is in the profile: `idle`, `preinfusion`, `soak`, `extracting`, or `done`. The soak is the one worth naming on screen — the pump is off and the pressure is falling on purpose, which from outside is indistinguishable from a machine that has stopped. |

@@ -175,5 +175,9 @@ reimplementation. Gaggiuino is licensed **CC BY-NC 4.0**: attribution required, 
 use only. The ported files are `firmware/components/machine/pump_pressure.{c,h}` and they
 carry the same notice.
 
+The steam water fill (M12) is ported from the same project — their **DreamSteam**, in
+`src/functional/just_do_coffee.cpp`. `firmware/components/machine/steam_fill.{c,h}` carry the
+notice too, and record the four places this machine forced a change.
+
 The one-dimensional Kalman filter it depends on is a port of
 [SimpleKalmanFilter](https://github.com/denyssene/SimpleKalmanFilter) (MIT).

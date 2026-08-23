@@ -195,6 +195,17 @@ export default function Settings() {
     if (cfg && cfg.preinfusion_bar > 0) setLastPreinfusionBar(cfg.preinfusion_bar);
   }, [cfg?.preinfusion_bar]);
 
+  /* Steam water fill, same sentinel again: a percentage of 0 is the off switch.
+   * The remembered default is 3, which is Gaggiuino's raw value — and note it
+   * is deliberately BELOW pump_min_pct. Under cycle-skipping a low percentage
+   * is fewer full-energy strokes rather than weak ones, so it is a real
+   * trickle rather than the buzz that minimum exists to avoid. */
+  const fillOn = (cfg?.steam_fill_pct ?? 0) > 0;
+  const [lastFillPct, setLastFillPct] = useState(3);
+  useEffect(() => {
+    if (cfg && cfg.steam_fill_pct > 0) setLastFillPct(cfg.steam_fill_pct);
+  }, [cfg?.steam_fill_pct]);
+
 
   return (
     <Screen>
@@ -365,6 +376,14 @@ export default function Settings() {
             onCommit={commit("pressure_scale_mv_bar")}
             suffix="mV/bar"
           />
+          <Field
+            label="Pressure offset"
+            hint="Added after the electrical conversion. If the sensor reads 6 bar and the group gauge reads 5, set -1.0. The corrected value drives pressure control and telemetry."
+            value={cfg?.pressure_offset_bar}
+            onCommit={commit("pressure_offset_bar")}
+            suffix="bar"
+            signed
+          />
         </Card>
 
         <Card>
@@ -383,6 +402,59 @@ export default function Settings() {
             onCommit={() => undefined}
             editable={false}
             suffix="%"
+          />
+        </Card>
+
+        <Card>
+          <Text style={[s.h, { color: t.text }]}>Steam water fill</Text>
+          <Text style={[s.hint, { color: t.dim }]}>
+            While steaming, injects a trickle of water so a 100 ml boiler does not run its
+            level down. It cannot raise steam pressure — cold water lowers it briefly — what it
+            buys is keeping the element submerged and having water left to boil.
+          </Text>
+          {noSensor ? (
+            <Text style={[s.hint, { color: t.dim }]}>
+              No transducer reading right now, so nothing will be injected. The trigger is a
+              pressure reading and there is deliberately no timer fallback.
+            </Text>
+          ) : null}
+          <Toggle
+            label="Water fill"
+            hint="Off by default. Set the threshold below before turning it on."
+            value={fillOn}
+            onChange={(on) => patch({ steam_fill_pct: on ? lastFillPct || 3 : 0 })}
+          />
+          <Field
+            label="Fill power"
+            hint="Deliberately below the pump minimum: cycle-skipping makes this fewer full strokes, not weak ones. 3 % is about 0.4 ml/s. Gaggiuino uses 3."
+            value={cfg?.steam_fill_pct}
+            onCommit={commit("steam_fill_pct")}
+            editable={fillOn}
+            suffix="%"
+          />
+          <Field
+            label="Inject below"
+            hint="MEASURE THIS. Read the pressure sealed at steam setpoint (about 1.7 bar at 130 °C), then with the steam tap open, and put this between the two. The 1.5 default leaves only 0.2 bar of margin under that — lower it if injection starts on a sealed boiler, and lower it again if you raise the steam setpoint."
+            value={cfg?.steam_fill_on_bar}
+            onCommit={commit("steam_fill_on_bar")}
+            editable={fillOn}
+            suffix="bar"
+          />
+          <Field
+            label="Dose"
+            hint="How long each injection runs. Followed by a fixed settle window, because the transducer sits between pump and boiler and reads pump discharge while the pump runs."
+            value={cfg?.steam_fill_dose_s}
+            onCommit={commit("steam_fill_dose_s")}
+            editable={fillOn}
+            suffix="s"
+          />
+          <Field
+            label="Session budget"
+            hint="Total pump-on time per steam session. There is no water level sensor on this machine — when the budget is spent, injection stops and steaming carries on without it."
+            value={cfg?.steam_fill_max_s}
+            onCommit={commit("steam_fill_max_s")}
+            editable={fillOn}
+            suffix="s"
           />
         </Card>
 

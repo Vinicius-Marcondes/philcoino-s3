@@ -17,6 +17,7 @@
 #include "safety.h"
 #include "scale_filter.h"
 #include "shot.h"
+#include "steam_fill.h"
 #include "temp_controller.h"
 #include "temp_pid.h"   /* pid_headroom_limit() — the pressure taper reuses it */
 
@@ -129,6 +130,7 @@ typedef struct {
     float   target_bar;     /* 0 == open loop, the off sentinel               */
     float   offset_mv;
     float   scale_mv_bar;
+    float   offset_bar;     /* applied after pressure conversion and filtering */
     float   flow_at_zero;
 } pump_cmd_t;
 
@@ -138,7 +140,7 @@ static uint32_t           s_pump_cmd_ms;    /* deadman stamp */
 /* Published by pump_task, consumed by ctrl_task for telemetry and safety. */
 static bool               s_pressure_ok;
 static int                s_pressure_mv;
-static float              s_pressure_bar;   /* smoothed */
+static float              s_pressure_bar;   /* smoothed, pressure offset applied */
 static float              s_pump_flow_mls;  /* modelled from stroke count */
 static uint8_t            s_pump_applied_pct;
 
@@ -292,6 +294,15 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                 ESP_LOGW(TAG, "pump command ignored: cooling down");
                 break;
             }
+            /* And steam owns it too, once the water fill is enabled — the dose
+             * cycle re-asserts every tick, so a manual percentage would be
+             * overwritten within 250 ms and only look like it worked. With the
+             * feature off (the default) manual pumping in steam still works,
+             * which is what commissioning the thresholds needs. */
+            if (*mode == MACHINE_MODE_STEAM && s_cfg.steam_fill_pct > 0) {
+                ESP_LOGW(TAG, "pump command ignored: steam water fill owns the pump");
+                break;
+            }
             *pump_pct = config_resolve_pump_pct(&s_cfg, cmd->pump_pct);
             break;
 
@@ -405,6 +416,11 @@ static void ctrl_task(void *arg)
      * the first sensor reading so a reboot with a hot boiler does not fault. */
     bool           hot_latch     = false;
     bool           first_tick    = true;
+
+    /* Steam water fill. Local to this task, like the shot: nothing outside it
+     * may advance a dose. */
+    steam_fill_t   fill;
+    steam_fill_reset(&fill);
 
     shot_state_t   shot          = { .phase = SHOT_IDLE, .temp_ok = true };
     const char    *shot_last_end = "none";
@@ -626,6 +642,25 @@ static void ctrl_task(void *arg)
             }
         }
 
+        /* Steam water fill owns the pump in steam mode, exactly as cooldown
+         * owns it above — and is resolved here, before the controller block, so
+         * a dose is visible to the PID's feed-forward on the same tick rather
+         * than one tick late.
+         *
+         * Called unconditionally: it needs the mode-change tick to end the
+         * session and clear the budget, and it returns 0 for every mode that is
+         * not steam. */
+        uint8_t fill_pct = steam_fill_update(&fill, &s_cfg, now_ms,
+                                             mode == MACHINE_MODE_STEAM,
+                                             pressure_ok, pressure_bar,
+                                             steam_c, s_cfg.steam_setpoint_c);
+        if (mode == MACHINE_MODE_STEAM && s_cfg.steam_fill_pct > 0) {
+            /* NOT config_resolve_pump_pct() — see steam_fill.h, deviation 3.
+             * That helper would raise a 3 % trickle to pump_min_pct, which is
+             * 50, and flush the boiler instead of topping it up. */
+            pump_pct = fill_pct;
+        }
+
         const float setpoint = active_setpoint(mode, &s_cfg);
         duty = 0.0f;
 
@@ -666,6 +701,11 @@ static void ctrl_task(void *arg)
         if (mode == MACHINE_MODE_FAULT) {
             duty       = 0.0f;
             pump_pct   = 0;
+            /* A dose in flight is over. The next tick resets the session
+             * anyway — the mode is no longer steam — but telemetry and the
+             * min_pct override both key off this, and neither may claim the
+             * pump is dosing on the tick a fault landed. */
+            fill_pct   = 0;
             /* Disarm the loop as well as zeroing the percentage. Leaving a
              * target armed would have pump_task go straight back to driving
              * the pump toward it on the next tick, since closed loop ignores
@@ -683,11 +723,18 @@ static void ctrl_task(void *arg)
          * the dimmer's deadman, defeating it. */
         portENTER_CRITICAL(&s_lock);
         s_pump_cmd.pct          = pump_pct;
-        s_pump_cmd.min_pct      = s_cfg.pump_min_pct;
+        /* Deviation 3 again, at the other end. pump_task floors anything under
+         * min_pct to zero after its overpressure taper, which would silently
+         * discard the whole dose. The floor exists because the ULKA buzzes
+         * without pumping below 50 % under PHASE-ANGLE control; under PSM a low
+         * percentage is fewer FULL-energy strokes, which is exactly what a
+         * trickle should be. */
+        s_pump_cmd.min_pct      = (fill_pct > 0) ? 0 : s_cfg.pump_min_pct;
         s_pump_cmd.cap_pct      = s_cfg.pump_cap_pct;
         s_pump_cmd.target_bar   = target_bar;
         s_pump_cmd.offset_mv    = s_cfg.pressure_offset_mv;
         s_pump_cmd.scale_mv_bar = s_cfg.pressure_scale_mv_bar;
+        s_pump_cmd.offset_bar   = s_cfg.pressure_offset_bar;
         s_pump_cmd.flow_at_zero = s_cfg.pump_flow_at_zero;
         s_pump_cmd_ms           = (uint32_t)(now / 1000);
         portEXIT_CRITICAL(&s_lock);
@@ -726,6 +773,8 @@ static void ctrl_task(void *arg)
         s_snap.pressure_bar   = pressure_bar;
         s_snap.pressure_target_bar = target_bar;
         s_snap.pump_flow_mls  = pump_flow;
+        s_snap.steam_fill     = (fill_pct > 0);
+        s_snap.steam_fill_s   = steam_fill_spent_s(&fill);
         s_snap.shot_active     = shot_active(&shot);
         /* Gated on SHOT_IDLE, not on shot_active(), so the three clocks survive
          * the end of the shot exactly as shot_delivered_g and shot_net_g below
@@ -897,7 +946,14 @@ static void pump_task(void *arg)
             sensor.pressure_change_bar_s =
                 (dt > 0.0f) ? (sm - prev_smoothed_bar) / dt : 0.0f;
             prev_smoothed_bar   = sm;
-            sensor.pressure_bar = sm;
+            /* The group gauge is one bar below this transducer on this
+             * machine. Apply the persisted signed correction only after the
+             * electrical calibration and filter, so every downstream pressure
+             * user sees the same final number: control, flow, taper, safety
+             * and telemetry. The derivative is unchanged by a constant offset,
+             * and retaining the filtered raw value above prevents a config
+             * PATCH from looking like a physical pressure ramp. */
+            sensor.pressure_bar = sm + cmd.offset_bar;
         } else {
             /* Re-prime rather than hold the last value. A sensor that comes
              * back after being unplugged would otherwise show up as one

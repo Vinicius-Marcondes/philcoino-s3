@@ -287,6 +287,21 @@ sensor OUT ──┬── R1 10k ──┬── R2 10k ── GND
 | Thevenin impedance | 5 kΩ. Higher than the ADC likes alone; the 100 nF is what makes it fine, supplying the sample-and-hold's charge |
 | Divider open-circuit (R2 fails) | pin sees 5 V through 10 kΩ = ~140 µA into the clamp diode. Survivable, and gentler than a lower-value divider would be |
 
+#### Where it is teed in, and what that costs
+
+The transducer sits in the pipe **between the pump and the boiler, just before the boiler**.
+Two consequences, and the second one is not obvious:
+
+- With the pump off it reads **boiler** pressure, which is what makes steam-side features
+  possible at all — a sealed boiler at 130 °C should read ≈1.7 bar gauge, its saturation
+  pressure. *Confirm this before trusting it*: if a check valve sits between the tee and the
+  boiler, it will read ~0 while steaming instead.
+- With the pump **running** it reads pump **discharge**, not boiler pressure. Any control that
+  is triggered by a low reading and responds by running the pump will therefore trip its own
+  trigger. That is exactly what forces the dose-then-settle cycle in the steam water fill — see
+  [05-control](05-control.md#steam-water-fill) — and it applies to anything else built on this
+  reading with the pump in the loop.
+
 Three things worth knowing:
 
 - **Mount the divider at the ESP32 end, not at the sensor.** The long run is then driven by the

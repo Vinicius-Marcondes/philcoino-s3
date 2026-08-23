@@ -138,6 +138,15 @@ export default function Live() {
           <Text style={[s.secondary, { color: mode === "steam" ? state.hot : t.dim }]}>
             {n(tel?.steam_c, 1)} °C steam
           </Text>
+          {/* Only while steaming, and only when the feature is on: a session
+              budget of 0 s used means it has not been enabled. The pump reads
+              3 % on the bar below during a dose, which is easy to miss. */}
+          {mode === "steam" && (cfg?.steam_fill_pct ?? 0) > 0 ? (
+            <Text style={[s.secondary, { color: tel?.steam_fill ? t.accent : t.dim }]}>
+              {tel?.steam_fill ? "filling" : "fill idle"} · {n(tel?.steam_fill_s, 0)} of{" "}
+              {n(cfg?.steam_fill_max_s, 0)} s used
+            </Text>
+          ) : null}
         </Card>
 
         <Card>

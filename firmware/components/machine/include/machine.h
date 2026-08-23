@@ -72,6 +72,15 @@ typedef struct {
      * which is what Gaggiuino does with it; do not present it as a gauge. */
     float          pump_flow_mls;
 
+    /* Steam water fill (DreamSteam). steam_fill is true only while the pump is
+     * actually dosing, which is a fraction of the time even when the feature is
+     * working — see steam_fill.h for the dose/settle cycle. steam_fill_s is the
+     * session budget already used, so a client can show how much is left before
+     * injection stops helping. Both read 0/false whenever the feature is off,
+     * which is the default. */
+    bool           steam_fill;
+    float          steam_fill_s;
+
     bool           shot_active;
     /* Which phase the shot is in: "idle", "preinfusion", "soak", "extracting"
      * or "done". The only outward sign of the profile — before this existed a

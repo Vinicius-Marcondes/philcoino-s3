@@ -33,6 +33,7 @@
 #define PHILCOINO_PRESSURE_OFFSET_MAX_MV    1500.0f
 #define PHILCOINO_PRESSURE_SCALE_MIN_MV_BAR   30.0f
 #define PHILCOINO_PRESSURE_SCALE_MAX_MV_BAR  500.0f
+#define PHILCOINO_PRESSURE_OFFSET_ABS_MAX_BAR   2.0f
 
 /* No target may be set above this. It sits under the overpressure taper, which
  * begins at SAFETY_MAX_PRESSURE_BAR minus its band — asking for a target
@@ -44,6 +45,17 @@
  * stops resembling a ULKA at all. */
 #define PHILCOINO_FLOW_AT_ZERO_MIN   0.210f
 #define PHILCOINO_FLOW_AT_ZERO_MAX   0.310f
+
+/* Steam water fill (DreamSteam). Bounds, not defaults — see config.c.
+ *
+ * The dose length is bounded at both ends: too short and the pump never
+ * completes a stroke at a low percentage, too long and one dose dumps more
+ * cold water than the element can put back. The session budget is bounded
+ * because there is no water-level sensor on this machine and nothing else
+ * stops the pump emptying the tank into a boiler that is boiling it away. */
+#define PHILCOINO_STEAM_FILL_DOSE_MIN_S   0.2f
+#define PHILCOINO_STEAM_FILL_DOSE_MAX_S   5.0f
+#define PHILCOINO_STEAM_FILL_MAX_S        180.0f
 
 typedef struct {
     float   brew_setpoint_c;
@@ -81,7 +93,14 @@ typedef struct {
      *
      * Reordering, removing or retyping an existing field is NOT safe. It shifts
      * every offset after it and turns stored data into plausible garbage —
-     * silently, with no error. That is why shot_target_s above is still here. */
+     * silently, with no error. That is why shot_target_s above is still here.
+     *
+     * COROLLARY, and it has already caught us once: CHANGING a default only
+     * reaches machines that have never stored that field. The pre-fill happens
+     * before the stored blob is read over the top, so a board that already
+     * persisted the old value keeps it — exactly the shape of the
+     * sdkconfig.defaults gotcha in AGENTS.md. Shipping a new default means
+     * PATCHing the running machines too. */
 
     /* Steam-mode PID gains, separate from the brew set above.
      *
@@ -148,6 +167,32 @@ typedef struct {
      * is not reporting. */
     float   soak_s;
     float   soak_bar;
+
+    /* Static correction after the electrical zero/scale conversion and its
+     * filter. This machine's transducer reads 6 bar where the group gauge
+     * reads 5, so the default is -1.0. It is a pressure-domain correction,
+     * deliberately separate from pressure_offset_mv, which is the sensor's
+     * electrical zero at atmosphere. */
+    float   pressure_offset_bar;
+
+    /* Steam water fill — Gaggiuino's DreamSteam, ported. While steaming, a
+     * boiler this small runs its water level down; injecting a trickle keeps
+     * the element submerged and keeps mass in there to boil. See
+     * machine/steam_fill.h for the mechanism and the four deviations, and
+     * docs/05-control.md for why it cannot simply be copied.
+     *
+     * OFF BY DEFAULT. steam_fill_pct == 0 is the off sentinel, same idiom as
+     * preinfusion_bar / soak_bar above — no bool in this struct, and the app
+     * pairs the sentinel with a Toggle that remembers the last non-zero value.
+     *
+     * NOTE steam_fill_pct deliberately BYPASSES config_resolve_pump_pct(): the
+     * whole point is a percentage below pump_min_pct. Under PSM that is fewer
+     * FULL-energy strokes, not weak ones, so 3 % is a real ~0.4 ml/s trickle
+     * rather than a buzz. It is clamped against pump_cap_pct only. */
+    uint8_t steam_fill_pct;      /* 0 = off. Upstream's raw value is 3.      */
+    float   steam_fill_on_bar;   /* inject below this SETTLED pressure       */
+    float   steam_fill_dose_s;   /* pump-on time per dose                    */
+    float   steam_fill_max_s;    /* cumulative dose budget per steam session */
 } philcoino_config_t;
 
 /* Factory defaults.

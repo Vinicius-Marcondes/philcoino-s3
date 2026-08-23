@@ -499,6 +499,53 @@ screen matches a stopwatch.
 
 ---
 
+## M12 — Steam water fill
+
+Gaggiuino's **DreamSteam**, ported. While steaming, inject a trickle of water so a ~100 ml boiler
+does not run its level down. Written after the operator asked for it directly; upstream is the
+reference as always, and where this deviates the reason is recorded in
+[05-control](05-control.md#steam-water-fill) and next to the code.
+
+- [x] `machine/steam_fill.{c,h}` — pure C, CC BY-NC notice, dose/settle cycle
+- [x] Four config fields, appended, **off by default** (`steam_fill_pct` 0)
+- [x] `ctrl_task` wiring: steam owns the pump when the fill is enabled, `min_pct = 0` for the
+      duration of a dose, `fill_pct` cleared on the fault tick
+- [x] `POST /api/pump` ignored in steam when the fill is on — the dose cycle would overwrite it
+- [x] Telemetry `steam_fill` / `steam_fill_s`, config fields in all three implementations
+- [x] Settings card and a Live-screen indicator
+- [x] 18 host tests, including the warm-up-from-cold case and the contaminated-reading case
+- [x] Flashed and checked on the bench with the board on USB and the **machine unpowered**: the
+      four fields round-trip through `GET`/`PATCH /api/config`, the config migration kept the
+      stored calibration, telemetry carries `steam_fill` / `steam_fill_s`, and a `steam_fill_pct`
+      of 3 is **not** raised to `pump_min_pct`. That is the plumbing only — no dose has ever run.
+- [ ] **Step 0, and it gates everything below** — with a hot boiler and the steam tap SHUT, read
+      `pressure_bar`. It must be ≈1.7 bar at 130 °C. If it reads ~0 there is a check valve
+      between the tee and the boiler, the transducer cannot see boiler pressure, and this
+      feature does not work as designed. **No dose has ever run on hardware.**
+- [ ] Record the pair — sealed at setpoint, and steaming with the tap open — and set
+      `steam_fill_on_bar` between them. It ships at **1.5** on the operator's figure, which is
+      0.2 bar under saturation at 130 °C. That margin is thin enough that the measurement
+      decides whether it stays.
+- [ ] Confirm 3 % actually moves water: `POST /api/pump {"pct":3}` from idle into a measuring
+      jug for 60 s. This is the M8 open question about the 50 % floor under PSM, finally
+      measured. If it only buzzes, the fallback is a short dose at 50 % — which is why
+      `steam_fill_dose_s` is config and not a constant.
+- [ ] First live run at 3 % with `steam_fill_max_s` cut to 10 s
+- [ ] Trigger every abort deliberately: transducer unplugged mid-session, mode change mid-dose,
+      budget expiry
+- [ ] Steam a jug with it on and off, and record whether the sag actually improves
+
+**Done when** the measurements above are in this document and a steam session runs the full
+budget without a fault. If the answer is that it does not help this machine, the default stays 0
+and that goes in the docs — the honest outcome is a result, not a failure.
+
+> **It cannot raise steam pressure.** Cold water lowers boiler temperature and therefore
+> pressure; what it buys is keeping the element submerged and having water left to boil. If the
+> sag here turns out to be heat-limited rather than water-limited, 850 W is the answer and no
+> firmware feature changes that.
+
+---
+
 ## Deliberately not on this roadmap
 
 Authentication, TLS, shot history, cloud sync, an Android build, flow sensing, a group-head

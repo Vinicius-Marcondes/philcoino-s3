@@ -116,6 +116,16 @@ export interface Telemetry {
    *  which is what it is for. Do not present it as a gauge. */
   pump_flow_mls: number;
 
+  /** Steam water fill: TRUE ONLY WHILE THE PUMP IS ACTUALLY DOSING. Even with
+   *  the feature working this is false most of the time — a dose is followed by
+   *  a mandatory settle window, because the transducer sits between pump and
+   *  boiler and reads pump discharge while the pump runs. */
+  steam_fill: boolean;
+  /** Seconds of pump-on already spent from this steam session's budget
+   *  (`steam_fill_max_s`). Resets on leaving steam mode. Steps at the end of
+   *  each dose rather than ramping through one. */
+  steam_fill_s: number;
+
   shot: ShotState;
 }
 
@@ -160,6 +170,10 @@ export interface Config {
    *  scale from the measured resistors — neither needs a reference gauge. */
   pressure_offset_mv: number;
   pressure_scale_mv_bar: number;
+  /** Added after the electrical conversion and filter. This machine reads
+   *  6 bar at the transducer when the group gauge reads 5, so the default is
+   *  -1.0. The corrected value drives every pressure feature. */
+  pressure_offset_bar: number;
 
   /** Target pressure per shot phase. ZERO MEANS OFF — that phase falls back to
    *  its open-loop percentage. Same sentinel pattern as preinfusion_s. */
@@ -183,6 +197,30 @@ export interface Config {
    *  back to open loop — here, off — when the transducer is not reporting. */
   soak_s: number;
   soak_bar: number;
+
+  /** Steam water fill — Gaggiuino's DreamSteam. While steaming, inject a
+   *  trickle of water so a ~100 ml boiler does not run its level down.
+   *
+   *  `steam_fill_pct` of 0 is the off switch, same sentinel as `soak_bar`, and
+   *  it is the DEFAULT. Note it deliberately sits BELOW `pump_min_pct`: under
+   *  cycle-skipping a low percentage is fewer full-energy strokes rather than
+   *  weak ones, so 3 % is a real trickle. Upstream's raw value is 3.
+   *
+   *  `steam_fill_on_bar` MUST BE MEASURED, not taken from upstream. It is a
+   *  statement about saturation pressure at the steam setpoint: at 130 °C a
+   *  sealed boiler sits near 1.7 bar, so Gaggiuino's 2.0 would inject into an
+   *  idle machine. Read the pressure sealed at setpoint, then with the steam
+   *  tap open, and put this between the two. The 1.5 default leaves only
+   *  0.2 bar of margin, and only holds at a 130 °C setpoint.
+   *
+   *  `steam_fill_max_s` bounds cumulative pump-on per steam session. There is
+   *  no water-level sensor on this machine and nothing else stops the pump
+   *  emptying the tank; when the budget is spent, injection stops for the rest
+   *  of the session and steaming carries on unassisted. */
+  steam_fill_pct: number;
+  steam_fill_on_bar: number;
+  steam_fill_dose_s: number;
+  steam_fill_max_s: number;
 }
 
 export interface ShotStartResponse {

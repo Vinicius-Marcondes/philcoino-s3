@@ -86,6 +86,9 @@ static void test_pump_min_cannot_exceed_cap(void)
     CHECK(c.pump_min_pct <= c.pump_cap_pct);
     CHECK(!isnan(c.soak_s) && c.soak_s >= 0.0f && c.soak_s <= 30.0f);
     CHECK(!isnan(c.soak_bar) && c.soak_bar <= PHILCOINO_TARGET_BAR_MAX);
+    CHECK(!isnan(c.pressure_offset_bar));
+    CHECK(c.pressure_offset_bar >= -PHILCOINO_PRESSURE_OFFSET_ABS_MAX_BAR);
+    CHECK(c.pressure_offset_bar <= PHILCOINO_PRESSURE_OFFSET_ABS_MAX_BAR);
 }
 
 static void test_pump_resolution(void)
@@ -182,6 +185,63 @@ static void test_soak_bounds(void)
     CHECK_EQF(c.soak_bar, 0.0f);
 }
 
+static void test_pressure_bar_offset(void)
+{
+    philcoino_config_t c = defaults();
+
+    /* Measured against the group gauge: the transducer's 6 bar means 5 bar
+     * where the coffee sees it, so the correction is a signed addition. */
+    CHECK_EQF(c.pressure_offset_bar, -1.0f);
+
+    c.pressure_offset_bar = 1.5f;
+    config_clamp(&c);
+    CHECK_EQF(c.pressure_offset_bar, 1.5f);
+
+    c.pressure_offset_bar = -99.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.pressure_offset_bar, -PHILCOINO_PRESSURE_OFFSET_ABS_MAX_BAR);
+
+    c.pressure_offset_bar = 99.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.pressure_offset_bar, PHILCOINO_PRESSURE_OFFSET_ABS_MAX_BAR);
+}
+
+static void test_steam_fill_ships_off(void)
+{
+    philcoino_config_t c = defaults();
+
+    /* The one check that matters here. Everything else about the feature is in
+     * test_steam_fill.c; this is the guarantee that a machine taking this
+     * firmware steams exactly the way it steamed before. */
+    CHECK(c.steam_fill_pct == 0);
+
+    /* Below pump_min_pct ON PURPOSE, and clamped only against the cap — the
+     * usual config_resolve_pump_pct() would raise 3 to 50 and flush the
+     * boiler. See steam_fill.h, deviation 3. */
+    c.steam_fill_pct = 3;
+    config_clamp(&c);
+    CHECK(c.steam_fill_pct == 3);
+    CHECK(c.steam_fill_pct < c.pump_min_pct);
+
+    c.steam_fill_pct = 250;
+    config_clamp(&c);
+    CHECK(c.steam_fill_pct == c.pump_cap_pct);
+
+    /* The threshold has to stay under the ~1.7 bar a sealed boiler sits at
+     * when it reaches a 130 C setpoint, or it fires on an idle machine. That
+     * is a commissioning matter, not a clamp — but the DEFAULT must not ship
+     * above it. It ships at 1.5, so the whole margin is 0.2 bar; the steam
+     * hold's measured 4.75 C swing is worth about a third of that. */
+    CHECK(c.steam_fill_on_bar > 0.0f);
+    CHECK(c.steam_fill_on_bar < 1.7f);
+
+    c.steam_fill_dose_s = 0.0f;
+    c.steam_fill_max_s  = -5.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.steam_fill_dose_s, PHILCOINO_STEAM_FILL_DOSE_MIN_S);
+    CHECK_EQF(c.steam_fill_max_s, 0.0f);
+}
+
 static void test_garbage_is_survivable(void)
 {
     /* Simulates a corrupt NVS blob: every field nonsense. Clamping must
@@ -221,6 +281,8 @@ int main(void)
     test_setpoints_stay_below_cutoffs();
     test_offsets_allow_negative();
     test_soak_bounds();
+    test_pressure_bar_offset();
+    test_steam_fill_ships_off();
     test_garbage_is_survivable();
     test_clamp_is_idempotent();
 
