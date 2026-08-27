@@ -86,7 +86,8 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
   "steam_fill_pct": 0,
   "steam_fill_on_bar": 1.5,
   "steam_fill_dose_s": 1.5,
-  "steam_fill_max_s": 60.0
+  "steam_fill_max_s": 60.0,
+  "steam_timeout_s": 900.0
 }
 ```
 
@@ -119,6 +120,7 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | `steam_fill_on_bar` | Inject when the **settled** pressure is below this. **Must be measured, not copied.** It is a statement about saturation pressure at your steam setpoint: at 130 °C a sealed boiler sits near 1.7 bar, so Gaggiuino's 2.0 — which belongs to their ~155 °C setpoint — would inject into an idle machine. Read the pressure sealed at setpoint, then with the steam tap open, and set this between the two. Defaults to **1.5**, which leaves only ~0.2 bar under saturation at a 130 °C setpoint — a thin margin, and the first number to drop if injection ever fires on a sealed boiler. Capped at 10. |
 | `steam_fill_dose_s` | How long one injection runs. Each dose is followed by a fixed 2 s settle window, because the transducer sits between pump and boiler and reads pump *discharge* while the pump runs. Default **1.5**, range 0.2–5.0. |
 | `steam_fill_max_s` | Cumulative pump-on budget for one steam session, reset on leaving steam mode. Upstream has no such bound; this machine has **no water-level sensor**, so nothing else stops the pump emptying the tank into a boiler that is boiling it away. When spent, injection stops for the rest of the session — steaming continues, and this is **not** a fault. Default **60**, capped at 180. |
+| `steam_timeout_s` | **Read-only, and not a config field at all** — it is the firmware's `SAFETY_STEAM_IDLE_MS`, the dwell in steam mode after which `steam_forgotten` latches. It rides on this payload so a client can *state* the limit instead of hard-coding it; a client that prints the figure itself will be wrong the next time the interlock is retimed. Writes are ignored, not clamped: `PATCH` has no key for it. |
 
 ### `PATCH /api/config`
 
@@ -130,7 +132,8 @@ config as `GET /api/config` would.
 ```
 
 Values are clamped to sane ranges rather than rejected. `pump_cap_pct` cannot be raised above
-90 by any request.
+90 by any request. `steam_timeout_s` is not settable at all — it is a compile-time safety
+constant that this endpoint reports and silently ignores on write.
 
 > Writing config commits to NVS, which disables the flash cache for tens of milliseconds. This
 > is safe by design — see the IRAM discussion in [02-firmware](02-firmware.md) — but avoid
@@ -563,7 +566,7 @@ nothing in the control path consumes it.
 | `tc_implausible` | Reading ≤ 0 °C, above 300 °C (probe is rated to 250 °C), NaN, or a jump over 50 °C between samples |
 | `tc_stale` | No valid reading for over 2 s |
 | `runaway` | Full duty with no temperature rise |
-| `steam_forgotten` | Steam mode idle over 10 minutes |
+| `steam_forgotten` | Dwell in steam mode longer than `steam_timeout_s` — see [`GET /api/config`](#get-apiconfig). Timed on **time in steam mode**, not on idleness. |
 | `overpressure` | Line pressure over the ceiling **continuously for 1.5 s**. Not instant — wetting a dry puck spikes legitimately, and the pump-side taper is easing power off throughout that window. Reaching the fault means the taper is losing. Never fires without a transducer reading. |
 | `zc_lost` | No mains zero crossing detected |
 | `watchdog` | Control task stopped checking in |

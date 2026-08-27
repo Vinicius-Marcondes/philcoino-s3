@@ -175,8 +175,11 @@ typedef struct {
 #define SAFETY_RUNAWAY_DUTY      0.95f
 #define SAFETY_RUNAWAY_MIN_RISE  5.0f
 
-/* Steam left on and unused. */
-#define SAFETY_STEAM_IDLE_MS     600000u
+/* Steam left on and unused. Fifteen minutes, not ten: the dwell is on TIME IN
+ * STEAM MODE rather than on idleness, so ten was cutting real milk sessions
+ * short with a fault that exists to catch an abandoned machine. Published on
+ * the wire as steam_timeout_s (see api/json.c) so no UI restates the figure. */
+#define SAFETY_STEAM_IDLE_MS     900000u
 
 typedef struct {
     uint32_t last_good_ms;

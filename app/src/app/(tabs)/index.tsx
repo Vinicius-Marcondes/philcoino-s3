@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
-import { formatClock, formatDecimal } from "../../format";
+import { formatClock, formatDecimal, formatDuration } from "../../format";
 import { useMachine } from "../../store/machine";
 import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../../api/types";
 import { state, useTheme } from "../../theme";
@@ -25,9 +25,28 @@ const FAULTS: Record<string, string> = {
   overtemp_steam: "The top probe went over its 140 °C ceiling.",
   runaway: "Full power for two minutes with almost no temperature rise — the heat is not reaching the probe.",
   zc_lost: "Lost the mains zero-cross signal. Usually means the pump switch is off.",
-  steam_forgotten: "Steam mode was left on for ten minutes.",
   overpressure: "Line pressure stayed over the ceiling. Check the puck grind, the basket and the transducer.",
 };
+
+/** The fault line the operator reads, with the one figure that is not ours.
+ *
+ * `steam_forgotten` is the only fault whose text carries a firmware constant,
+ * so it is the only one built rather than looked up: the limit arrives as
+ * `steam_timeout_s` on the config payload, straight from SAFETY_STEAM_IDLE_MS.
+ * Restating it here would mean this screen quietly lying the next time the
+ * interlock is retimed.
+ *
+ * The wordless fallback covers firmware that predates the field — `./pc dev`
+ * runs this UI against whatever is currently flashed.
+ */
+function faultText(code: string, steamTimeoutS: number | undefined): string {
+  if (code === "steam_forgotten") {
+    return steamTimeoutS
+      ? `Steam mode was left on for ${formatDuration(steamTimeoutS)}.`
+      : "Steam mode was left on too long.";
+  }
+  return FAULTS[code] ?? "The machine latched a fault and shut the heater off.";
+}
 
 /** One column of the shot timer. `live` highlights the phase running now.
  *
@@ -102,7 +121,7 @@ export default function Live() {
           <Card>
             <Text style={[s.faultCode, { color: state.bad }]}>{tel.fault}</Text>
             <Text style={[s.faultText, { color: t.text }]}>
-              {FAULTS[tel.fault] ?? "The machine latched a fault and shut the heater off."}
+              {faultText(tel.fault, cfg?.steam_timeout_s)}
             </Text>
             <Text style={[s.faultText, { color: t.dim }]}>
               The heater and pump are off. If the cause is still present it will latch again

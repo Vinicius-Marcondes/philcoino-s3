@@ -221,6 +221,14 @@ export interface Config {
   steam_fill_on_bar: number;
   steam_fill_dose_s: number;
   steam_fill_max_s: number;
+
+  /** How long steam mode may run before `steam_forgotten` latches.
+   *
+   *  NOT A SETTING. It is the firmware's compile-time SAFETY_STEAM_IDLE_MS,
+   *  published here so the UI can state the limit without hard-coding it —
+   *  PATCH ignores the key. Optional because `./pc dev` runs this UI against
+   *  whatever firmware is currently flashed, which may predate the field. */
+  steam_timeout_s?: number;
 }
 
 export interface ShotStartResponse {

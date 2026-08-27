@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "cJSON.h"
+#include "safety.h"
 
 /* cJSON prints doubles with up to 15 significant digits, which turns 93.1 into
  * 93.099999999999994 on the wire. Round to the precision the sensors actually
@@ -146,6 +147,14 @@ char *json_config(const philcoino_config_t *c)
     cJSON_AddNumberToObject(root, "steam_fill_on_bar", round_to(c->steam_fill_on_bar, 2));
     cJSON_AddNumberToObject(root, "steam_fill_dose_s", round_to(c->steam_fill_dose_s, 2));
     cJSON_AddNumberToObject(root, "steam_fill_max_s",  round_to(c->steam_fill_max_s, 1));
+
+    /* NOT a config field, and not writable: this is safety.h's compile-time
+     * SAFETY_STEAM_IDLE_MS riding along on the payload the client already
+     * fetches at connect. It is here so the app can SAY how long steam mode
+     * may run instead of hard-coding a figure that silently drifts out of step
+     * with the interlock. json_apply_config_patch() has no key for it. */
+    cJSON_AddNumberToObject(root, "steam_timeout_s",
+                            (double)SAFETY_STEAM_IDLE_MS / 1000.0);
 
     char *out = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);

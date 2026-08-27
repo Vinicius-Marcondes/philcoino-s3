@@ -409,8 +409,8 @@ temperature gate here is a floor, not a window; the 140 °C ceilings and the ove
 interlock in `safety.c` stand in for their `steamThreshold_` cut.
 
 Two behaviours it deliberately does **not** change. The `steam_forgotten` dwell still fires at
-10 minutes in steam mode — injection does not reset it, and a ten-minute steam session is a
-mistake whether or not the boiler is being topped up. And losing the transducer stops injection
+`SAFETY_STEAM_IDLE_MS` in steam mode — injection does not reset it, and a steam session that
+long is a mistake whether or not the boiler is being topped up. And losing the transducer stops injection
 dead, with no timer fallback: a bare timer pumping into a vessel that may be sealed is how you
 overpressurise.
 

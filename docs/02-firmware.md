@@ -530,7 +530,7 @@ offset can hide a real over-temperature.
 | Implausible reading | ≤ 0 °C, NaN, above 300 °C, or a > 50 °C jump between samples. The FTARB03-K probes are rated to 250 °C, so anything past 300 °C is a dead sensor, not a hot boiler. |
 | Sensor stale | no valid reading for > 2 s |
 | Runaway | > 95 % duty for > 120 s with < 5 °C rise |
-| Steam left on | steam mode idle > 10 min |
+| Steam left on | dwell in steam mode > `SAFETY_STEAM_IDLE_MS` (**15 min**) |
 | Missed zero-cross | no ZC edge for > 20 ms |
 | Task watchdog | control task fails to check in |
 | Boot / reset | SSR low and DIM low asserted **before** Wi-Fi starts |

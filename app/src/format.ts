@@ -62,3 +62,22 @@ export function formatClock(ms: number | undefined | null): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
+
+/** A duration in words, for copy that is READ ONCE — a limit being explained,
+ *  not a clock being watched. formatClock is the one for live timers.
+ *
+ *  Whole minutes read as minutes because that is the unit these limits are
+ *  chosen in; anything else keeps its seconds rather than rounding away the
+ *  part that makes the number true.
+ */
+export function formatDuration(seconds: number | undefined | null): string {
+  if (seconds === undefined || seconds === null || Number.isNaN(seconds)) return "—";
+
+  const total = Math.max(0, Math.round(seconds));
+  if (total < 60) return `${total} second${total === 1 ? "" : "s"}`;
+
+  const min = Math.floor(total / 60);
+  const rest = total % 60;
+  if (rest === 0) return `${min} minute${min === 1 ? "" : "s"}`;
+  return `${min} min ${rest} s`;
+}
