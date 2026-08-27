@@ -93,7 +93,7 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 
 | Field | Meaning |
 | --- | --- |
-| `brew_setpoint_c` | Target for brew mode, measured on the bottom sensor |
+| `brew_setpoint_c` | Target for brew mode, measured on the bottom sensor. Clamped to **20–100**, and 100 is also the `overtemp_brew` cutoff — unlike the steam setpoint, no margin is reserved. A step to the top of the range overshoots into the fault; see [05-control](05-control.md). |
 | `steam_setpoint_c` | Target for steam mode, measured on the top sensor. **Defaults to 130**, giving 10 °C under the 140 °C cutoff — the PID controls on this same probe in steam mode, so its overshoot counts against its own limit. |
 | `brew_offset_c` | Subtracted from the raw bottom-sensor reading before anything sees it. **Signed, clamped to ±20** — a probe reading LOW needs a negative offset. |
 | `steam_offset_c` | Same, for the top sensor |

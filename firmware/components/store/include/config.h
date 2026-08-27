@@ -20,7 +20,12 @@
 #define PHILCOINO_PUMP_CAP_MAX_PCT   90
 
 #define PHILCOINO_BREW_SETPOINT_MIN  20.0f
-#define PHILCOINO_BREW_SETPOINT_MAX  96.0f    /* 4 C under the 100 C brew cutoff */
+/* Equal to SAFETY_BREW_MAX_BREW_C, deliberately: no headroom is reserved here.
+ * The clamp is a range for the operator, not an interlock — safety.c is. A
+ * setpoint at the top of this range WILL overshoot into overtemp_brew on a
+ * large step (measured +1.5 C on 93 -> 96), so the top of the range is usable
+ * only from an already-warm boiler. See docs/05-control.md. */
+#define PHILCOINO_BREW_SETPOINT_MAX  100.0f
 #define PHILCOINO_STEAM_SETPOINT_MIN 100.0f
 #define PHILCOINO_STEAM_SETPOINT_MAX 137.0f   /* 3 C under the 140 C steam cutoff */
 #define PHILCOINO_OFFSET_ABS_MAX     20.0f

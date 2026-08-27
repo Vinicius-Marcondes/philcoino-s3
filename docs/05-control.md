@@ -256,8 +256,13 @@ Three things hardware taught us that the model did not:
    duty is cut rather than the 8 s assumed. The override band was sized from
    measurement, not from the model.
 
-> At the maximum settable setpoint of 96 °C, a step overshoots to ~97.5 °C —
-> only 2.5 °C under the cutoff. Comfortable at 93–94 °C; tight at 96.
+> **The settable ceiling is 100 °C and the cutoff is also 100 °C — there is no
+> reserved margin.** The clamp in `config.h` is a range for the operator; the
+> interlock in `safety.c` is what protects the boiler. A 93 → 96 step overshoots
+> to ~97.5 °C, so a step *to* the top of the range latches `overtemp_brew`.
+> Comfortable at 93–94 °C; tight at 96; above that, approach it from an already
+> warm boiler and expect the fault if you step into it cold. Not yet measured
+> above 96.
 
 **Cooling the boiler for repeated tests:** run the pump in bounded pulses. Three
 8 s pulses at 80 % dropped it 92.75 → 79.5 °C, about 170 ml. Never leave the pump
