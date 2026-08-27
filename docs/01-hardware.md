@@ -287,6 +287,51 @@ sensor OUT ──┬── R1 10k ──┬── R2 10k ── GND
 | Thevenin impedance | 5 kΩ. Higher than the ADC likes alone; the 100 nF is what makes it fine, supplying the sample-and-hold's charge |
 | Divider open-circuit (R2 fails) | pin sees 5 V through 10 kΩ = ~140 µA into the clamp diode. Survivable, and gentler than a lower-value divider would be |
 
+#### Measured on this machine — 2026-08-24
+
+Meter at the divider, against the ADC's own `pressure_mv` from the Settings card. Machine at
+rest with the steam valve open, so genuinely at atmosphere.
+
+| | Measured | |
+| --- | --- | --- |
+| Supply at the ESP32 `5V` pin | **5.02 V** | The sensor's red wire is soldered to this pin. The 4.6–4.8 V in the bench README is a DevKit **v1** figure — that board's VIN sits behind a protection diode, the S3's does not. |
+| Sensor output at 0 bar | **0.464 V** | ~1 % of full scale below the nominal 0.5 V live zero. Ordinary part tolerance. |
+| Node at 0 bar, by meter | **0.230 V** | |
+| Drop across R1 | **0.234 V** | Measured differentially, so independent of the ground clip. `R1/R2 = 0.234/0.230 = 1.017` — matched to 1.7 %. |
+| Divider ratio | **0.4957** | `290.06 x (5.02/5.00) x 0.4957` = **144.35 mV/bar** |
+
+**The divider is nominal.** At 1 mV meter resolution the ratio carries about ±0.5 %, so the
+measured 144.35 and the nominal 145.03 are the same number. This exercise *confirmed* the design
+rather than correcting it — recorded here precisely so nobody repeats it hoping for more.
+
+**The ADC reads 20 mV low, and it cancels.** It reports 209 mV where the meter reads 230.
+Checked against a second point — a spare 10 k clipped from `3V3` to the node, no pressure
+involved, which is the cheap way to get a high stable test voltage:
+
+```
+meter  230 -> 1240   span 1010 mV
+ADC    209 -> 1220   span 1011 mV     slope 1.001
+```
+
+A **fixed −20 mV offset with an exact slope**, not a gain error. It cancels for free, because
+`pressure_offset_mv` is trimmed from the ADC's own reading rather than from a meter — both sides
+of the subtraction in `pressure_bar_from_mv()` carry the same 20 mV and it drops out. Two
+consequences:
+
+- **Trim the zero from `Reading now` in the Settings card, never from a multimeter.** A
+  meter-derived zero would be 21 mV wrong in exactly the direction that breaks the cancellation.
+- **The disconnection margin is thinner than nominal.** `PRESSURE_MV_MIN` is 150 and this
+  machine's zero sits at 209 rather than 250, leaving 59 mV of room below zero instead of 100,
+  about 0.4 bar. Still ample: a disconnected sensor is pulled to ~0 mV by R2, not to something
+  marginally low.
+
+**What this rules out.** Supply nominal, ratio nominal, resistors matched, ADC slope exact, ADC
+offset cancelled — every electrical link is now measured. So the ~1 bar by which this transducer
+reads above the group gauge is **not electrical**. `pressure_offset_bar = −1.0` is compensating
+for something physical, most plausibly the pump-side/group-side drop described directly below.
+That drop scales with flow, so a constant bar offset only matches at one flow rate — it has not
+yet been checked at a second one.
+
 #### Where it is teed in, and what that costs
 
 The transducer sits in the pipe **between the pump and the boiler, just before the boiler**.
@@ -429,15 +474,40 @@ Fill them in during bring-up rather than guessing:
 
 | Parameter | Value | Why it matters |
 | --- | --- | --- |
-| Heating element | **850 W** | Heating rate, PID gain scale |
-| Boiler water volume | **~100 ml** | Thermal capacity. Small — see below. |
-| Boiler metal | **~250 g aluminium** (working assumption) | The other half of the thermal capacity |
+| Machine make and model | **Philco Coffee Express 15 Bar**, code **53901026**, 127 V | Context, and it settles the rows below |
+| Heating element | **850 W** | Heating rate, PID gain scale. Confirmed against the manufacturer's spec. |
+| Water tank | **1.6 L** | Manufacturer's spec |
+| Boiler type | **A boiler, not a thermoblock** | Confirmed — it is sold as a spare part |
+| Boiler metal | **Stainless steel**, mass unknown | The other half of the thermal capacity — **see the correction below** |
+| Boiler water volume | **Unverified.** Owners guess 100-150 ml | Thermal capacity. Small — see below. |
 | Pump | **ULKA 48 W, 110 V** — probably EP4FM | Half-wave. Drives the PSM design, see below. |
 | Pump minimum useful power | **50 %** | Below this it buzzes without moving water. `pump_min_pct = 50`. |
-| Machine make and model | *TBD* | Context only |
 | Drip mass after pump shutoff | *TBD* | Water in flight after the pump stops. Becomes `stop_lead_g`. |
 
-Only `stop_lead_g` is still needed, and it is measured in ten minutes during M5.
+**The boiler is stainless, not aluminium.** The `~250 g aluminium` that used to sit in this table
+was a working assumption and it was wrong: Philco sell the replacement part as
+`caldeira ... inox` (ref 753326, fitting 053902026 / 053902038 / 053902048 / PCF24 — the
+`053902...` codes are the 220 V siblings of this machine's `53901026`). That matters to the
+thermal model, because stainless carries roughly **1.6x the heat capacity per unit volume** of
+aluminium: c is about half (0.50 vs 0.90 J/g/K) but density is three times higher (8.0 vs
+2.7 g/cm³). It closes part of the gap between the old 650 J/K estimate and the measured 1350 —
+not all of it, and the remainder is presumably the group head, the element and the fittings that
+the estimate never counted.
+
+**The water volume is still a guess, and the 100 ml figure below is not a measurement.** It came
+from an estimate, and owners on the Brazilian forum put it at 100-150 ml by comparing against a
+Silvia's 300 ml. Nothing published gives a number. Treat every "% of the boiler's volume" claim
+in this document as provisional until someone measures it with the boiler out.
+
+> **There is a community doing this exact modification.** The Clube do Café thread
+> [*Philco Coffee Express 15 bar — troca de informações*](https://forum.clubedocafe.net/topic/8492-philco-coffee-express-15-bar-troca-de-informa%C3%A7%C3%B5es/)
+> runs to a dozen pages of owners fitting PIDs, dimmers, OPVs and manometers to this machine, and
+> there are printable mounts on [Thingiverse](https://www.thingiverse.com/thing:6167309). Worth
+> reading before solving anything from scratch. They independently report the boiler dropping
+> **95 °C to 70 °C over an extraction**, which corroborates the "a shot is a large thermal
+> disturbance" finding below rather than contradicting it.
+
+`stop_lead_g` and the boiler water volume are the two rows still genuinely unknown.
 
 Usable pump range is therefore **50–90 %** — a 40-point window, not 90. The app's slider should
 start at 50, not 0, and 0 should mean "off" rather than "very slow".

@@ -340,8 +340,16 @@ model-based feed-forward over an empirical ULKA flow curve, not a PID. See
 - [x] **Step 6** — pressure bar on Live, target + calibration cards in Settings
 
 **Not yet done, and required before the loop can be trusted:** measure `pump_flow_at_zero` for
-this pump, calibrate `pressure_scale_mv_bar` against the real supply voltage, and set
-`SAFETY_MAX_PRESSURE_BAR` from the measured blind-basket peak.
+this pump, and set `SAFETY_MAX_PRESSURE_BAR` from the measured blind-basket peak.
+
+`pressure_scale_mv_bar` is **done** — the divider, supply and ADC were measured end to end on
+2026-08-24 and came out nominal; see [01-hardware](01-hardware.md#measured-on-this-machine--2026-08-24).
+The useful result is negative: the electrical path is clean, so the ~1 bar this transducer reads
+above the group gauge is physical rather than a calibration error.
+
+The blind-basket peak has no route yet — **this machine has no solenoid valve**, so the pump
+cannot be run against a blind basket the way the note above assumes. `SAFETY_MAX_PRESSURE_BAR`
+stays at its conservative 12 until someone finds another way to establish the real ceiling.
 
 **Done when** a shot holds its target pressure without hunting, and pulling the transducer's
 plug mid-shot drops cleanly back to open-loop rather than faulting.

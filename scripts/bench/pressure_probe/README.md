@@ -116,6 +116,18 @@ gone.
 These change the firmware defaults, so they belong in `docs/01-hardware.md` once known — not
 in somebody's memory.
 
+> **This table was never filled in — the rig was proved and moved on from.** The equivalent
+> measurements were taken later on the **real S3 board**, and they live in
+> [01-hardware.md](../../../docs/01-hardware.md#measured-on-this-machine--2026-08-24). Do not
+> copy those numbers back into this table: the supply differs between the two boards (this
+> DevKit v1 reads 4.6-4.8 V at VIN because of its protection diode, the S3 reads 5.02 V), and a
+> ratiometric sensor's span follows the supply.
+>
+> One technique from that session is worth stealing if this rig is ever used again: to check the
+> ADC's slope without any pressure at all, clip a spare 10k from `3V3` to the node. It gives a
+> stable ~1.2 V test point, and `3.3 V` into a 3.3 V GPIO cannot damage the pin even if the
+> resistor slips.
+
 | | Measured | Notes |
 | --- | --- | --- |
 | VIN, on USB power | | ratiometric span scales with this |
