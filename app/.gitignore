@@ -1,13 +1,6 @@
-# Expo / RN
+# Vite / node
 node_modules/
-.expo/
 dist/
-web-build/
-
-# Continuous Native Generation regenerates these from app.config.ts.
-# Committing them means the config and the native project can silently diverge.
-ios/
-android/
 
 # macOS
 .DS_Store

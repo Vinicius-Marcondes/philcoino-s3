@@ -472,9 +472,11 @@ config if `max_open_sockets` exceeds the lwIP pool minus 3. The least-recently-u
 is purged when an eighteenth connects.
 
 > That pool was 10 (7 usable) until the web UI arrived, and the limit was not academic. A
-> browser opens several parallel connections for the page and its assets, so a laptop loading
-> the UI could fill the pool — and the LRU victim is the phone's quiet server-push telemetry
-> socket. See `docs/02-firmware.md`.
+> browser opens several parallel connections for the page and its assets, so one client loading
+> the UI could fill the pool — and the LRU victim is whichever quiet server-push telemetry socket
+> has gone longest without a byte, i.e. a *second* browser sitting on the Live screen. **Do not
+> shrink this**; the argument was originally phrased around a phone, and dropping the native app
+> did not remove the problem, it only renamed the victim. See `docs/02-firmware.md`.
 
 ### Telemetry frame
 
@@ -584,11 +586,16 @@ The device advertises:
 - service `_http._tcp` on port 80
 - TXT records: `fw` (firmware version), `dev` (`philcoino-s3`)
 
-iOS resolves `.local` names through mDNSResponder at the OS level, so the app needs no Bonjour
-library — a plain `fetch()` or `WebSocket` against `philcoino-s3.local` works, provided the
-Info.plist keys in [04-app](04-app.md) are present.
+The client needs no discovery code and does not use this: the machine serves the page, so the
+browser already knows the host it loaded from. mDNS is for getting there in the first place —
+typing `philcoino-s3.local` into a browser, or pointing a bench script or the dev proxy at it.
+Whether the name resolves is the *client's* business; see the resolver note in
+[04-app](04-app.md).
 
 ## Keeping the three copies in sync
+
+Three copies, not two: this document, the C serialiser, and the TypeScript types. Dropping the
+native client did not reduce that count — there was never a fourth.
 
 There is no code generation. No off-the-shelf tool generates plain C structs from a TypeScript
 or JSON Schema definition, and building one is not worth it for an API this size.

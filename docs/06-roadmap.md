@@ -38,7 +38,8 @@ Three things the implementation taught us, now recorded in [02-firmware.md](02-f
 - [x] `CONFIG_PHILCOINO_SIM` with a first-order boiler model and a fake scale
 - [x] Host tests for config clamping and the boiler model
 - [x] On-device verification
-- [x] Expo app: connection handling, host override, Live tab — **built, not yet run on device**
+- [x] Client: connection handling, host override, Live tab (Expo at the time; a web SPA since —
+      see M13)
 
 **Done when** a bare ESP32-S3 with nothing wired to it appears as `philcoino-s3.local`,
 `curl http://philcoino-s3.local/api/state` returns JSON, and telemetry streams at 10 Hz.
@@ -363,6 +364,11 @@ plug mid-shot drops cleanly back to open-loop rather than faulting.
 
 ## M9 — Web UI ✅
 
+> **Superseded in part by M13**, which dropped the native app and made this the only UI. The
+> firmware work below is untouched and still describes what runs; the *client* is no longer
+> shared React Native source. Left as written, because the reasoning that led here is what M13
+> then followed to its conclusion.
+
 Added after the fact, like M8. The iOS app needs a development build re-signed every seven days
 against a free Apple ID, which makes the control panel awkward to reach from a laptop and
 impossible from anything that is not the one provisioned phone. So the firmware now serves a
@@ -385,8 +391,8 @@ meant maintaining `settings.tsx`'s 28 config fields in two places, in a repo who
       the existing server, gzip-first, with unmatched non-API paths falling back to
       `index.html`. Unmatched `/api/` paths still 404 as JSON.
 - [x] **Step 3** — `./pc`, one command for the whole pipeline. Compiling the web bundle and
-      flashing are separate steps and only the first runs Expo, so doing it by hand silently
-      flashes stale assets.
+      flashing are separate steps and only the first builds the bundle, so doing it by hand
+      silently flashes stale assets.
 
 **Three things this surfaced**, all of which would have failed on first run:
 
@@ -400,24 +406,26 @@ meant maintaining `settings.tsx`'s 28 config fields in two places, in a repo who
   in the defaults file did nothing, and `max_open_sockets = 20` against a pool of 16 would have
   been rejected by `httpd_start()`. It needed raising because a browser opens several parallel
   connections, and with `lru_purge_enable` the socket evicted when the pool fills is the
-  *least recently used* — the phone's quiet telemetry socket. Opening the web UI would have
-  killed the phone's live view.
+  *least recently used* — a quiet telemetry socket. Opening the web UI on one client would have
+  killed another's live view. (Written as "the phone's" at the time; M13 removed the phone app
+  and not the problem.)
 - **`CONFIG_SPIFFS_OBJ_NAME_LEN` defaults to 32.** SPIFFS has no directories: it stores each
-  file's entire path as one flat object name, and Expo's content-hashed asset paths run to 117
+  file's entire path as one flat object name, and Expo's content-hashed asset paths ran to 117
   characters. `scripts/build-web.sh` now fails the build if a path outgrows the configured limit.
+  (Vite's run to ~30, so the 160 is now generous rather than tight — see M13.)
 
 Serving from SPIFFS means bursts of flash reads, which disable the flash cache. That is safe
 here only because the zero-cross ISR and its direct code/data path are in IRAM/DRAM; it is
 registered with `ESP_INTR_FLAG_IRAM` and `scripts/check-isr-iram.sh` verifies those direct
 references after every build.
 
-**Done when** the three screens work in a browser with the phone connected alongside, neither
-client disturbing the other. ✅
+**Done when** the three screens work in a browser with a second client connected alongside,
+neither disturbing the other. ✅
 
-> Today the UI is **327 KB in 21 files, 15% of the partition** — one 299 KB gzipped JS bundle
-> (1.1 MB raw), `index.html.gz`, and 18 small PNGs `expo-router` pulls in. Only the gzipped copy
-> of each text asset is stored; keeping both would have spent 70% of the partition on files
-> nothing requests.
+> At the time the UI was **327 KB in 21 files, 15% of the partition** — one 299 KB gzipped JS
+> bundle (1.1 MB raw), `index.html.gz`, and 18 small PNGs `expo-router` pulled in. Only the
+> gzipped copy of each text asset is stored; keeping both would have spent 70% of the partition
+> on files nothing requests. See M13 for the current figures.
 
 ---
 
@@ -554,6 +562,82 @@ and that goes in the docs — the honest outcome is a result, not a failure.
 
 ---
 
+## M13 — Drop the native app ✅
+
+**A deliberate reversal of M9's central decision**, and the roadmap is where that belongs.
+
+M9 chose to share one React Native source between an iOS app and the browser, on the grounds that
+a hand-written SPA would mean maintaining `settings.tsx`'s 28 config fields in two places. That
+reasoning was sound *while both targets existed*. What it did not weigh heavily enough is what
+M9's own opening paragraph already said: the iOS development build re-signs every seven days on a
+free Apple ID. A control panel that stops working weekly is not a control panel, and after M9 the
+browser could do everything the app could.
+
+So the native target is gone, and with it the argument for sharing: there is no second copy to
+keep in step, and the field count went back to 28. `app/` is now a plain React SPA.
+
+- [x] Vite + Tailwind replace Metro and Expo. `app/app.config.ts` deleted; `tsconfig.json`
+      written out in full, since `expo/tsconfig.base` supplied everything but `strict` and
+      `noUncheckedIndexedAccess`.
+- [x] **11 of 17 dependencies removed.** Four of them (`expo-constants`, `expo-linking`,
+      `expo-localization`, `react-native-screens`) were not imported by any source file. Three
+      runtime dependencies remain: `react`, `react-dom`, `zustand`.
+- [x] Screens rewritten to the DOM. `api/types.ts`, `api/client.ts` and `format.ts` — 468 lines,
+      a quarter of the client — moved **unchanged**, because they never touched React Native.
+- [x] `useTheme()` → CSS custom properties. This removed ~60 inline style merges *and* a
+      subscription re-running at 10 Hz; dark mode now costs zero renders.
+- [x] `AsyncStorage` → `localStorage`, which being synchronous let `hydrate()` be deleted
+      outright rather than ported — the saved host is read at module load, so the first
+      connection attempt can no longer race it.
+- [x] `AppState` → `visibilitychange`, and **deliberately no longer disconnects when hidden**.
+      That was never a choice on iOS, which severs background sockets regardless; a browser does
+      not, and dropping a working socket on tab-switch is pure loss. See
+      [04-app](04-app.md#reconnection).
+- [x] `expo-router` → ~25 lines over `history.pushState`. Three flat routes with no parameters do
+      not justify a dependency, and `web_ui.c` already did the server half.
+- [x] `scripts/build-web.sh`, `pc` and the `Makefile`: one build command swapped, `./pc ios`
+      deleted. Every gate in the script — gzip, path length, partition size — was
+      bundler-agnostic and needed no change.
+- [x] Verified with the production bundle served over the gzip-first / rewrite-to-index rules
+      `web_ui.c` implements: all three screens render, deep links and history work,
+      `window.location.host` is picked up correctly, both palettes are defined, and the
+      connection dot cycles correctly with no machine present.
+- [x] **Run it against the live machine.** Pushed with `./pc ota --web-only` (`web_used` 338348
+      → 77559 bytes, no reboot). Verified: the machine serves the new bundle, deep links rewrite
+      to index, an unmatched `/api/` path still 404s as JSON, all three screens render against
+      live telemetry with a green dot, and Settings populates all 28 fields from
+      `GET /api/config`. The REST path was checked **specifically**, because a green dot only
+      proves the WebSocket — see the header-length note below for why that distinction bites.
+- [ ] The two silent-failure checks from M9, re-run: repeated hard reload with a second browser
+      watching, and a page load during an extraction not disturbing heater or pump.
+
+**Two things this surfaced:**
+
+- **The firmware sends no `Access-Control-*` headers, and never did.** So the old `./pc dev` loop
+  — page on `localhost`, API on `philcoino-s3.local` — could not read any REST response, while
+  the WebSocket worked fine because WS is exempt from CORS. That is a "telemetry is live and
+  every button silently does nothing" failure, and it is not clear it was ever noticed. The dev
+  server now **proxies `/api`** so the page is same-origin in development exactly as in
+  production, with no CORS surface added to the firmware.
+
+  Getting that working measured three more things, all in [04-app](04-app.md): Vite's **ws proxy
+  cannot complete the ESP-IDF handshake**, so the socket deliberately bypasses it; **Chrome will
+  not resolve `.local` for a WebSocket** where Safari will, which is why `VITE_MACHINE_HOST`
+  exists and why a desktop Chrome browsing the machine *by name* can show a permanently amber dot
+  on an otherwise healthy UI; and **`CONFIG_HTTPD_MAX_REQ_HDR_LEN` is 1024**, which Chrome's
+  headers plus `x-forwarded-*` exceed — the machine's complaint being one `refreshConfig()`
+  swallows, so the symptom was 28 silently empty Settings fields.
+- **The partition is now mostly empty.** The UI went from 327 KB in 21 files to **75 KB in 5**,
+  3% of the 2 MB `web` partition — 18 of those 21 files were `expo-router` navigation icons this
+  UI never displayed. `node_modules` went from 532 MB to 83 MB and the dev server starts in about
+  100 ms. The partition has deliberately **not** been shrunk: flash is not scarce here and
+  repartitioning costs a full serial flash.
+
+**Done when** all three screens work against the live machine from a phone browser and a desktop
+browser at once, neither disturbing the other.
+
+---
+
 ## Deliberately not on this roadmap
 
 Authentication, TLS, shot history, cloud sync, an Android build, flow sensing, a group-head
@@ -569,6 +653,7 @@ Several of these are good ideas. None of them are needed to pull good coffee, an
 version of this project demonstrated what happens when they get added before the machine works
 properly.
 
-Android is the most likely first addition once the machine is in daily use — the app has no
-iOS-specific logic beyond the Info.plist keys and the `.local` resolution behaviour, both of
-which need checking rather than rewriting.
+An Android build is no longer on the table in any form: **M13 removed the native client
+entirely**, and a phone reaches the machine through its browser like everything else. If a
+native app is ever wanted again, it starts from nothing — and the seven-day signing problem that
+killed the last one has not gone away.

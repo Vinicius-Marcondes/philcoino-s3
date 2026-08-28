@@ -1,160 +1,135 @@
 import type { ReactNode } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
+import { cx } from "../cx";
 import { useMachine, type Connection } from "../store/machine";
-import { state, useTheme } from "../theme";
 
 /* Amber is only for the first attempt, when we genuinely do not know yet. Once
  * an attempt has failed the machine is not answering, and saying so in red is
  * more useful than an optimistic amber that never resolves. */
 const DOT: Record<Connection, string> = {
-  open: state.ok,
-  connecting: state.warn,
-  retrying: state.bad,
-  offline: state.bad,
+  open: "bg-ok",
+  connecting: "bg-warn",
+  retrying: "bg-bad",
+  offline: "bg-bad",
 };
+
+/** The spinner that used to be RN's ActivityIndicator. A bordered circle with
+ *  one side transparent is the whole trick; `animate-spin` does the rest. */
+function Spinner() {
+  return (
+    <span
+      role="status"
+      aria-label="connecting"
+      className="size-4 shrink-0 animate-spin rounded-full border-2 border-dim border-t-transparent"
+    />
+  );
+}
 
 /** Header with the connection dot. It reflects REAL socket state and never goes
  *  green optimistically — a control panel that lies about being connected is
  *  worse than one that says nothing. */
 export function Header({ title }: { title?: string }) {
-  const t = useTheme();
   const host = useMachine((s) => s.host);
   const connection = useMachine((s) => s.connection);
   const sim = useMachine((s) => s.telemetry?.sim ?? false);
 
   return (
-    <View style={[s.header, { borderBottomColor: t.line }]}>
-      <View style={[s.dot, { backgroundColor: DOT[connection] }]} />
-      <Text style={[s.headerText, { color: t.text }]} numberOfLines={1}>
-        {title ?? host}
-      </Text>
-      {connection === "connecting" ? <ActivityIndicator size="small" color={t.dim} /> : null}
+    /* env(safe-area-inset-top) is what replaced SafeAreaView. It is added to the
+     * padding rather than setting it, so the header keeps its own 12px on a
+     * screen with no notch and on a desktop browser. */
+    <header className="flex shrink-0 items-center gap-2.5 border-b border-line px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+      <span className={cx("size-2.5 shrink-0 rounded-full", DOT[connection])} />
+      {/* min-w-0 is required for truncate to do anything inside a flex row —
+          without it the span refuses to shrink below its content. */}
+      <span className="min-w-0 flex-1 truncate text-[15px] tabular-nums">{title ?? host}</span>
+      {connection === "connecting" ? <Spinner /> : null}
       {/* A machine that is switched off is a STATE, not an error — it belongs
           in the status line, not in a banner that has to be dismissed. */}
       {connection === "retrying" || connection === "offline" ? (
-        <Text style={[s.status, { color: state.bad }]}>machine off</Text>
+        <span className="shrink-0 text-[13px] font-semibold text-bad">machine off</span>
       ) : null}
       {/* A plausible 93 C that is actually a simulation is dangerous on a
           machine that heats water, so this is loud rather than subtle. */}
       {sim ? (
-        <View style={[s.simBadge, { backgroundColor: state.warn }]}>
-          <Text style={s.simText}>SIMULATED</Text>
-        </View>
+        <span className="shrink-0 rounded bg-warn px-2 py-[3px] text-[11px] font-bold text-black">
+          SIMULATED
+        </span>
       ) : null}
-    </View>
+    </header>
   );
 }
 
 export function Screen({ children }: { children: ReactNode }) {
-  const t = useTheme();
-  return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
-      {children}
-    </SafeAreaView>
-  );
+  /* min-h-0 on a flex child is what lets Body scroll instead of stretching the
+   * page: without it the child's content becomes its minimum height and the
+   * whole document scrolls, taking the header and the tab bar with it. */
+  return <div className="flex min-h-0 flex-1 flex-col bg-bg">{children}</div>;
 }
 
 export function Body({ children }: { children: ReactNode }) {
   return (
-    <ScrollView
-      contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 12 }}
-      keyboardShouldPersistTaps="handled"
-    >
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4 pb-10">
       {children}
-    </ScrollView>
+    </div>
   );
 }
 
 export function Card({ children }: { children: ReactNode }) {
-  const t = useTheme();
+  /* A div is display:block, so the column direction and gap that RN's View gave
+   * for free have to be asked for here. Same everywhere below. */
   return (
-    <View style={[s.card, { backgroundColor: t.card, borderColor: t.line }]}>{children}</View>
+    <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-card p-3.5">
+      {children}
+    </div>
   );
 }
 
 export function Button({
   label,
-  onPress,
+  onClick,
   tone = "normal",
   disabled,
   big,
 }: {
   label: string;
-  onPress: () => void;
+  onClick: () => void;
   tone?: "normal" | "danger" | "go";
   disabled?: boolean;
   big?: boolean;
 }) {
-  const t = useTheme();
-  const bg = tone === "danger" ? state.bad : tone === "go" ? state.ok : t.accent;
   return (
-    <Pressable
-      onPress={onPress}
+    <button
+      type="button"
+      onClick={onClick}
       disabled={disabled}
-      style={({ pressed }) => [
-        s.button,
-        big && s.buttonBig,
-        { backgroundColor: bg, opacity: disabled ? 0.35 : pressed ? 0.75 : 1 },
-      ]}
+      className={cx(
+        "shrink-0 text-center font-semibold text-white transition-opacity",
+        /* Was Pressable's style={({pressed}) => …}. active: is the browser's
+         * equivalent and needs no state. */
+        "active:opacity-75 disabled:opacity-35",
+        big ? "rounded-2xl py-[26px] text-[26px] font-bold tracking-wide" : "rounded-[10px] px-4 py-3 text-base",
+        tone === "danger" ? "bg-bad" : tone === "go" ? "bg-ok" : "bg-accent",
+      )}
     >
-      <Text style={[s.buttonText, big && s.buttonTextBig]}>{label}</Text>
-    </Pressable>
+      {label}
+    </button>
   );
 }
 
 /** Transient banner for a failed command. Commands are the only thing that can
  *  fail in a way the user must read — telemetry gaps show on the dot instead. */
 export function ErrorBanner() {
-  const t = useTheme();
   const err = useMachine((x) => x.lastError);
   const clear = useMachine((x) => x.clearError);
   if (!err) return null;
   return (
-    <Pressable onPress={clear} style={[s.banner, { backgroundColor: state.bad }]}>
-      <Text style={[s.bannerText, { color: "#fff" }]}>{err}</Text>
-      <Text style={[s.bannerDismiss, { color: "#fff" }]}>tap to dismiss</Text>
-      <View style={{ width: 0, height: 0, backgroundColor: t.bg }} />
-    </Pressable>
+    <button
+      type="button"
+      onClick={clear}
+      className="mx-4 shrink-0 rounded-[10px] bg-bad p-3 text-left text-white active:opacity-75"
+    >
+      <span className="block text-sm font-semibold">{err}</span>
+      <span className="mt-0.5 block text-[11px] opacity-80">tap to dismiss</span>
+    </button>
   );
 }
-
-export const s = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  headerText: { flex: 1, fontSize: 15, fontVariant: ["tabular-nums"] },
-  status: { fontSize: 13, fontWeight: "600" },
-  simBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 },
-  simText: { fontSize: 11, fontWeight: "700", color: "#000" },
-
-  card: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 14, gap: 10 },
-
-  button: {
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    alignItems: "center",
-  },
-  buttonBig: { paddingVertical: 26, borderRadius: 16 },
-  buttonText: { color: "#fff", fontSize: 16, fontWeight: "600" },
-  buttonTextBig: { fontSize: 26, fontWeight: "700", letterSpacing: 1 },
-
-  banner: { margin: 16, marginBottom: 0, borderRadius: 10, padding: 12 },
-  bannerText: { fontSize: 14, fontWeight: "600" },
-  bannerDismiss: { fontSize: 11, opacity: 0.8, marginTop: 2 },
-});

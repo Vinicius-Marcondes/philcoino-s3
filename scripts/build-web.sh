@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Build the web UI and stage it for the `web` SPIFFS partition.
 #
-# The web UI is the SAME source as the native app — app/src/, rendered through
-# react-native-web. There is no second copy of the screens to keep in step.
-# See docs/04-app.md.
+# The web UI is the ONLY UI: app/src/, a React SPA built by Vite. There is no
+# native app and no second copy of the screens. See docs/04-app.md.
 #
 # Output lands in firmware/web/, which firmware/CMakeLists.txt turns into a
 # SPIFFS image and `idf.py flash` writes to the machine.
@@ -17,24 +16,22 @@ out="$here/firmware/web"
 # needs room for its own metadata, so the usable figure is a little under this.
 PARTITION_BYTES=$((2 * 1024 * 1024))
 
-echo "==> exporting web bundle"
-# Wipe first: the export does not remove files whose content hash changed, and a
-# stale chunk left behind is dead weight in a size-limited partition.
+echo "==> building web bundle"
+# Wipe first: the build does not remove files whose content hash changed, and a
+# stale chunk left behind is dead weight in a size-limited partition. Vite would
+# empty the directory itself, but it refuses to when outDir is outside its root.
 rm -rf "$out"
 mkdir -p "$out"
-( cd "$here/app" && bunx expo export --platform web --output-dir "$out" )
+( cd "$here/app" && bunx vite build --outDir "$out" --emptyOutDir )
 
-# Source maps are off by default, but --source-maps or a config change would
-# quietly add megabytes of something no device can use.
+# Sourcemaps are off in vite.config.ts, but a config change would quietly add
+# megabytes of something no device can use.
 find "$out" -name '*.map' -delete
 
-# Expo's export manifest. Used by EAS Update, never requested by the page.
-rm -f "$out/metadata.json"
-
 echo "==> compressing"
-# NOTE: no -k. The plain copy is deliberately NOT kept — the JS bundle is 1.1 MB
-# raw against 306 KB gzipped, and storing both would spend 70% of the partition
-# on a file nothing ever asks for.
+# NOTE: no -k. The plain copy is deliberately NOT kept — storing both would
+# spend a large part of the partition on files nothing ever asks for, since
+# web_ui.c prefers the .gz for every client that will take one.
 #
 # Serving gzip to a client that sent no Accept-Encoding is legal: RFC 9110 says
 # an absent Accept-Encoding means any content coding is acceptable. `curl` sends
@@ -48,8 +45,13 @@ find "$out" -type f \
 touch "$out/.gitkeep"
 
 # SPIFFS has no directories: the whole path is one flat object name, capped by
-# CONFIG_SPIFFS_OBJ_NAME_LEN. Expo's content-hashed paths run 60-70 characters,
-# so this is a real limit rather than a theoretical one.
+# CONFIG_SPIFFS_OBJ_NAME_LEN.
+#
+# Vite's content-hashed paths run about 30 characters, so there is a lot of room
+# now — this used to be tight because expo-router bundled its navigation icons
+# under assets/node_modules/expo-router/..., which reached 117. The check stays
+# anyway: the limit is a silent one, an over-long name simply never gets served,
+# and it costs nothing to keep proving we are under it.
 obj_name_len=160
 echo "==> checking path lengths (CONFIG_SPIFFS_OBJ_NAME_LEN=$obj_name_len)"
 longest=0

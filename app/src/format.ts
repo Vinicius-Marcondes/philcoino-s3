@@ -1,17 +1,18 @@
 /** Parse a number the way the user typed it, not the way JavaScript wants it.
  *
- * iOS shows the DEVICE LOCALE's decimal separator on the numeric keypad — a
- * comma in most of Europe and Latin America — and there is no React Native prop
- * to force a dot. Number("121,6") is NaN, so a comma typed on that keyboard was
+ * A phone keypad shows the DEVICE LOCALE's decimal separator — a comma in most
+ * of Europe and Latin America — and nothing the page can set changes that.
+ * `inputMode="decimal"` asks for a numeric keypad, not for a particular
+ * separator on it. Number("121,6") is NaN, so a comma typed on that keyboard was
  * silently rejected on blur and the field snapped back to its old value with no
  * explanation.
  *
  * Accepting both is better than fighting the keyboard: it also survives the user
  * changing region, and a dot typed on a comma locale still works.
  *
- * This stays true even though DISPLAY is now forced to a dot below. The keypad
- * key is whatever the device region says it is and nothing in the app can
- * change that, so a pt-BR phone still hands us a comma.
+ * This stays true even though DISPLAY is forced to a dot below, and it stayed
+ * true through the move off React Native — the keypad key belongs to the OS
+ * either way, so a pt-BR phone still hands us a comma.
  */
 export function parseDecimal(text: string): number {
   const normalized = text.trim().replace(",", ".");

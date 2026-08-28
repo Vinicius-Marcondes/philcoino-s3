@@ -1,49 +1,90 @@
-# Expo HAS CHANGED
+# One render target: the browser
 
-Read the exact versioned docs at https://docs.expo.dev/versions/v57.0.0/ before writing any code.
+`app/src` is a React SPA built by Vite, served from the machine's own flash. That is the only
+client. There is no iOS app, no Android app and no React Native — see `docs/04-app.md`.
 
-# This app has two render targets
+**Do not reintroduce `react-native`, `react-native-web`, `expo` or `expo-router`.** This tree
+carried them until the native target was dropped, and the reasons it was dropped have not
+changed: an iOS development build needs re-signing with a free Apple ID every seven days, which
+is absurd for a control panel on a kitchen appliance, while the browser client costs nothing to
+open and needs no signing. Adding the second target back means paying that again *and* going
+back to expressing every screen in the intersection of two platforms.
 
-`app/src` builds for **iOS and the browser**. The web UI the firmware serves is not a separate
-project — it is these same files through `react-native-web`. See `docs/04-app.md`.
-
-So: **anything added to a screen must work in both.** In practice that means
-
-- Stay on `View` / `Text` / `Pressable` / `ScrollView` / `TextInput` / `Switch` and `StyleSheet`.
-  Everything currently in use has a real web implementation; reach for something else and you
-  are choosing to break one of the two targets.
-- Before adding a dependency, check it ships a web build. `react-native-svg`, Reanimated and
-  gesture-handler are all absent on purpose, and `docs/04-app.md` lists what is verified.
-- `Platform.select` needs a `web:` branch whenever the `default:` one is wrong for a browser —
-  see `SIGNED_KEYBOARD` in `(tabs)/settings.tsx`, where `"numeric"` gives a touch keypad with no
-  minus key.
-- Typecheck covers both: `bun run tsc` (or `./pc check`) must stay clean under `strict`.
+So the vocabulary here is the DOM's. `div`, `span`, `button`, `input`, real CSS. If you find
+yourself reaching for `StyleSheet`, `Platform.select`, array-style props or `hairlineWidth`, you
+are writing for a runtime that is no longer here.
 
 ## Do not add a second UI
 
-`src/api/types.ts` opens by warning that the wire format is hand-synced to exactly two places.
-`settings.tsx` alone carries 28 config fields. A hand-written web SPA would make that three
-places and 56 fields, and it would drift the first time one was added. If a screen feels hard to
-express portably, change the screen — do not fork it.
+The original rule said: `src/api/types.ts` is hand-synced to exactly two places, `settings.tsx`
+alone carries 28 config fields, and a hand-written web SPA would make that three places and 56
+fields.
 
-## Web-specific things that already exist
+**That objection is spent, not overruled.** It was an argument against *forking* the screens
+while the native app still existed. Dropping the native target removed the other copy, so the
+SPA is the one UI rather than a second one, and the field count went back to 28.
 
-- `DEFAULT_HOST` in `src/store/machine.ts` is `window.location.host` on web, because the page was
-  served by the machine. It falls back to `philcoino-s3.local` on `localhost` so
-  `./pc dev` points at the real machine rather than the Metro server.
-- `app.config.ts` sets `web: { bundler: "metro", output: "single" }`. `single` is required: it is
-  what produces one client-rendered `index.html`. `static` would pre-render per route.
-- `settings.tsx`'s `Field` is `memo`ised and commits **on blur, not per keystroke**. Both matter
-  and neither is cosmetic: telemetry re-renders this screen at 10 Hz, which yanks the caret out
-  of an unmemoised controlled input, and every PATCH writes NVS, which stalls the flash cache.
+What survives is the part that was always the real rule: **there is exactly one implementation of
+each screen, and one copy of the wire types.** If a screen feels hard to express, change the
+screen. Do not fork it, do not add a "simple" alternative panel, and do not add a fourth home for
+the wire format.
+
+## The wire format is still hand-synced
+
+`docs/03-api.md` **IS THE CONTRACT**. It is hand-synced to exactly two implementations: this
+app's `src/api/types.ts` and the C serialiser in `firmware/components/api/json.c`. Change one,
+change all three, in the same commit. There is no codegen.
+
+## Things that are load-bearing, not cosmetic
+
+- **`Field` in `screens/Settings.tsx` is memoised and commits on BLUR, not per keystroke.** Both
+  matter. Telemetry re-renders this screen at 10 Hz, and a controlled input re-rendered that
+  often has its caret yanked back before the user can place it — you could not tap the end of a
+  number to edit it, only select-all and retype. And every PATCH writes NVS, which stalls the
+  flash cache. Blur is one write; a debounce would still be dozens. The `committers` map at the
+  top of the file exists so the `onCommit` prop is stable and the memo actually holds.
+- **`LiveWeight` in `screens/Scale.tsx` subscribes to telemetry itself** for the same reason: a
+  screen-level subscription re-rendered the calibration input at 10 Hz.
+- **The palette is CSS custom properties in `src/index.css`, not a hook.** It used to be
+  `useTheme()`, which meant ~60 sites merging colours as inline objects and a re-render on a
+  screen that already re-renders at 10 Hz. Nothing should read colour values in JS; use the
+  `bg-*` / `text-*` / `border-*` utilities. Dark mode follows `prefers-color-scheme` and costs
+  zero renders. Keep the two `theme-color` meta tags in `index.html` in step with the tokens.
+- **`DEFAULT_HOST` in `src/store/machine.ts` is `window.location.host`**, because the machine
+  served the page. `vite.config.ts` proxies `/api` and `/ws` to the machine so this is true in
+  development too — see below.
+- **The saved host is read synchronously at module load.** There is no `hydrate()` step any more,
+  and therefore no window in which the first connection attempt goes to the wrong host.
+- **`noUncheckedIndexedAccess` is on** and `FAULTS` / `PHASE_TEXT` in `screens/Live.tsx` depend
+  on it: they are `Record<string, …>` lookups over values the firmware chooses, and the
+  `| undefined` is what forces the fallback text.
+
+## The dev loop is asymmetric on purpose
+
+`vite.config.ts` proxies **`/api` only**. The WebSocket goes straight to the machine. Do not
+"tidy" this into one rule — each half was measured. Full detail in `docs/04-app.md`; the short
+version:
+
+- **REST is proxied** because the firmware sends no `Access-Control-*` headers, so a `localhost`
+  page cannot read a direct response. Fix it here, never by adding CORS to the firmware.
+- **The socket is not**, because WS is exempt from CORS and Vite's ws proxy cannot complete the
+  ESP-IDF handshake (`write EPIPE`, client stuck in `CONNECTING`).
+- **`VITE_MACHINE_HOST` overrides the machine's address** for both, because **Chrome will not
+  resolve `.local` for a WebSocket** — Safari will. If the dot stays amber in Chrome, use the IP.
+- **The proxy strips request headers by allowlist**, because `CONFIG_HTTPD_MAX_REQ_HDR_LEN` is
+  1024 and Chrome's headers plus `x-forwarded-*` exceed it. The machine's complaint is swallowed
+  by `refreshConfig()`, so the symptom is 28 silently empty Settings fields.
 
 ## Building
 
-Use `./pc` at the repo root, not raw expo/idf commands — `./pc help`.
+Use `./pc` at the repo root, not raw vite/idf commands — `./pc help`.
 
-`./pc dev` runs the web UI against the real machine with hot reload and no flashing. That is the
-fastest loop for UI work, and it needs no board attached beyond the machine being on the network.
+`./pc dev` runs the UI against the real machine with hot reload and no flashing. That is the
+fastest loop, and it needs no board attached beyond the machine being on the network.
 
-**Compiling the web bundle and flashing are separate steps, in that order.** `./pc firmware`
-packs whatever is already in `firmware/web/` — it does not run Expo. After changing anything
-here, use `./pc deploy` or `./pc build`.
+**Compiling the bundle and flashing are separate steps, in that order.** `./pc firmware` packs
+whatever is already in `firmware/web/` — it does not run vite. After changing anything here, use
+`./pc deploy` or `./pc build`.
+
+Typecheck is the only automated gate: `bun run tsc` (or `./pc check`) must stay clean under
+`strict`. There are no tests in this directory, so anything you change is verified by running it.

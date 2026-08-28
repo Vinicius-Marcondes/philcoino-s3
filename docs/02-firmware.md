@@ -137,11 +137,16 @@ We run `CONFIG_LWIP_MAX_SOCKETS=24` and `max_open_sockets = 20`, giving 17 real 
 looks extravagant for one machine and one user, and it is not.
 
 A browser opens **several parallel TCP connections** to one origin to fetch a page and its
-assets, on top of the telemetry WebSocket the app itself holds open. At the original 10
-(7 usable), a browser loading the web UI could fill the pool — and because `lru_purge_enable`
-is on, the connection evicted is the **least recently used**, which is precisely the phone's
-quiet server-push telemetry socket. The phone's live view would die, silently, whenever
-somebody opened the web UI on a laptop.
+assets, on top of the telemetry WebSocket each open client holds. At the original 10 (7 usable),
+one browser loading the web UI could fill the pool — and because `lru_purge_enable` is on, the
+connection evicted is the **least recently used**, which is precisely a server-push telemetry
+socket that has been quietly receiving and sending nothing. Another client's live view would die,
+silently, whenever somebody opened the UI.
+
+This reasoning used to be written in terms of "the phone" versus "the web UI on a laptop". There
+is no phone app any more, but the failure is unchanged and the headroom is still required: a
+kitchen phone browser and a laptop browser are two clients, and one reloading must not kill the
+other. **Do not shrink this pool on the grounds that the native app is gone.**
 
 `lru_purge_enable` is still the right setting; it just needs enough headroom that the thing it
 purges is genuinely stale. Note the ceiling: `max_open_sockets` may not exceed

@@ -727,7 +727,7 @@ Three ways to parameterise it:
 | **Spline** | Smooth curve through control points | A list, plus complexity |
 
 **Recommendation: piecewise-linear.** It expresses every profile people actually pull,
-serialises to a tiny array in NVS, and the app UI is a list of points. Exponential decay is
+serialises to a tiny array in NVS, and the UI is a list of points. Exponential decay is
 more compact but cannot express a mid-shot bump. A spline is smoother than the boiler's own
 response, so the extra fidelity is not observable.
 

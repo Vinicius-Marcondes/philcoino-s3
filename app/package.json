@@ -1,32 +1,25 @@
 {
   "name": "philcoino",
   "version": "1.0.0",
-  "main": "expo-router/entry",
+  "type": "module",
   "dependencies": {
-    "@expo/metro-runtime": "~57.0.12",
-    "@react-native-async-storage/async-storage": "2.2.0",
-    "expo": "~57.0.14",
-    "expo-constants": "~57.0.12",
-    "expo-linking": "~57.0.6",
-    "expo-localization": "~57.0.1",
-    "expo-router": "~57.0.14",
-    "expo-status-bar": "~57.0.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "react-native": "0.86.2",
-    "react-native-safe-area-context": "~5.7.0",
-    "react-native-screens": "~4.26.0",
-    "react-native-web": "^0.21.2",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.1.14",
+    "@types/node": "^26.4.0",
     "@types/react": "~19.2.2",
-    "typescript": "~6.0.3"
+    "@types/react-dom": "~19.2.2",
+    "@vitejs/plugin-react": "^5.0.4",
+    "tailwindcss": "^4.1.14",
+    "typescript": "~6.0.3",
+    "vite": "^7.1.9"
   },
   "scripts": {
-    "start": "expo start",
-    "ios": "expo run:ios --device",
-    "prebuild": "expo prebuild",
+    "dev": "vite",
+    "build": "vite build",
     "tsc": "tsc --noEmit"
   },
   "private": true

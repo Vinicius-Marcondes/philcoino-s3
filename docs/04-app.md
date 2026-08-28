@@ -1,84 +1,118 @@
-# 04 — Mobile app
+# 04 — Web client
 
-iOS first, Android later. Expo SDK 57 (React Native 0.86, React 19.2), TypeScript,
-`expo-router`.
+React 19.2 + TypeScript, built by Vite, styled with Tailwind, served by the machine from its own
+flash. **One client and one render target: the browser.** There is no iOS app and no Android app.
 
-> **Built.** `app/` — bundles clean, typechecks under `strict`, and both Info.plist keys are
-> confirmed present in the prebuilt project. Not yet run on a physical device.
+> **Built and running on the machine.** Pushed with `./pc ota --web-only`; all three screens
+> render against live telemetry, and Settings round-trips all 28 fields. `app/` builds in well
+> under a second and typechecks under `strict`.
 >
-> Routes live in **`app/src/app/`**, not `app/app/`, via the router plugin's `root` option — the
-> Expo project *is* the repo's `app/` directory and the doubling read badly.
->
-> `ios/` and `android/` are gitignored: Continuous Native Generation rebuilds them from
-> `app.config.ts`, and committing them lets the config and the native project silently diverge.
+> Two checks are still outstanding, and both are silent failures rather than obvious ones — see
+> *Verifying on the machine* below.
 
 Deliberately plain. This is a control panel for one machine, used by one person, standing in a
 kitchen. It needs to be legible at a glance and it needs to not lie about the machine's state.
 
-## Why a development build, not Expo Go
+## Why the browser, and only the browser
 
-Expo Go is a fixed prebuilt binary — it cannot carry custom Info.plist keys, and this app needs
-two of them. Run `expo prebuild` once, then `expo run:ios --device`.
+This app was originally an Expo project rendering to iOS **and** the browser from one source
+through `react-native-web`, and that was a deliberate decision — see M9 in
+[06-roadmap](06-roadmap.md). It was reversed just as deliberately.
 
-A free Apple ID is sufficient for personal use. The provisioning profile expires every 7 days;
-re-running `expo run:ios --device` re-signs it.
+What killed it was signing. The app needed a development build rather than Expo Go — Expo Go is a
+fixed binary and cannot carry the two Info.plist keys a `.local` connection needs — and on a free
+Apple ID a development build's provisioning profile **expires every seven days**. A control
+panel for a kitchen appliance that stops working weekly unless you re-run a build is not a
+control panel. Meanwhile the browser client is served by the machine itself over the LAN, opens
+from a bookmark, and needs no signing, no store, and no Apple ID at all.
+
+The cost of keeping both was also real and ongoing: every screen had to be expressed in the
+intersection of two platforms, which is what kept charts, SVG and animation out of the project.
+Dropping the native half means the remaining client can simply be a web page — and it got
+smaller doing it, from **328 KB in 21 files to 75 KB in 5**.
+
+What did *not* change: the wire contract, the store, the reconnect logic and the number
+formatting all came across untouched. See [03-api](03-api.md), which is client-agnostic.
 
 ## Discovery and connection
 
-**No Bonjour library.** iOS routes `.local` hostnames through mDNSResponder at the OS level, so
-`fetch('http://philcoino-s3.local/api/state')` and `new WebSocket('ws://philcoino-s3.local/ws')`
-resolve against the ESP32's own mDNS responder without any discovery code. That removes
-`react-native-zeroconf` and the native module it drags in from the project entirely.
-
-### Required Info.plist keys
-
-Both are required, and the failure mode without them is **silent** — no error, no callback, the
-request simply never completes. Set them via `ios.infoPlist` in `app.config.ts`:
-
-```ts
-ios: {
-  infoPlist: {
-    NSLocalNetworkUsageDescription:
-      "Connects to your espresso machine on your Wi-Fi.",
-    NSAppTransportSecurity: {
-      NSAllowsLocalNetworking: true,
-    },
-  },
-},
-```
-
-- `NSLocalNetworkUsageDescription` — resolving a `.local` name is itself a Local Network
-  operation, so this is needed even though we never browse for services. Must be at the top
-  level of Info.plist; putting it in `InfoPlist.strings` fails silently.
-- `NSAllowsLocalNetworking` — App Transport Security applies to `ws://` exactly as it does to
-  `http://`, because React Native's iOS WebSocket is SocketRocket over CFNetwork. This is the
-  correct minimal key; `NSAllowsArbitraryLoads` is a blunt instrument and unnecessary here.
-- `NSBonjourServices` is **not** needed — we never call a browsing API.
+**Nothing to discover.** The machine serves the page, so the browser already knows the host it
+loaded from and `DEFAULT_HOST` is simply `window.location.host`. There is no mDNS resolution to
+get wrong, no permission prompt, and a raw IP address works for free.
 
 ### Host override
 
-The iOS Local Network permission prompt is documented as firing inconsistently across recent
-iOS versions. So the host is a **persisted, user-editable field**, defaulting to
-`philcoino-s3.local`, stored in AsyncStorage.
+The host is still a **persisted, user-editable field**, stored in `localStorage` under
+`philcoino.host` and read synchronously at module load — so there is no window in which the first
+connection attempt goes to the default while a saved value is still loading.
 
-A raw IP address bypasses both the Local Network permission and ATS entirely, which makes it a
-genuinely reliable fallback rather than a workaround. If `.local` misbehaves, typing
-`192.168.1.x` will work.
+It is now a fallback rather than a routine need: the only reason to touch it is to point the page
+at a different machine, or to work around a `.local` name that does not resolve on a particular
+client.
 
-> **Measured against the real device during M0:** `.local` resolution is resolver-specific, not
-> universal. `curl` and macOS resolve `philcoino-s3.local` fine because they call `getaddrinfo`,
-> but **Bun's WebSocket client silently fails** on it — it uses its own resolver, never consults
-> mDNS, and the socket simply never opens with no error. `scripts/ws-probe.ts` works around this
-> by resolving with `dns.lookup()` first and connecting by IP.
+> **Measured against the real device during M0, and still worth knowing:** `.local` resolution is
+> resolver-specific, not universal. `curl` and macOS resolve `philcoino-s3.local` fine because
+> they call `getaddrinfo`, but **Bun's WebSocket client silently fails** on it — it uses its own
+> resolver, never consults mDNS, and the socket simply never opens with no error.
+> `scripts/ws-probe.ts` works around this by resolving with `dns.lookup()` first and connecting
+> by IP.
 >
-> This should not affect the app: RN's iOS WebSocket is SocketRocket over CFNetwork, which uses
-> the system resolver and does consult mDNSResponder. But it is a concrete reminder that "the
-> hostname doesn't work" often means the *client's* resolver, not a broken device — try the IP
+> This no longer affects the served page, which never resolves a name at all. It still applies to
+> the bench harnesses in `scripts/`, and to the dev proxy below. The general lesson holds: "the
+> hostname doesn't work" usually means the *client's* resolver, not a broken device — try the IP
 > before suspecting the firmware.
+
+### The dev loop, and the three things it taught us
+
+`vite.config.ts` proxies **`/api` only**, which makes REST same-origin exactly as it is in
+production. Everything below was measured against the live machine, not reasoned about.
+
+**1. REST must be proxied.** The firmware sends no `Access-Control-*` headers at all, so a page
+on `localhost` calling the machine directly gets every REST response withheld by the browser.
+The fix belongs in the dev server, not in `web_ui.c`: adding CORS to the firmware would widen its
+surface for a development convenience.
+
+**2. The WebSocket must NOT be proxied, and does not need to be.** WS is exempt from CORS, so the
+socket never needed a proxy — and Vite's cannot complete the ESP-IDF handshake anyway: the upgrade
+dies with `write EPIPE` and the client sits in `CONNECTING` forever, while the same socket opened
+straight at the machine streams telemetry fine (`bun scripts/ws-probe.ts`). So `machine.ts` points
+the socket at the machine directly in development — see `socketHost` there. The asymmetry is the
+design, not an oversight.
+
+**3. Chrome will not resolve `.local` for a WebSocket.** `ws://philcoino-s3.local/ws` sits in
+`CONNECTING` forever from a Chrome page; `ws://192.168.100.11/ws` returns a frame at once. Safari,
+on CFNetwork, resolves it fine — which is why the served page works on an iPhone and can look
+broken on a desktop Chrome that reached the machine by name. This is the **same resolver trap**
+this document already records for Bun, now in a third client. Hence one knob:
+
+```sh
+VITE_MACHINE_HOST=192.168.1.42 ./pc dev
+```
+
+It sets both the proxy target and the dev socket host, so they cannot disagree. It defaults to
+`philcoino-s3.local` and is compiled out of production builds.
+
+> **A consequence worth knowing for the served page too:** if a desktop Chrome reaches the machine
+> at `http://philcoino-s3.local/`, the page loads (HTTP resolves) but the socket may not (WS does
+> not), leaving a permanently amber dot on an otherwise working UI. **Browse by IP from Chrome**,
+> or type the IP into the host field. Nothing in the firmware is wrong when this happens.
+
+**One more the proxy surfaced:** `CONFIG_HTTPD_MAX_REQ_HDR_LEN` is **1024**, and a real Chrome
+request set plus the three `x-forwarded-*` headers a proxy adds goes over it. The machine then
+answers `Header fields are too long for server to interpret` — which `refreshConfig()` swallows
+by design, so Settings would render 28 empty fields with no error anywhere. The proxy therefore
+strips every header the firmware does not read, by allowlist. A browser talking directly to the
+machine fits inside 1024, which is why production is unaffected.
 
 ## Screens
 
-Three tabs.
+Three routes — `/`, `/scale`, `/settings` — with a tab bar. Real URLs, so a screen is
+bookmarkable and a reload stays where it was: `web_ui.c` rewrites any unmatched non-`/api/` path
+to `index.html`, and the client reads `window.location.pathname` on load.
+
+The router is about twenty-five lines over `history.pushState` and `popstate` in `src/App.tsx`.
+Three flat routes with no parameters do not justify a routing dependency, and the server half
+already existed.
 
 ### Live
 
@@ -131,8 +165,8 @@ The default screen and the one that matters.
 
 ### Settings
 
-Plain list of numeric fields, each writing `PATCH /api/config` on blur (debounced — every write
-commits to NVS).
+Plain list of numeric fields, each writing `PATCH /api/config` **on blur, not per keystroke** —
+every write commits to NVS, which stalls the flash cache, so one write per edit is the point.
 
 - Brew setpoint, steam setpoint
 - Brew offset, steam offset — with a note explaining these correct boiler-metal readings
@@ -169,10 +203,16 @@ useMachine()
 Hand-rolled, roughly forty lines — no library warrants a dependency here.
 
 - Exponential backoff with jitter, starting ~500 ms, capped at ~15 s.
-- An `AppState` listener drops the socket on `background`/`inactive`, since iOS severs
-  background sockets anyway and pretending otherwise produces confusing state.
-- On return to `active`, reconnect **immediately** without waiting out the backoff, and refetch
-  `/api/state` so the UI is correct before the first frame arrives.
+- A `visibilitychange` listener reconnects **immediately** when the page becomes visible, without
+  waiting out whatever backoff had accumulated, and `connect()` refetches `/api/state` and
+  `/api/config` so the UI is correct before the first frame arrives.
+- It deliberately does **not** drop the socket when the page hides. The native app did, but there
+  it was not a choice: iOS severs background sockets regardless, so dropping ours was only being
+  honest about it. A desktop browser does not, and tearing down a working socket because someone
+  switched tab is pure loss for a panel meant to be left open on a counter. Mobile browsers still
+  sever it in the background, and that path still works — `onclose` climbs the backoff to the
+  ceiling while nobody is looking, and the visibility handler collapses that to one immediate
+  attempt on the way back in, which is the part that actually matters.
 - The connection dot reflects real socket state. It never shows green optimistically.
 - **Green open, amber only on the first attempt, red once an attempt has failed**, with
   `machine off` in the status line. Switching the machine off is a STATE, not an error: it
@@ -185,16 +225,30 @@ Hand-rolled, roughly forty lines — no library warrants a dependency here.
 
 ### Telemetry rate
 
-10 Hz JSON is nothing for the New Architecture — orders of magnitude below what causes bridge
-pressure. No batching or throttling needed.
+10 Hz JSON is nothing for a browser. No batching or throttling needed.
+
+What it does cost is **re-renders**, and that is why two things in the client look
+over-engineered and are not:
+
+- `Field` in `screens/Settings.tsx` is memoised and commits on blur. A controlled input
+  re-rendered ten times a second has its caret yanked back before you can place it, so a number
+  could not be edited, only retyped — and every PATCH writes NVS, which stalls the flash cache.
+- `LiveWeight` in `screens/Scale.tsx` subscribes to telemetry itself rather than letting the
+  screen do it, for exactly the same reason.
+
+The palette used to be a third source of this churn, as a `useColorScheme()` hook feeding inline
+style objects. It is now CSS custom properties in `src/index.css`, so dark mode costs zero
+renders and no component reads a colour.
 
 ## Charts
 
-Out of scope for the MVP. Numeric readouts and a shot timer are enough to pull good coffee.
+**Still not built.** Numeric readouts and a shot timer are enough to pull good coffee.
 
-When a live temperature curve is wanted, `react-native-gifted-charts` is pure JS and adds no
-native module. `victory-native` / Skia is smoother but only worth it if the chart becomes a
-focus rather than a garnish.
+This section previously named `react-native-gifted-charts`, which was never added and is no
+longer relevant. When a live temperature curve is wanted, the choice is now an open one among
+plain web charting libraries — and note that the reason charts were deferred has weakened: they
+were awkward partly because anything added had to work on both render targets, and there is only
+one now.
 
 ## Safety note
 
@@ -225,49 +279,7 @@ One thing in this spec that is **not** built: the pump slider referenced under *
 below. Manual pump control has no place in the three screens, and `/api/pump` is a
 commissioning tool. The safety reasoning still applies to whatever eventually exposes it.
 
-## Web UI
-
-> **Built and running on the machine.** The firmware serves a browser version of this app from
-> its own flash at `http://philcoino-s3.local/`, built and flashed by `./pc deploy`.
->
-> Two checks worth doing deliberately when the chance comes up, because both are silent
-> failures rather than obvious ones: the phone's connection dot staying green while the web UI
-> is hard-reloaded repeatedly (the socket-pool problem in M9), and a page load during an
-> extraction not disturbing heater duty or pump percentage.
-
-The same three screens, from **the same source files**, rendered through `react-native-web`.
-There is no second copy of the UI: `src/app/(tabs)/*.tsx`, `src/components/Common.tsx`,
-`src/store/machine.ts` and `src/theme.ts` compile to both targets. That was the whole point of
-choosing this over a hand-written SPA — `settings.tsx` alone carries 28 config fields, and a
-parallel implementation of it would drift the first time one was added.
-
-Why it works with almost no changes: the screens use only `View`, `Text`, `Pressable`,
-`ScrollView`, `TextInput` and `Switch`, and `src/api/client.ts` is plain `fetch` +
-`AbortController` + `WebSocket`. No SVG, no Reanimated, no charts, no native module beyond
-AsyncStorage and safe-area — and each of those has a real web implementation (AsyncStorage over
-`localStorage`, `AppState` over `visibilitychange`, `useColorScheme` over
-`prefers-color-scheme`).
-
-### Config
-
-```ts
-web: { bundler: "metro", output: "single" }
-```
-
-`single` emits one `index.html` rendered on the client. `static` would pre-render one HTML file
-per route — useless for a live control panel, and more files to serve out of a size-limited
-SPIFFS partition. Requires three extra packages: `react-dom`, `react-native-web`,
-`@expo/metro-runtime`.
-
-### Host defaulting
-
-`DEFAULT_HOST` is `philcoino-s3.local` on the phone, but on web it is `window.location.host` —
-the browser already knows what it loaded from, so there is no `.local` resolution to get wrong
-and a raw IP works for free. The exception is the dev server: `expo start --web` runs on
-localhost, where the API would just be the bundler, so localhost falls back to the mDNS name.
-The persisted host override in Settings still wins over both.
-
-### Building and flashing
+## Building and flashing
 
 ```sh
 ./pc deploy                # web + firmware + flash, one command
@@ -275,39 +287,76 @@ The persisted host override in Settings still wins over both.
 ./pc dev                   # hot reload against the real machine, no flashing
 ```
 
-`./pc` is the repo's entry point (`./pc help`); a `Makefile` forwards to it. Under the hood
-that is `scripts/build-web.sh` followed by `idf.py build` and a flash.
+`./pc` is the repo's entry point (`./pc help`); a `Makefile` forwards to it. Under the hood that
+is `scripts/build-web.sh` followed by `idf.py build` and a flash.
 
-`build-web.sh` exports into `firmware/web/`, which `firmware/CMakeLists.txt` turns into a SPIFFS
-image via `spiffs_create_partition_image(... FLASH_IN_PROJECT)`. `spiffsgen.py` has no
+`build-web.sh` runs `vite build` into `firmware/web/`, which `firmware/CMakeLists.txt` turns into
+a SPIFFS image via `spiffs_create_partition_image(... FLASH_IN_PROJECT)`. `spiffsgen.py` has no
 dependency tracking so the image is rebuilt on every `idf.py build` — the only staleness risk is
-forgetting to re-export, which is exactly what `./pc deploy` removes. Today that is **327 KB in 21
-files, 15% of the 2 MB `web` partition** — one 299 KB gzipped JS bundle, `index.html.gz`, and
-18 small PNGs that `expo-router` pulls in.
+forgetting to rebuild the bundle, which is exactly what `./pc deploy` removes. Today that is
+**75 KB in 5 files, 3% of the 2 MB `web` partition**: one 68 KB gzipped JS bundle, a 4 KB gzipped
+stylesheet, `index.html.gz`, and the favicon.
+
+> For scale, under Expo it was **327 KB in 21 files, 15%** — a 299 KB JS bundle plus 18 small
+> PNGs that `expo-router` pulled in for navigation chrome this UI never showed. The partition
+> could now be shrunk considerably; it has not been, because flash is not scarce here and
+> repartitioning costs a full serial flash.
 
 Two non-obvious things the script guards:
 
-- **Only the gzipped copy of each text asset is stored.** The JS bundle is 1.1 MB raw against
-  299 KB gzipped, and keeping both would spend 70% of the partition on a file nothing requests.
-  Serving it to a client that sent no `Accept-Encoding` is legal — RFC 9110 says an absent
-  header means any coding is acceptable — so use `curl --compressed`, since curl sends none.
+- **Only the gzipped copy of each text asset is stored.** Keeping both would spend a large part
+  of the partition on files nothing requests, since `web_ui.c` prefers the `.gz` for every client
+  that will take one. Serving it to a client that sent no `Accept-Encoding` is legal — RFC 9110
+  says an absent header means any coding is acceptable — so use `curl --compressed`, since curl
+  sends none.
 - **SPIFFS has no directories.** It stores each file's *entire path* as one flat object name,
-  capped by `CONFIG_SPIFFS_OBJ_NAME_LEN`, which defaults to **32**. Expo's content-hashed asset
-  paths run to 117 characters today, so the default silently breaks the image. We set 160 (the
-  ceiling is 188, from `SPIFFS_PAGE_SIZE - 64 - SPIFFS_META_LENGTH`) and the script fails the
-  build if an exported path outgrows it.
+  capped by `CONFIG_SPIFFS_OBJ_NAME_LEN`, which defaults to **32**. We set 160 (the ceiling is
+  188, from `SPIFFS_PAGE_SIZE - 64 - SPIFFS_META_LENGTH`) and the script fails the build if a
+  path outgrows it.
+
+  Vite's hashed paths run about **30 characters**, so there is a great deal of room now. The
+  limit was raised because `expo-router` bundled its navigation icons under
+  `assets/node_modules/expo-router/...`, which reached **117**. The setting has been left at 160
+  rather than lowered: `web_ui.c` sizes two buffers from it, `sdkconfig.defaults` cannot override
+  a value the generated `sdkconfig` already sets, and there is nothing to gain. The build-time
+  check stays regardless — an over-long name is a silent failure, the file simply never gets
+  served, and it costs nothing to keep proving we are under the limit.
 
 A missing or unflashed `web` partition is not an error: `web_ui.c` logs a warning and answers
 503 with a pointer at `build-web.sh`. The REST API, the WebSocket and the machine are
 unaffected — a static asset is not allowed to matter that much on something that heats water.
 
+## Verifying on the machine
+
+There are **no tests and no lint** in `app/`. `tsc --noEmit` under `strict` is the only automated
+gate, and `scripts/smoke-test.sh` makes no assertions about the served UI. So verification is
+deliberate and manual.
+
+Two checks are worth doing on purpose, because both are **silent** failures rather than obvious
+ones, and both are **still outstanding**:
+
+- **A hard reload, repeatedly, while a second browser is watching.** This is the socket-pool
+  problem from M9: `max_open_sockets` needs real headroom because a browser opens several
+  parallel connections, and with `lru_purge_enable` a full pool evicts the least recently used
+  socket — which is the quiet telemetry socket of whoever is *not* reloading. Do not shrink that
+  pool. The reasoning used to be phrased around "the phone"; two browsers on the LAN is the same
+  problem wearing different clothes.
+- **A page load during an extraction not disturbing heater duty or pump percentage.** Serving
+  assets means bursts of flash reads, which disable the flash cache; that is safe only because
+  the zero-cross ISR and its direct code and data are in IRAM/DRAM. See [02-firmware](02-firmware.md).
+
+Also worth a glance, since it is cheap: both palettes render (flip the OS appearance setting
+rather than trusting the CSS), and the connection dot cycles red "machine off" → amber
+"connecting" → red when the machine is switched off, rather than sticking on amber.
+
 ## Tooling
 
 ```sh
 bun install                  # package manager
-bunx expo run:ios --device   # Metro still does the bundling
-bunx expo start --web        # the web UI against a real machine, no flashing
+./pc dev                     # vite dev server against a real machine, no flashing
+./pc check                   # tsc --noEmit under strict
 ```
 
-Bun is fine as the package manager. If Metro fails to resolve a transitive dependency (a known
-open Bun issue), promote that dependency to a direct entry in `package.json`.
+`node_modules` is **83 MB across 83 packages**, down from 532 MB under Expo, and the dev server
+is ready in about 100 ms. Only three runtime dependencies remain: `react`, `react-dom` and
+`zustand`.

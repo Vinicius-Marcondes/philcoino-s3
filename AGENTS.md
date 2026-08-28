@@ -1,7 +1,9 @@
 # Philcoino-S3
 
-A retrofit controller for a single-boiler espresso machine. ESP32-S3 firmware in C, an
-Expo/TypeScript client in `app/` that builds for **both iOS and the browser**.
+A retrofit controller for a single-boiler espresso machine. ESP32-S3 firmware in C, and a
+React/TypeScript web client in `app/`, built by Vite and served by the machine from its own
+flash. **The browser is the only client** — there is no mobile app (see M13 in
+`docs/06-roadmap.md` for why the iOS one was dropped).
 
 **This machine heats water and switches mains.** `docs/01-hardware.md` carries the mains safety
 notes; `firmware/components/machine/safety.c` carries the interlocks. Nothing in the networking
@@ -28,7 +30,7 @@ calls `exit 1` when sourced from a non-shell, which exits *your* script — and 
 as a shell function that cannot survive an `exec`. `scripts/with-idf.sh` already solves both.
 
 **Compiling the client and flashing are separate steps, in that order.** `./pc firmware` packs
-whatever is already in `firmware/web/` into the SPIFFS image; it does not run Expo. After
+whatever is already in `firmware/web/` into the SPIFFS image; it does not run vite. After
 touching `app/src`, use `./pc deploy` or `./pc build`.
 
 ## Upstream: Gaggiuino
@@ -67,7 +69,8 @@ These are all silent failures. Each one cost real debugging; none is theoretical
 **One wire format, three implementations, hand-synced.** `docs/03-api.md` is the contract;
 `firmware/components/api/json.c` serialises it; `app/src/api/types.ts` types it. Change one,
 change all three, in the same commit. There is no codegen. **Do not add a fourth** — in
-particular, do not write a second UI (see `app/AGENTS.md`).
+particular, do not write a second UI, and do not reintroduce React Native to get one
+(see `app/AGENTS.md`).
 
 **`sdkconfig.defaults` only applies to symbols not already in `sdkconfig`.** A misspelled symbol
 is ignored outright, and a symbol the generated `sdkconfig` already sets explicitly will *not*
@@ -87,12 +90,16 @@ order wrong panics the board on every boot. **New routes go above the `web_ui_st
 **The socket pool has to allow for a browser.** `max_open_sockets` may not exceed
 `CONFIG_LWIP_MAX_SOCKETS - 3` or `httpd_start()` rejects the config. It also needs real
 headroom: a browser opens several parallel connections, and with `lru_purge_enable` a full pool
-evicts the *least recently used* socket — which is the phone's quiet telemetry socket. Shrinking
-this silently kills the phone's live view whenever someone opens the web UI.
+evicts the *least recently used* socket — which is whichever telemetry socket has been quietly
+receiving. Shrinking this silently kills one client's live view whenever another loads the UI.
+The reasoning was written around a phone app that no longer exists; **two browsers are the same
+problem**, so do not shrink it on those grounds.
 
 **SPIFFS has no directories.** It stores each file's entire path as one flat object name, capped
-by `CONFIG_SPIFFS_OBJ_NAME_LEN` (default 32, ours 160, ceiling 188). Expo's content-hashed asset
-paths already run to 117 characters. `scripts/build-web.sh` fails the build if one outgrows it.
+by `CONFIG_SPIFFS_OBJ_NAME_LEN` (default 32, ours 160, ceiling 188). Vite's hashed paths run
+~30 characters, so there is plenty of room — the 160 dates from `expo-router`'s bundled asset
+paths, which reached 117. Left as-is deliberately: `web_ui.c` sizes buffers from it and there is
+nothing to gain. `scripts/build-web.sh` fails the build if a path outgrows it.
 
 **Flash operations disable the flash cache**, stalling any ISR that is not IRAM-resident. The
 zero-cross ISR is `IRAM_ATTR` with `ESP_INTR_FLAG_IRAM` for exactly this reason. Anything that
@@ -110,7 +117,7 @@ docs/           the design, flat and numbered — authoritative
 firmware/       ESP-IDF v6.0.2, C. components/{api,machine,store,philcoino_hal}
   host-tests/   native ctest suite for the pure logic — run it, it catches real bugs
   web/          built web UI, gitignored except .gitkeep (CMake needs the dir)
-app/            Expo client — iOS and web from one source. See app/AGENTS.md
+app/            the web client — React + Vite + Tailwind. See app/AGENTS.md
 scripts/        build-web.sh, with-idf.sh, smoke-test.sh, bench harnesses
 ```
 

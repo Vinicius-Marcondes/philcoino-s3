@@ -5,7 +5,7 @@
 #   ./pc help       everything else
 #
 # Why a script and not a Makefile: every command here is a task, not a file
-# target. idf.py and expo each do their own incremental builds, so there is no
+# target. idf.py and vite each do their own incremental builds, so there is no
 # dependency graph for make to manage — and macOS ships GNU Make 3.81, which has
 # no .ONESHELL, so multi-step recipes would be \-continuations and ; chains.
 #
@@ -81,8 +81,8 @@ cmd_web() {
 cmd_firmware() {
   step "firmware"
   # This turns whatever is currently in firmware/web/ into the SPIFFS image, so
-  # `build` runs the web export first. Building firmware alone leaves the last
-  # exported bundle in place, which is what you want when only C changed.
+  # `build` runs the web build first. Building firmware alone leaves the last
+  # built bundle in place, which is what you want when only C changed.
   idf build
   step "IRAM ISR safety"
   bash "$root/scripts/check-isr-iram.sh"
@@ -118,7 +118,7 @@ cmd_flash() {
 
 cmd_deploy() {
   if [ "$WEB_ONLY" = 1 ]; then
-    # UI-only iteration: export, regenerate the image, write just that partition.
+    # UI-only iteration: build, regenerate the image, write just that partition.
     cmd_web
     cmd_firmware
     cmd_flash
@@ -140,7 +140,7 @@ cmd_deploy() {
 # staleness check that needs nothing stored on either side.
 #
 # Echoes "same", "differs", or "unknown" — unknown when the machine has no UI
-# flashed, or the local one has not been exported yet.
+# flashed, or the local one has not been built yet.
 web_state() {
   local local_sum remote_sum
   [ -f "$root/firmware/web/index.html.gz" ] || { printf 'unknown'; return; }
@@ -182,7 +182,7 @@ cmd_ota() {
   local bin="$root/firmware/build/philcoino.bin"
 
   # Mirrors cmd_deploy, and for the same reason: cmd_firmware packs whatever is
-  # already in firmware/web/, it does not run Expo. Skipping the export here
+  # already in firmware/web/, it does not run vite. Skipping the build here
   # would mean an app/src change never reaches the image, the staleness check
   # below compares the machine against a stale local copy and says "same", and
   # the UI silently never updates. --app-only is the deliberate opt-out for the
@@ -299,15 +299,11 @@ cmd_monitor() {
 }
 
 cmd_dev() {
-  step "expo dev server (web)"
+  step "vite dev server"
   info "hot reload, no flashing. Talks to the real machine over Wi-Fi:"
-  info "on localhost the app falls back to philcoino-s3.local for the API."
-  cd "$root/app" && exec bunx expo start --web
-}
-
-cmd_ios() {
-  step "ios device build"
-  cd "$root/app" && exec bunx expo run:ios --device
+  info "/api and /ws are proxied to philcoino-s3.local, so the page is"
+  info "same-origin here exactly as it is when the machine serves it."
+  cd "$root/app" && exec bun run dev
 }
 
 cmd_test() {
@@ -393,7 +389,7 @@ ${b}the one command${off}
                  --monitor    attach the serial monitor afterwards
 
 ${b}compile only${off}
-  web            export the web UI into firmware/web/ (expo + gzip + size check)
+  web            build the web UI into firmware/web/ (vite + gzip + size check)
   firmware       idf.py build — turns firmware/web/ into the SPIFFS image
   build          both of the above, no flashing
 
@@ -405,14 +401,13 @@ ${b}flash only${off}
 ${b}over the air${off}
   ota            build and push over Wi-Fi — no cable
                  app slot always; the web UI too, if it has changed
-                 --app-only   firmware only, skip the Expo export (fast loop)
+                 --app-only   firmware only, skip the web build (fast loop)
                  --web-only   only the 2 MB web partition, no firmware write
                  --host <name>   default philcoino-s3.local
 
 ${b}run and inspect${off}
   monitor        serial monitor
-  dev            expo dev server for the web UI — no flashing, hot reload
-  ios            expo run:ios --device
+  dev            vite dev server for the web UI — no flashing, hot reload
   size           firmware and web UI sizes against their partitions
   smoke          scripts/smoke-test.sh against a live machine
 
@@ -433,7 +428,7 @@ ${b}options${off}
 
 ${b}notes${off}
   Compiling React and flashing are separate steps, in that order. 'firmware'
-  packs whatever is already in firmware/web/ — it does not run expo. So after
+  packs whatever is already in firmware/web/ — it does not run vite. So after
   changing app/src, use 'deploy' or 'build', not 'firmware' alone.
 
   Flash over the board's UART BRIDGE port; the native USB port cannot auto-reset.
@@ -498,7 +493,6 @@ case "${cmd:-help}" in
   ota)                 cmd_ota ;;
   monitor|mon)         cmd_monitor ;;
   dev)                 cmd_dev ;;
-  ios)                 cmd_ios ;;
   test)                cmd_test ;;
   check|tsc)           cmd_check ;;
   smoke)               cmd_smoke "${args[@]}" ;;

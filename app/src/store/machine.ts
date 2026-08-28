@@ -5,8 +5,6 @@
  * pongs — which keeps the firmware free of request correlation and RPC framing.
  */
 
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AppState, Platform, type AppStateStatus } from "react-native";
 import { create } from "zustand";
 
 import { api, ApiFailure, wsUrl } from "../api/client";
@@ -15,22 +13,58 @@ import type { Config, SelectableMode, Telemetry } from "../api/types";
 export type Connection = "connecting" | "open" | "retrying" | "offline";
 
 const HOST_KEY = "philcoino.host";
-const MDNS_HOST = "philcoino-s3.local";
 
-/* On the web build the page was almost certainly served BY the machine, so the
- * browser already knows the right host and using it skips .local resolution
- * altogether — no mDNS, no permission prompt, works from a raw IP for free.
+/* Injected by vite.config.ts, which is also what the REST proxy targets — so
+ * the two cannot disagree. Defaults to philcoino-s3.local; override with
+ * VITE_MACHINE_HOST when the browser will not resolve mDNS. */
+declare const __MACHINE_HOST__: string;
+
+/* The page was served BY the machine, so the browser already knows the right
+ * host — which skips .local resolution altogether and works from a raw IP for
+ * free.
  *
- * The exception is the dev server: `expo start --web` runs on localhost, and
- * pointing the API at localhost:8081 would just fetch the bundler. Fall back to
- * the mDNS name there, which is what a laptop wants anyway. */
-const webHost = () => {
-  const { hostname, host } = window.location;
-  const dev = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
-  return dev ? MDNS_HOST : host;
-};
+ * In development this is the Vite server, which proxies /api through to the
+ * machine — so it is the right answer for REST there too. The socket is the one
+ * exception; see socketHost below. */
+export const DEFAULT_HOST = window.location.host;
 
-export const DEFAULT_HOST = Platform.OS === "web" ? webHost() : MDNS_HOST;
+/* Where the WEBSOCKET goes, which in development is NOT where REST goes.
+ *
+ * WS is exempt from CORS, so the socket never needed proxying — only REST did.
+ * And Vite's ws proxy cannot complete the ESP-IDF handshake in any case: the
+ * upgrade dies with `write EPIPE` and the client sits in CONNECTING forever,
+ * while the same socket opened straight at the machine streams telemetry fine.
+ * So in dev the socket skips the proxy and goes to the machine directly.
+ *
+ * MEASURED, and the reason __MACHINE_HOST__ is overridable: Chrome does not
+ * resolve `.local` for a WebSocket. `ws://philcoino-s3.local/ws` sits in
+ * CONNECTING forever from a Chrome page while `ws://<ip>/ws` returns a frame at
+ * once. Safari, on CFNetwork, resolves it fine. This is the same resolver trap
+ * docs/04-app.md records for Bun, in a third client.
+ *
+ * Guarded on `host` still being the dev server's own: once someone types a real
+ * host into Settings, that wins here too. `import.meta.env.DEV` is a compile-time
+ * constant, so none of this survives a production build — where the machine
+ * served the page and `host` is already correct for both. */
+const socketHost = (host: string) =>
+  import.meta.env.DEV && host === window.location.host ? __MACHINE_HOST__ : host;
+
+/* The saved override, read once at module load rather than fetched by an action.
+ *
+ * localStorage is synchronous, so unlike AsyncStorage there is no hydrate step
+ * and therefore no window in which a first connection attempt could go to the
+ * default while the real host was still loading.
+ *
+ * Wrapped because the accessor ITSELF throws in some privacy modes rather than
+ * returning null, and a storage read must never be the thing that stops a
+ * control panel from starting. */
+const storedHost = (): string | null => {
+  try {
+    return localStorage.getItem(HOST_KEY);
+  } catch {
+    return null;
+  }
+};
 
 /* Backoff with jitter. The floor is short because the common case is the
  * machine rebooting after a flash and coming back in seconds; the ceiling stops
@@ -47,8 +81,7 @@ interface MachineState {
    *  that can fail in a way the user needs to read. */
   lastError: string | null;
 
-  hydrate: () => Promise<void>;
-  setHost: (host: string) => Promise<void>;
+  setHost: (host: string) => void;
   connect: () => void;
   disconnect: () => void;
   /** loud: surface failures as a banner. Background refetches stay quiet —
@@ -138,20 +171,20 @@ export const useMachine = create<MachineState>((set, get) => {
   };
 
   return {
-    host: DEFAULT_HOST,
+    host: storedHost() ?? DEFAULT_HOST,
     connection: "offline",
     telemetry: null,
     config: null,
     lastError: null,
 
-    hydrate: async () => {
-      const stored = await AsyncStorage.getItem(HOST_KEY);
-      if (stored) set({ host: stored });
-    },
-
-    setHost: async (host) => {
+    setHost: (host) => {
       const trimmed = host.trim() || DEFAULT_HOST;
-      await AsyncStorage.setItem(HOST_KEY, trimmed);
+      try {
+        localStorage.setItem(HOST_KEY, trimmed);
+      } catch {
+        /* Out of quota, or storage blocked outright. The host still applies for
+         * this session, which is more useful than refusing the change. */
+      }
       set({ host: trimmed, telemetry: null, config: null });
       attempt = 0;
       get().connect();
@@ -173,7 +206,7 @@ export const useMachine = create<MachineState>((set, get) => {
         .catch(() => undefined);
       get().refreshConfig().catch(() => undefined);   /* quiet: see above */
 
-      const ws = new WebSocket(wsUrl(host));
+      const ws = new WebSocket(wsUrl(socketHost(host)));
       socket = ws;
 
       ws.onopen = () => {
@@ -187,7 +220,7 @@ export const useMachine = create<MachineState>((set, get) => {
           /* A malformed frame is not worth tearing the connection down for. */
         }
       };
-      /* onerror is followed by onclose on iOS, so only onclose schedules the
+      /* onerror is always followed by onclose, so only onclose schedules the
        * retry — reacting to both double-counts the attempt and doubles the
        * backoff on every failure. */
       ws.onerror = () => undefined;
@@ -254,18 +287,23 @@ export const useMachine = create<MachineState>((set, get) => {
   };
 });
 
-/* iOS severs background sockets regardless, so drop ours deliberately instead
- * of pretending it survived and rendering stale numbers as live ones. On the
- * way back, reconnect IMMEDIATELY rather than waiting out whatever backoff had
- * accumulated. */
-let appState: AppStateStatus = AppState.currentState;
-AppState.addEventListener("change", (next) => {
+/* Come back live the instant the page does.
+ *
+ * This deliberately does NOT drop the socket when the page hides, which is what
+ * the native app did. There it was not a choice: iOS severs background sockets
+ * regardless, so dropping ours was only being honest about it. A desktop browser
+ * does not, and tearing down a working socket because someone switched tab is
+ * pure loss for a panel that is meant to be left open on a kitchen counter.
+ *
+ * Mobile browsers still sever it in the background, and that path still works:
+ * onclose schedules retries that climb to the 15 s ceiling while nobody is
+ * looking, and this handler collapses that back to an immediate attempt on the
+ * way in — which is the part that actually matters, since waiting out an
+ * accumulated backoff in front of the user is what reads as broken. */
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
   const store = useMachine.getState();
-  if (appState === "active" && next !== "active") {
-    store.disconnect();
-  } else if (appState !== "active" && next === "active") {
-    attempt = 0;
-    store.connect();
-  }
-  appState = next;
+  if (store.connection === "open") return;
+  attempt = 0;
+  store.connect();
 });

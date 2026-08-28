@@ -10,7 +10,7 @@ HOST ?=
 ARGS := $(if $(PORT),--port $(PORT),)$(if $(HOST), --host $(HOST),)
 
 .DEFAULT_GOAL := help
-.PHONY: help deploy run web firmware build flash flash-web flash-app ota ota-web ota-app monitor dev ios test check smoke size menuconfig erase-web clean
+.PHONY: help deploy run web firmware build flash flash-web flash-app ota ota-web ota-app monitor dev test check smoke size menuconfig erase-web clean
 
 ## list every command
 help:
@@ -24,7 +24,7 @@ deploy:
 run:
 	@$(PC) deploy --monitor $(ARGS)
 
-## export the web UI into firmware/web/
+## build the web UI into firmware/web/
 web:
 	@$(PC) web $(ARGS)
 
@@ -56,7 +56,7 @@ ota:
 ota-web:
 	@$(PC) ota --web-only $(ARGS)
 
-## push only the firmware over Wi-Fi (skips the Expo export)
+## push only the firmware over Wi-Fi (skips the web build)
 ota-app:
 	@$(PC) ota --app-only $(ARGS)
 
@@ -64,13 +64,9 @@ ota-app:
 monitor:
 	@$(PC) monitor $(ARGS)
 
-## expo dev server for the web UI, no flashing
+## vite dev server for the web UI, no flashing
 dev:
 	@$(PC) dev $(ARGS)
-
-## expo run:ios --device
-ios:
-	@$(PC) ios $(ARGS)
 
 ## host tests
 test:

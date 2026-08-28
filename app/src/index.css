@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+/* One place for colour and type. The machine is used standing in a kitchen,
+ * often glanced at rather than read, so sizes are deliberately large and the
+ * palette is deliberately dull — colour is reserved for state that matters.
+ *
+ * This replaces the old useTheme() hook. That hook read useColorScheme() and
+ * every themed colour therefore arrived as an inline style object merged into
+ * the element's base style, which meant ~60 merge sites and a subscription that
+ * re-ran on a screen telemetry already re-renders at 10 Hz. As custom
+ * properties the browser does the switching, no component reads the palette,
+ * and dark mode costs zero renders. */
+
+@theme inline {
+  --color-bg: var(--pc-bg);
+  --color-card: var(--pc-card);
+  --color-line: var(--pc-line);
+  --color-text: var(--pc-text);
+  --color-dim: var(--pc-dim);
+  --color-accent: var(--pc-accent);
+
+  /* State colours are shared across themes on purpose: green/amber/red mean the
+   * same thing in both, and re-tinting them per theme makes them harder to
+   * learn. So they are declared here rather than in the media query below. */
+  --color-ok: #35b37e;
+  --color-warn: #e0a030;
+  --color-bad: #e0533d;
+  --color-hot: #ff6b3d;
+}
+
+:root {
+  --pc-bg: #f6f6f8;
+  --pc-card: #ffffff;
+  --pc-line: #e2e2e8;
+  --pc-text: #16161a;
+  --pc-dim: #6c6c78;
+  --pc-accent: #0a6cd8;
+}
+
+/* Follows the OS rather than offering a toggle: the kitchen is dark or it is
+ * not, and one fewer setting on a control panel is a win. Keep these in step
+ * with the theme-color meta tags in index.html by hand. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --pc-bg: #101012;
+    --pc-card: #1a1a1e;
+    --pc-line: #2a2a30;
+    --pc-text: #f2f2f5;
+    --pc-dim: #8a8a95;
+    --pc-accent: #4ea1ff;
+  }
+}
+
+@layer base {
+  html {
+    /* Landscape on iOS Safari otherwise inflates the type and breaks the
+     * deliberately-chosen glance sizes. */
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--pc-bg);
+    color: var(--pc-text);
+    /* No rubber-band scroll past the ends. This is a fixed panel, and the
+     * bounce reads as the page having come loose. */
+    overscroll-behavior: none;
+  }
+
+  /* React Native gave all of this for free and a browser does not: a tap on a
+   * control should not select its label, flash a grey box, or wait 300 ms to
+   * decide it was not a double-tap. */
+  button,
+  [role="switch"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    user-select: none;
+  }
+
+  /* Real keyboard focus, which the native app never needed and the browser now
+   * makes worth having. :focus-visible, so a mouse press does not leave a ring
+   * sitting on the button afterwards. */
+  :focus-visible {
+    outline: 2px solid var(--pc-accent);
+    outline-offset: 2px;
+  }
+}

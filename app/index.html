@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+
+    <!-- viewport-fit=cover is what makes env(safe-area-inset-*) return real
+         numbers, which is how the header clears the notch now that there is no
+         SafeAreaView. maximum-scale=1 stops iOS Safari zooming the page when a
+         number field is focused, which on a control panel reads as the UI
+         jumping away from the button you were about to press. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+
+    <!-- The machine is used in a kitchen, often in the dark: follow the system
+         rather than picking one. These two match the --color-bg tokens in
+         index.css and must be kept in step with them by hand. -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f8" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101012" />
+
+    <title>Philcoino</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,12 +1,10 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Switch, Text, TextInput, View } from "react-native";
-import type { KeyboardTypeOptions } from "react-native";
 
-import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
-import type { Config } from "../../api/types";
-import { formatDecimal, parseDecimal } from "../../format";
-import { DEFAULT_HOST, useMachine } from "../../store/machine";
-import { useTheme } from "../../theme";
+import type { Config } from "../api/types";
+import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
+import { cx } from "../cx";
+import { formatDecimal, parseDecimal } from "../format";
+import { DEFAULT_HOST, useMachine } from "../store/machine";
 
 type Key = keyof Config;
 
@@ -21,28 +19,18 @@ const committers = new Map<Key, (v: number) => void>();
 const commit = (k: Key) => {
   let fn = committers.get(k);
   if (!fn) {
-    fn = (v: number) => useMachine.getState().patchConfig({ [k]: v } as Partial<Config>);
+    fn = (v: number) => void useMachine.getState().patchConfig({ [k]: v } as Partial<Config>);
     committers.set(k, fn);
   }
   return fn;
 };
 
-/* No React Native keyboard type is "signed decimal". The iOS decimal-pad has
- * no minus key at all, so a field whose firmware bound is genuinely negative —
- * the sensor offsets — has to give up the tidy keypad for one that has a "-" on
- * it. Android's "numeric" IS decimal-pad plus the signed flag, which is the
- * whole difference between the two there; iOS has no such thing, hence
- * numbers-and-punctuation and the ABC key that comes with it. Junk typed on it
+/* There is no "signed decimal" inputMode, and the tidy numeric keypads do not
+ * carry a minus key — so a field whose firmware bound is genuinely negative,
+ * meaning the sensor offsets, has to give up the keypad for the full keyboard.
+ * Harmless on a laptop and necessary on a phone browser. Junk typed on it
  * parses to NaN and the field reverts on blur, exactly as it always has. */
-const SIGNED_KEYBOARD = Platform.select<KeyboardTypeOptions>({
-  ios: "numbers-and-punctuation",
-  /* react-native-web maps keyboardType to inputMode, and "numeric" there means
-   * a digits-only touch keypad with no minus key — same trap as iOS, so the
-   * signed fields need the plain keyboard on web too. Harmless on a laptop,
-   * which is what the web UI is mostly for, and necessary on a phone browser. */
-  web: "default",
-  default: "numeric",
-});
+const inputModeFor = (signed: boolean) => (signed ? "text" : "decimal");
 
 /** Writes on blur, not on keystroke: every PATCH commits to NVS, which disables
  *  the flash cache for tens of milliseconds. Debouncing a slider would still be
@@ -50,10 +38,10 @@ const SIGNED_KEYBOARD = Platform.select<KeyboardTypeOptions>({
  *
  *  MEMOISED, and it has to be. Telemetry arrives at 10 Hz and this screen
  *  subscribes to it for the live millivolt readout, so the screen re-renders
- *  every 100 ms. A controlled TextInput re-rendered that often has its caret
- *  yanked back before the user can place it — you could not tap the end of a
- *  number to edit it, only select-all and retype. Every prop below is a
- *  literal or a stable committer, so the memo actually holds. */
+ *  every 100 ms. A controlled input re-rendered that often has its caret yanked
+ *  back before the user can place it — you could not tap the end of a number to
+ *  edit it, only select-all and retype. Every prop below is a literal or a
+ *  stable committer, so the memo actually holds. */
 const Field = memo(function Field({
   label,
   hint,
@@ -72,7 +60,6 @@ const Field = memo(function Field({
   /* Opt-in: only for the fields the firmware actually clamps below zero. */
   signed?: boolean;
 }) {
-  const t = useTheme();
   const formattedValue = value === undefined ? "" : formatDecimal(value);
   const [text, setText] = useState(formattedValue);
 
@@ -91,15 +78,15 @@ const Field = memo(function Field({
   }, [formattedValue]);
 
   return (
-    <View style={s.field}>
-      <View style={{ flex: 1 }}>
-        <Text style={[s.label, { color: t.text }]}>{label}</Text>
-        {hint ? <Text style={[s.hint, { color: t.dim }]}>{hint}</Text> : null}
-      </View>
-      <TextInput
+    <div className="flex items-center gap-2.5">
+      <div className="min-w-0 flex-1">
+        <label className="block text-[15px]">{label}</label>
+        {hint ? <span className="mt-0.5 block text-xs/[17px] text-dim">{hint}</span> : null}
+      </div>
+      <input
         value={text}
-        editable={editable}
-        onChangeText={setText}
+        disabled={!editable}
+        onChange={(e) => setText(e.target.value)}
         onFocus={() => {
           focused.current = true;
         }}
@@ -109,24 +96,23 @@ const Field = memo(function Field({
           if (Number.isFinite(v) && v !== value) onCommit(v);
           else setText(formattedValue);
         }}
-        keyboardType={signed ? SIGNED_KEYBOARD : "decimal-pad"}
-        style={[
-          s.input,
-          {
-            color: editable ? t.text : t.dim,
-            borderColor: t.line,
-            backgroundColor: editable ? t.bg : "transparent",
-          },
-        ]}
+        inputMode={inputModeFor(signed)}
+        className={cx(
+          "w-[92px] shrink-0 rounded-lg border border-line px-2.5 py-2 text-right text-base tabular-nums",
+          editable ? "bg-bg text-text" : "bg-transparent text-dim",
+        )}
       />
-      {suffix ? <Text style={[s.suffix, { color: t.dim }]}>{suffix}</Text> : null}
-    </View>
+      {suffix ? <span className="w-[22px] shrink-0 text-sm text-dim">{suffix}</span> : null}
+    </div>
   );
 });
 
 /** A labelled switch. Used where a setting is genuinely on/off rather than a
  *  number, so the user is not expected to know that some magic value disables
- *  a feature. */
+ *  a feature.
+ *
+ *  A button with role="switch" rather than a checkbox: it needs no hidden input
+ *  to style around, and it announces itself correctly to a screen reader. */
 function Toggle({
   label,
   hint,
@@ -138,20 +124,35 @@ function Toggle({
   value: boolean;
   onChange: (v: boolean) => void;
 }) {
-  const t = useTheme();
   return (
-    <View style={s.field}>
-      <View style={{ flex: 1 }}>
-        <Text style={[s.label, { color: t.text }]}>{label}</Text>
-        {hint ? <Text style={[s.hint, { color: t.dim }]}>{hint}</Text> : null}
-      </View>
-      <Switch value={value} onValueChange={onChange} />
-    </View>
+    <div className="flex items-center gap-2.5">
+      <div className="min-w-0 flex-1">
+        <span className="block text-[15px]">{label}</span>
+        {hint ? <span className="mt-0.5 block text-xs/[17px] text-dim">{hint}</span> : null}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={value}
+        aria-label={label}
+        onClick={() => onChange(!value)}
+        className={cx(
+          "relative h-8 w-[52px] shrink-0 rounded-full transition-colors",
+          value ? "bg-accent" : "bg-line",
+        )}
+      >
+        <span
+          className={cx(
+            "absolute top-1 size-6 rounded-full bg-white shadow transition-[left]",
+            value ? "left-6" : "left-1",
+          )}
+        />
+      </button>
+    </div>
   );
 }
 
-export default function Settings() {
-  const t = useTheme();
+export function Settings() {
   const cfg = useMachine((x) => x.config);
   /* Two primitive selectors rather than the whole telemetry object, which is a
    * new object 10 times a second. noSensor now only re-renders when it
@@ -166,7 +167,6 @@ export default function Settings() {
 
   const [hostText, setHostText] = useState(host);
   useEffect(() => setHostText(host), [host]);
-
 
   /* Preinfusion is disabled by a duration of zero — that is how the firmware
    * reads it, and shot.c falls straight through to extraction. Exposing only
@@ -206,35 +206,36 @@ export default function Settings() {
     if (cfg && cfg.steam_fill_pct > 0) setLastFillPct(cfg.steam_fill_pct);
   }, [cfg?.steam_fill_pct]);
 
-
   return (
     <Screen>
       <Header title="Settings" />
       <ErrorBanner />
       <Body>
         <Card>
-          <Text style={[s.h, { color: t.text }]}>Connection</Text>
-          <Text style={[s.hint, { color: t.dim }]}>
-            A raw IP address bypasses both the Local Network permission and App Transport
-            Security, so it is a genuinely reliable fallback if the .local name misbehaves.
-          </Text>
-          <View style={s.field}>
-            <Text style={[s.label, { flex: 1, color: t.text }]}>Host</Text>
-            <TextInput
+          <h2 className="text-[17px] font-semibold">Connection</h2>
+          <p className="text-xs/[17px] text-dim">
+            The machine serves this page, so the browser already knows the right host and this
+            rarely needs touching. A raw IP address is a reliable fallback if the .local name
+            does not resolve on your network — mDNS is the client's business, not the machine's.
+          </p>
+          <div className="flex items-center gap-2.5">
+            <label className="min-w-0 flex-1 text-[15px]">Host</label>
+            <input
               value={hostText}
-              onChangeText={setHostText}
+              onChange={(e) => setHostText(e.target.value)}
               onBlur={() => hostText !== host && setHost(hostText)}
               autoCapitalize="none"
-              autoCorrect={false}
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
               placeholder={DEFAULT_HOST}
-              placeholderTextColor={t.dim}
-              style={[s.input, s.inputWide, { color: t.text, borderColor: t.line, backgroundColor: t.bg }]}
+              className="w-[190px] shrink-0 rounded-lg border border-line bg-bg px-2.5 py-2 text-base tabular-nums placeholder:text-dim"
             />
-          </View>
+          </div>
         </Card>
 
         <Card>
-          <Text style={[s.h, { color: t.text }]}>Temperature</Text>
+          <h2 className="text-[17px] font-semibold">Temperature</h2>
           <Field label="Brew setpoint" value={cfg?.brew_setpoint_c} onCommit={commit("brew_setpoint_c")} suffix="°C" />
           <Field label="Steam setpoint" value={cfg?.steam_setpoint_c} onCommit={commit("steam_setpoint_c")} suffix="°C" />
           <Field
@@ -256,12 +257,12 @@ export default function Settings() {
         </Card>
 
         <Card>
-          <Text style={[s.h, { color: t.text }]}>Shot</Text>
+          <h2 className="text-[17px] font-semibold">Shot</h2>
           <Toggle
             label="Preinfusion"
             hint="Wets the puck at low power before extraction proper."
             value={preinfusionOn}
-            onChange={(on) => patch({ preinfusion_s: on ? lastPreinfusionS || 6 : 0 })}
+            onChange={(on) => void patch({ preinfusion_s: on ? lastPreinfusionS || 6 : 0 })}
           />
           <Field
             label="Preinfusion power"
@@ -297,23 +298,23 @@ export default function Settings() {
         </Card>
 
         <Card>
-          <Text style={[s.h, { color: t.text }]}>Pressure</Text>
-          <Text style={[s.hint, { color: t.dim }]}>
-            Holds a target pressure through the shot instead of a fixed pump percentage.
-            With this off, both phases run open-loop on their percentages above.
-          </Text>
+          <h2 className="text-[17px] font-semibold">Pressure</h2>
+          <p className="text-xs/[17px] text-dim">
+            Holds a target pressure through the shot instead of a fixed pump percentage. With
+            this off, both phases run open-loop on their percentages above.
+          </p>
           {noSensor ? (
-            <Text style={[s.hint, { color: t.dim }]}>
+            <p className="text-xs/[17px] text-dim">
               No transducer reading right now — pressure control stays off until there is one.
               The machine still brews normally.
-            </Text>
+            </p>
           ) : null}
           <Toggle
             label="Pressure control"
             hint="Both phases. Off restores the fixed percentages."
             value={pressureOn}
             onChange={(on) =>
-              patch({
+              void patch({
                 extract_bar: on ? lastExtractBar || 9 : 0,
                 preinfusion_bar: on ? lastPreinfusionBar || 3 : 0,
               })
@@ -353,14 +354,12 @@ export default function Settings() {
         </Card>
 
         <Card>
-          <Text style={[s.h, { color: t.text }]}>Pressure calibration</Text>
-          <Text style={[s.hint, { color: t.dim }]}>
+          <h2 className="text-[17px] font-semibold">Pressure calibration</h2>
+          <p className="text-xs/[17px] text-dim">
             Neither needs a reference gauge. Set the zero from the live millivolts with the
             machine at rest, and the scale from the divider's measured resistors.
-          </Text>
-          <Text style={[s.hint, { color: t.dim }]}>
-            Reading now: {pressureMv ?? "—"} mV
-          </Text>
+          </p>
+          <p className="text-xs/[17px] tabular-nums text-dim">Reading now: {pressureMv ?? "—"} mV</p>
           <Field
             label="Zero"
             hint="Millivolts at the ADC with no pressure. Set it to the reading above."
@@ -387,7 +386,7 @@ export default function Settings() {
         </Card>
 
         <Card>
-          <Text style={[s.h, { color: t.text }]}>Pump</Text>
+          <h2 className="text-[17px] font-semibold">Pump</h2>
           <Field
             label="Minimum"
             hint="Below this the ULKA buzzes without moving water."
@@ -406,23 +405,23 @@ export default function Settings() {
         </Card>
 
         <Card>
-          <Text style={[s.h, { color: t.text }]}>Steam water fill</Text>
-          <Text style={[s.hint, { color: t.dim }]}>
-            While steaming, injects a trickle of water so a 100 ml boiler does not run its
-            level down. It cannot raise steam pressure — cold water lowers it briefly — what it
-            buys is keeping the element submerged and having water left to boil.
-          </Text>
+          <h2 className="text-[17px] font-semibold">Steam water fill</h2>
+          <p className="text-xs/[17px] text-dim">
+            While steaming, injects a trickle of water so a 100 ml boiler does not run its level
+            down. It cannot raise steam pressure — cold water lowers it briefly — what it buys is
+            keeping the element submerged and having water left to boil.
+          </p>
           {noSensor ? (
-            <Text style={[s.hint, { color: t.dim }]}>
+            <p className="text-xs/[17px] text-dim">
               No transducer reading right now, so nothing will be injected. The trigger is a
               pressure reading and there is deliberately no timer fallback.
-            </Text>
+            </p>
           ) : null}
           <Toggle
             label="Water fill"
             hint="Off by default. Set the threshold below before turning it on."
             value={fillOn}
-            onChange={(on) => patch({ steam_fill_pct: on ? lastFillPct || 3 : 0 })}
+            onChange={(on) => void patch({ steam_fill_pct: on ? lastFillPct || 3 : 0 })}
           />
           <Field
             label="Fill power"
@@ -459,7 +458,7 @@ export default function Settings() {
         </Card>
 
         <Card>
-          <Text style={[s.h, { color: t.text }]}>PID — brew</Text>
+          <h2 className="text-[17px] font-semibold">PID — brew</h2>
           <Field label="kp" value={cfg?.pid_kp} onCommit={commit("pid_kp")} />
           <Field label="ki" value={cfg?.pid_ki} onCommit={commit("pid_ki")} />
           <Field label="kd" value={cfg?.pid_kd} onCommit={commit("pid_kd")} />
@@ -467,33 +466,19 @@ export default function Settings() {
         </Card>
 
         <Card>
-          <Text style={[s.h, { color: t.text }]}>PID — steam</Text>
-          <Text style={[s.hint, { color: t.dim }]}>
+          <h2 className="text-[17px] font-semibold">PID — steam</h2>
+          <p className="text-xs/[17px] text-dim">
             Steam controls on the top probe, which moves nearly three times faster. Only kd
             differs from the brew set, and it is double: steam overshoot is stored-energy coast,
             and derivative action is what cuts the heater early enough to absorb it.
-          </Text>
+          </p>
           <Field label="kp" value={cfg?.pid_steam_kp} onCommit={commit("pid_steam_kp")} />
           <Field label="ki" value={cfg?.pid_steam_ki} onCommit={commit("pid_steam_ki")} />
           <Field label="kd" value={cfg?.pid_steam_kd} onCommit={commit("pid_steam_kd")} />
         </Card>
 
-        <Button label="Reload from machine" onPress={() => refresh(true)} />
+        <Button label="Reload from machine" onClick={() => void refresh(true)} />
       </Body>
     </Screen>
   );
 }
-
-const s = StyleSheet.create({
-  h: { fontSize: 17, fontWeight: "600" },
-  field: { flexDirection: "row", alignItems: "center", gap: 10 },
-  label: { fontSize: 15 },
-  hint: { fontSize: 12, lineHeight: 17, marginTop: 2 },
-  input: {
-    width: 92, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8,
-    paddingHorizontal: 10, paddingVertical: 8, fontSize: 16, textAlign: "right",
-    fontVariant: ["tabular-nums"],
-  },
-  inputWide: { width: 190, textAlign: "left" },
-  suffix: { fontSize: 14, width: 22 },
-});

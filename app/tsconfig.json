@@ -1,11 +1,34 @@
 {
-  "extends": "expo/tsconfig.base",
+  /* Written out in full: this used to extend expo/tsconfig.base, which supplied
+   * everything except the two options below. Nothing extends it now, so every
+   * option a browser build needs has to be stated here.
+   *
+   * `noUncheckedIndexedAccess` is load-bearing, not tidiness: FAULTS and
+   * PHASE_TEXT in screens/Live.tsx are Record<string, string> lookups over
+   * values the firmware chooses, and the resulting `| undefined` is what forces
+   * the fallback text. Turning it off would silently render "undefined" for a
+   * fault the app has not seen before. */
   "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+
     "strict": true,
-    "noUncheckedIndexedAccess": true
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true
   },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx"
-  ]
+  "include": ["src", "vite.config.ts"]
 }

@@ -1,10 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
-
-import { Body, Button, Card, ErrorBanner, Header, Screen } from "../../components/Common";
-import { formatClock, formatDecimal, formatDuration } from "../../format";
-import { useMachine } from "../../store/machine";
-import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../../api/types";
-import { state, useTheme } from "../../theme";
+import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../api/types";
+import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
+import { cx } from "../cx";
+import { formatClock, formatDecimal, formatDuration } from "../format";
+import { useMachine } from "../store/machine";
 
 /* The bar is scaled to the transducer's full scale rather than to the target,
  * so the reading does not silently rescale when the target changes. */
@@ -53,14 +51,18 @@ function faultText(code: string, steamTimeoutS: number | undefined): string {
  * Its own component only so the three read identically; there is no state here
  * and nothing to memoise — the whole screen re-renders at 10 Hz regardless,
  * which is fine because it holds no text input to yank a caret out of.
+ *
+ * flex-1 rather than space-between, so the columns hold still as the digits
+ * change instead of shuffling sideways every time one rolls over.
  */
 function Clock({ label, ms, live }: { label: string; ms: number | undefined; live: boolean }) {
-  const t = useTheme();
   return (
-    <View style={s.clock}>
-      <Text style={[s.clockLabel, { color: live ? t.accent : t.dim }]}>{label}</Text>
-      <Text style={[s.clockValue, { color: live ? t.accent : t.text }]}>{formatClock(ms ?? 0)}</Text>
-    </View>
+    <div className="flex flex-1 flex-col gap-0.5">
+      <span className={cx("text-xs", live ? "text-accent" : "text-dim")}>{label}</span>
+      <span className={cx("text-[22px] font-light tabular-nums", live ? "text-accent" : "text-text")}>
+        {formatClock(ms ?? 0)}
+      </span>
+    </div>
   );
 }
 
@@ -78,23 +80,36 @@ const PHASE_TEXT: Record<ShotPhase, string> = {
   done: "",
 };
 
-function Bar({ label, value, pct, color }: { label: string; value: string; pct: number; color: string }) {
-  const t = useTheme();
+function Bar({
+  label,
+  value,
+  pct,
+  fill,
+}: {
+  label: string;
+  value: string;
+  pct: number;
+  /* A background class rather than a colour string: the palette lives in CSS
+   * now and nothing here should be reading hex values. */
+  fill: string;
+}) {
   return (
-    <View style={{ gap: 4 }}>
-      <View style={s.barRow}>
-        <Text style={[s.barLabel, { color: t.dim }]}>{label}</Text>
-        <Text style={[s.barValue, { color: t.text }]}>{value}</Text>
-      </View>
-      <View style={[s.barTrack, { backgroundColor: t.line }]}>
-        <View style={[s.barFill, { width: `${Math.max(0, Math.min(100, pct))}%`, backgroundColor: color }]} />
-      </View>
-    </View>
+    <div className="flex flex-col gap-1">
+      <div className="flex justify-between">
+        <span className="text-[13px] text-dim">{label}</span>
+        <span className="text-[13px] tabular-nums">{value}</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded bg-line">
+        <div
+          className={cx("h-2 rounded", fill)}
+          style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
+        />
+      </div>
+    </div>
   );
 }
 
-export default function Live() {
-  const t = useTheme();
+export function Live() {
   const tel = useMachine((x) => x.telemetry);
   const cfg = useMachine((x) => x.config);
   const setMode = useMachine((x) => x.setMode);
@@ -119,18 +134,16 @@ export default function Live() {
         <Header />
         <Body>
           <Card>
-            <Text style={[s.faultCode, { color: state.bad }]}>{tel.fault}</Text>
-            <Text style={[s.faultText, { color: t.text }]}>
-              {faultText(tel.fault, cfg?.steam_timeout_s)}
-            </Text>
-            <Text style={[s.faultText, { color: t.dim }]}>
+            <span className="text-[28px] font-bold text-bad">{tel.fault}</span>
+            <p className="text-[15px]/[21px]">{faultText(tel.fault, cfg?.steam_timeout_s)}</p>
+            <p className="text-[15px]/[21px] text-dim">
               The heater and pump are off. If the cause is still present it will latch again
               immediately, which means the fault is real rather than stale.
-            </Text>
-            <Text style={[s.readout, { color: t.dim }]}>
+            </p>
+            <span className="text-sm tabular-nums text-dim">
               brew {n(tel.brew_c, 2)} °C   steam {n(tel.steam_c, 2)} °C
-            </Text>
-            <Button label="Clear fault" tone="danger" onPress={clearFault} />
+            </span>
+            <Button label="Clear fault" tone="danger" onClick={clearFault} />
           </Card>
         </Body>
       </Screen>
@@ -150,29 +163,33 @@ export default function Live() {
       <ErrorBanner />
       <Body>
         <Card>
-          <Text style={[s.big, { color: t.text }]}>{n(tel?.brew_c, 1)}<Text style={s.unit}> °C</Text></Text>
-          <Text style={[s.readout, { color: t.dim }]}>
-            setpoint {n(tel?.setpoint_c, 1)} °C
-          </Text>
-          <Text style={[s.secondary, { color: mode === "steam" ? state.hot : t.dim }]}>
+          <span className="text-[68px] font-extralight tabular-nums">
+            {n(tel?.brew_c, 1)}
+            <span className="text-2xl font-normal"> °C</span>
+          </span>
+          <span className="text-sm tabular-nums text-dim">setpoint {n(tel?.setpoint_c, 1)} °C</span>
+          <span className={cx("text-xl tabular-nums", mode === "steam" ? "text-hot" : "text-dim")}>
             {n(tel?.steam_c, 1)} °C steam
-          </Text>
+          </span>
           {/* Only while steaming, and only when the feature is on: a session
               budget of 0 s used means it has not been enabled. The pump reads
               3 % on the bar below during a dose, which is easy to miss. */}
           {mode === "steam" && (cfg?.steam_fill_pct ?? 0) > 0 ? (
-            <Text style={[s.secondary, { color: tel?.steam_fill ? t.accent : t.dim }]}>
+            <span className={cx("text-xl tabular-nums", tel?.steam_fill ? "text-accent" : "text-dim")}>
               {tel?.steam_fill ? "filling" : "fill idle"} · {n(tel?.steam_fill_s, 0)} of{" "}
               {n(cfg?.steam_fill_max_s, 0)} s used
-            </Text>
+            </span>
           ) : null}
         </Card>
 
         <Card>
-          <Bar label="heater" value={`${Math.round((tel?.heater ?? 0) * 100)}%`}
-               pct={(tel?.heater ?? 0) * 100} color={state.hot} />
-          <Bar label="pump" value={`${tel?.pump_pct ?? 0}%`}
-               pct={tel?.pump_pct ?? 0} color={t.accent} />
+          <Bar
+            label="heater"
+            value={`${Math.round((tel?.heater ?? 0) * 100)}%`}
+            pct={(tel?.heater ?? 0) * 100}
+            fill="bg-hot"
+          />
+          <Bar label="pump" value={`${tel?.pump_pct ?? 0}%`} pct={tel?.pump_pct ?? 0} fill="bg-accent" />
           {/* null means the transducer is not reporting. Show that as "—"
               rather than 0 bar: a machine at rest also reads 0, and the two
               must not look the same. It is a state, not an error, so no
@@ -181,70 +198,78 @@ export default function Live() {
             label={target > 0 ? `pressure → ${n(target, 1)} bar` : "pressure"}
             value={bar === null ? "—" : `${n(bar, 1)} bar`}
             pct={bar === null ? 0 : (bar / PRESSURE_FULL_SCALE_BAR) * 100}
-            color={bar !== null && bar > PRESSURE_WARN_BAR ? state.hot : t.accent}
+            fill={bar !== null && bar > PRESSURE_WARN_BAR ? "bg-hot" : "bg-accent"}
           />
         </Card>
 
         <Card>
-          <View style={s.shotRow}>
-            <Text style={[s.shotWeight, { color: t.text }]}>{n(tel?.weight_g, 2)} g</Text>
+          <div className="flex items-baseline justify-between">
+            <span className="text-[34px] font-light tabular-nums">{n(tel?.weight_g, 2)} g</span>
+            {/* Shrinks and right-aligns so a long phase name wraps under itself
+                rather than pushing the weight off the left edge on a narrow
+                phone. */}
             {PHASE_TEXT[phase] ? (
-              <Text style={[s.readout, s.phase, { color: t.accent }]}>{PHASE_TEXT[phase]}</Text>
+              <span className="shrink text-right text-sm tabular-nums text-accent">
+                {PHASE_TEXT[phase]}
+              </span>
             ) : null}
-          </View>
+          </div>
 
           {/* The split, straight from telemetry — no setInterval and no
               Date.now() anywhere in this app. The firmware owns the clock, it
               publishes at 10 Hz, and it FREEZES these three at the ending, so
               the finished shot's times stay on screen instead of blanking to
               0:00 at the one moment they are worth reading. */}
-          <View style={[s.clockRow, { borderTopColor: t.line }]}>
-            <Clock label="pre-infusion" ms={shot?.preinfusion_ms} live={phase === "preinfusion" || phase === "soak"} />
-            <Clock label="extraction"   ms={shot?.extraction_ms}  live={phase === "extracting"} />
-            <Clock label="total"        ms={shot?.elapsed_ms}     live={false} />
-          </View>
+          <div className="flex border-t border-line pt-2.5">
+            <Clock
+              label="pre-infusion"
+              ms={shot?.preinfusion_ms}
+              live={phase === "preinfusion" || phase === "soak"}
+            />
+            <Clock label="extraction" ms={shot?.extraction_ms} live={phase === "extracting"} />
+            <Clock label="total" ms={shot?.elapsed_ms} live={false} />
+          </div>
 
           {shot?.active ? (
-            <Text style={[s.readout, { color: t.dim }]}>
+            <span className="text-sm tabular-nums text-dim">
               {n(shot.delivered_g, 2)} g delivered → {n(shot.target, 1)} g
               {shot.disturbed ? "   ⚠ scale disturbed" : ""}
-            </Text>
+            </span>
           ) : (
-            <Text style={[s.readout, { color: t.dim }]}>
+            <span className="text-sm tabular-nums text-dim">
               last shot: {shot?.last_end ?? "none"}
               {shot && shot.last_end !== "none" ? `   ${n(shot.net_g, 1)} g in the cup` : ""}
-            </Text>
+            </span>
           )}
         </Card>
 
-        <View style={s.segment}>
+        <div className="flex shrink-0 gap-2">
           {SELECTABLE_MODES.map((m: SelectableMode) => {
-            const active = mode === m;
+            const isActive = mode === m;
             return (
-              <Pressable
+              <button
                 key={m}
-                onPress={() => setMode(m)}
+                type="button"
+                onClick={() => setMode(m)}
                 disabled={busy}
-                style={[
-                  s.segmentItem,
-                  { backgroundColor: active ? t.accent : t.card, borderColor: t.line,
-                    opacity: busy ? 0.4 : 1 },
-                ]}
+                className={cx(
+                  "flex-1 rounded-[10px] border border-line py-3 text-[15px] font-semibold",
+                  isActive ? "bg-accent text-white" : "bg-card text-text",
+                  busy && "opacity-40",
+                )}
               >
-                <Text style={{ color: active ? "#fff" : t.text, fontWeight: "600", fontSize: 15 }}>
-                  {m}
-                </Text>
-              </Pressable>
+                {m}
+              </button>
             );
           })}
-        </View>
+        </div>
 
         {mode === "cooldown" ? (
           <Card>
-            <Text style={[s.readout, { color: t.text }]}>
-              Cooling the boiler back to brew temperature. The pump is running and the heater
-              is off.
-            </Text>
+            <p className="text-sm">
+              Cooling the boiler back to brew temperature. The pump is running and the heater is
+              off.
+            </p>
           </Card>
         ) : null}
 
@@ -252,7 +277,7 @@ export default function Live() {
             back to brew. Offered whenever the boiler is well above setpoint,
             not only straight after steaming. */}
         {tooHotToBrew && !shot?.active && mode !== "cooldown" ? (
-          <Button label="Cool down for brewing" onPress={cooldown} />
+          <Button label="Cool down for brewing" onClick={() => void cooldown()} />
         ) : null}
 
         <Button
@@ -260,48 +285,12 @@ export default function Live() {
           label={shot?.active ? "STOP" : "START SHOT"}
           tone={shot?.active ? "danger" : "go"}
           disabled={!shot?.active && mode !== "brew"}
-          onPress={() => (shot?.active ? stopShot() : startShot())}
+          onClick={() => void (shot?.active ? stopShot() : startShot())}
         />
         {!shot?.active && mode !== "brew" ? (
-          <Text style={[s.hint, { color: t.dim }]}>Switch to brew to pull a shot.</Text>
+          <span className="text-center text-[13px] text-dim">Switch to brew to pull a shot.</span>
         ) : null}
       </Body>
     </Screen>
   );
 }
-
-const s = StyleSheet.create({
-  big: { fontSize: 68, fontWeight: "200", fontVariant: ["tabular-nums"] },
-  unit: { fontSize: 24, fontWeight: "400" },
-  secondary: { fontSize: 20, fontVariant: ["tabular-nums"] },
-  readout: { fontSize: 14, fontVariant: ["tabular-nums"] },
-  shotRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
-  shotWeight: { fontSize: 34, fontWeight: "300", fontVariant: ["tabular-nums"] },
-
-  /* Shrinks and right-aligns so a long phase name wraps under itself rather
-     than pushing the weight off the left edge on a narrow phone. */
-  phase: { flexShrink: 1, textAlign: "right" },
-
-  clockRow: { flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
-  /* Equal thirds rather than space-between, so the columns hold still as the
-     digits change instead of shuffling sideways every time one rolls over. */
-  clock: { flex: 1, gap: 2 },
-  clockLabel: { fontSize: 12 },
-  clockValue: { fontSize: 22, fontWeight: "300", fontVariant: ["tabular-nums"] },
-
-  barRow: { flexDirection: "row", justifyContent: "space-between" },
-  barLabel: { fontSize: 13 },
-  barValue: { fontSize: 13, fontVariant: ["tabular-nums"] },
-  barTrack: { height: 8, borderRadius: 4, overflow: "hidden" },
-  barFill: { height: 8, borderRadius: 4 },
-
-  segment: { flexDirection: "row", gap: 8 },
-  segmentItem: {
-    flex: 1, alignItems: "center", paddingVertical: 12,
-    borderRadius: 10, borderWidth: StyleSheet.hairlineWidth,
-  },
-
-  faultCode: { fontSize: 28, fontWeight: "700" },
-  faultText: { fontSize: 15, lineHeight: 21 },
-  hint: { fontSize: 13, textAlign: "center" },
-});
