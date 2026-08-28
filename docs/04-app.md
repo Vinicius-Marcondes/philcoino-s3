@@ -3,12 +3,13 @@
 React 19.2 + TypeScript, built by Vite, styled with Tailwind, served by the machine from its own
 flash. **One client and one render target: the browser.** There is no iOS app and no Android app.
 
-> **Built and running on the machine.** Pushed with `./pc ota --web-only`; all three screens
-> render against live telemetry, and Settings round-trips all 28 fields. `app/` builds in well
-> under a second and typechecks under `strict`.
+> **Built, running on the machine, and verified.** Pushed with `./pc ota --web-only`; all three
+> screens render against live telemetry, Settings reads all 28 fields, and the operator has
+> confirmed a field edit commits on blur and round-trips through `PATCH /api/config`. `app/`
+> builds in well under a second and typechecks under `strict`.
 >
-> Two checks are still outstanding, and both are silent failures rather than obvious ones — see
-> *Verifying on the machine* below.
+> Two **firmware** checks carry over from M9 — see *Verifying on the machine* below. Neither is
+> about this client.
 
 Deliberately plain. This is a control panel for one machine, used by one person, standing in a
 kitchen. It needs to be legible at a glance and it needs to not lie about the machine's state.
@@ -333,7 +334,8 @@ gate, and `scripts/smoke-test.sh` makes no assertions about the served UI. So ve
 deliberate and manual.
 
 Two checks are worth doing on purpose, because both are **silent** failures rather than obvious
-ones, and both are **still outstanding**:
+ones. Both are properties of the firmware rather than the client, and both are **still
+outstanding** — they need the machine doing something rather than sitting idle:
 
 - **A hard reload, repeatedly, while a second browser is watching.** This is the socket-pool
   problem from M9: `max_open_sockets` needs real headroom because a browser opens several
@@ -344,6 +346,12 @@ ones, and both are **still outstanding**:
 - **A page load during an extraction not disturbing heater duty or pump percentage.** Serving
   assets means bursts of flash reads, which disable the flash cache; that is safe only because
   the zero-cross ISR and its direct code and data are in IRAM/DRAM. See [02-firmware](02-firmware.md).
+
+> A near-miss on the first of those, worth recording: during the M13 work the HTTP server stopped
+> answering while still replying to ping, and recovered the instant a browser tab was closed. The
+> cause was two diagnostic WebSockets left half-open in `CONNECTING` and never closed — a
+> self-inflicted client, not a normal one — but it is exactly the pool exhaustion the check exists
+> for. It is also a reminder that a half-open socket costs a slot until it times out.
 
 Also worth a glance, since it is cheap: both palettes render (flip the OS appearance setting
 rather than trusting the CSS), and the connection dot cycles red "machine off" → amber

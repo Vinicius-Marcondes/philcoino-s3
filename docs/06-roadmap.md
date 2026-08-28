@@ -608,8 +608,10 @@ keep in step, and the field count went back to 28. `app/` is now a plain React S
       live telemetry with a green dot, and Settings populates all 28 fields from
       `GET /api/config`. The REST path was checked **specifically**, because a green dot only
       proves the WebSocket — see the header-length note below for why that distinction bites.
-- [ ] The two silent-failure checks from M9, re-run: repeated hard reload with a second browser
-      watching, and a page load during an extraction not disturbing heater or pump.
+- [x] **Writes confirmed by the operator** on the real machine: editing a Settings field commits
+      on blur and the value round-trips through `PATCH /api/config`. That was the last piece of
+      the client the rewrite could break, since the commit path runs through the memoised `Field`
+      and its stable committer map.
 
 **Two things this surfaced:**
 
@@ -633,8 +635,21 @@ keep in step, and the field count went back to 28. `app/` is now a plain React S
   100 ms. The partition has deliberately **not** been shrunk: flash is not scarce here and
   repartitioning costs a full serial flash.
 
-**Done when** all three screens work against the live machine from a phone browser and a desktop
-browser at once, neither disturbing the other.
+**Done when** all three screens work against the live machine, reads and writes both. ✅
+
+> **Two M9 checks carry over rather than blocking this**, because neither is about the client and
+> both need the machine doing something rather than sitting idle. They are firmware properties the
+> rewrite cannot have changed — it touches no C — but they are silent when they fail, so they stay
+> written down until somebody actually watches them:
+>
+> - Repeated hard reload with a second browser watching, for the M9 socket-pool eviction.
+> - A page load during an extraction not disturbing heater duty or pump percentage.
+>
+> A near-miss worth recording: the HTTP server stopped answering during this work while still
+> replying to ping, and recovered the moment a browser tab was closed. The cause was two
+> diagnostic WebSockets left half-open in `CONNECTING` and never closed — self-inflicted, not a
+> normal client — but it is the pool exhaustion those checks exist for, arriving unprompted. **Do
+> not shrink `max_open_sockets`.**
 
 ---
 

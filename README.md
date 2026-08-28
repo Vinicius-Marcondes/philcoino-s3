@@ -16,8 +16,9 @@ time or on weight.
 ## Status
 
 Well past M0 — see [`docs/06-roadmap.md`](docs/06-roadmap.md) for what is done, what is written
-but unverified, and what is still open. Milestones through M12 are built; **M13 replaced the
-React Native client with a plain web SPA** and is awaiting a check against the live machine.
+but unverified, and what is still open. Milestones through M12 are built, and **M13 replaced the
+React Native client with a plain web SPA**, now running on the machine with reads and writes both
+confirmed against real hardware.
 
 The machine layer can also run against a simulated boiler, so a bare ESP32-S3 with nothing wired
 to it serves the real API.
