@@ -4,6 +4,7 @@ import type { Config } from "../api/types";
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
 import { cx } from "../cx";
 import { formatDecimal, parseDecimal } from "../format";
+import { SERIES, useChartPrefs } from "../store/chart";
 import { DEFAULT_HOST, useMachine } from "../store/machine";
 
 type Key = keyof Config;
@@ -118,16 +119,21 @@ function Toggle({
   hint,
   value,
   onChange,
+  disabled,
 }: {
   label: string;
   hint?: string;
   value: boolean;
   onChange: (v: boolean) => void;
+  /* Greyed AND inert, together. A switch that ignores taps while still looking
+   * live reads as a broken control rather than a locked one — and the one place
+   * this is used, the lock lasts a whole extraction. */
+  disabled?: boolean;
 }) {
   return (
     <div className="flex items-center gap-2.5">
       <div className="min-w-0 flex-1">
-        <span className="block text-[15px]">{label}</span>
+        <span className={cx("block text-[15px]", disabled && "text-dim")}>{label}</span>
         {hint ? <span className="mt-0.5 block text-xs/[17px] text-dim">{hint}</span> : null}
       </div>
       <button
@@ -135,10 +141,12 @@ function Toggle({
         role="switch"
         aria-checked={value}
         aria-label={label}
+        disabled={disabled}
         onClick={() => onChange(!value)}
         className={cx(
           "relative h-8 w-[52px] shrink-0 rounded-full transition-colors",
           value ? "bg-accent" : "bg-line",
+          disabled && "opacity-35",
         )}
       >
         <span
@@ -164,6 +172,15 @@ export function Settings() {
   const host = useMachine((x) => x.host);
   const setHost = useMachine((x) => x.setHost);
   const refresh = useMachine((x) => x.refreshConfig);
+
+  /* The graph switches. These write localStorage, not the machine — they are
+   * display preferences and have no effect on anything the machine does, so
+   * they do NOT go through `commit` or patchConfig. */
+  const graphOn = useChartPrefs((x) => x.enabled);
+  const graphShow = useChartPrefs((x) => x.show);
+  const setGraphOn = useChartPrefs((x) => x.setEnabled);
+  const setGraphShow = useChartPrefs((x) => x.setShow);
+  const shotActive = useMachine((x) => x.telemetry?.shot?.active ?? false);
 
   const [hostText, setHostText] = useState(host);
   useEffect(() => setHostText(host), [host]);
@@ -455,6 +472,38 @@ export function Settings() {
             editable={fillOn}
             suffix="s"
           />
+        </Card>
+
+        <Card>
+          <h2 className="text-[17px] font-semibold">Shot graph</h2>
+          <p className="text-xs/[17px] text-dim">
+            Plots the extraction on the Live screen. Nothing is stored anywhere: the curve lasts
+            as long as the page does, and reloading loses it. It is there to be read, and to be
+            screenshotted.
+          </p>
+          <Toggle
+            label="Show the graph"
+            hint={
+              shotActive
+                ? "Locked while a shot is running. Turning it on mid-extraction would draw half a curve that looks exactly like a whole one."
+                : "Recording starts when a shot starts and stops when it ends."
+            }
+            value={graphOn}
+            disabled={shotActive}
+            onChange={setGraphOn}
+          />
+          {/* Unlocked during a shot, unlike the switch above, and the asymmetry
+              is deliberate: every series is captured whenever the graph is on,
+              so these only change what is DRAWN, never what was recorded. */}
+          {SERIES.map((spec) => (
+            <Toggle
+              key={spec.key}
+              label={`${spec.label} (${spec.unit})`}
+              hint={spec.hint}
+              value={graphShow[spec.key]}
+              onChange={(on) => setGraphShow(spec.key, on)}
+            />
+          ))}
         </Card>
 
         <Card>

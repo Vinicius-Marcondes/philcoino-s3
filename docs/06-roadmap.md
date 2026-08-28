@@ -581,7 +581,8 @@ keep in step, and the field count went back to 28. `app/` is now a plain React S
       `noUncheckedIndexedAccess`.
 - [x] **11 of 17 dependencies removed.** Four of them (`expo-constants`, `expo-linking`,
       `expo-localization`, `react-native-screens`) were not imported by any source file. Three
-      runtime dependencies remain: `react`, `react-dom`, `zustand`.
+      runtime dependencies remain: `react`, `react-dom`, `zustand`. (`uplot` became a fourth at
+      M14, for the shot graph.)
 - [x] Screens rewritten to the DOM. `api/types.ts`, `api/client.ts` and `format.ts` — 468 lines,
       a quarter of the client — moved **unchanged**, because they never touched React Native.
 - [x] `useTheme()` → CSS custom properties. This removed ~60 inline style merges *and* a
@@ -653,10 +654,75 @@ keep in step, and the field count went back to 28. `app/` is now a plain React S
 
 ---
 
+## M14 — Shot graph
+
+The machine has streamed 32 telemetry fields at 10 Hz since M0 and the client rendered every one
+of them as a number. Two of those fields — `flow_gs` and `pump_flow_mls` — were never rendered at
+all. The operator asked to *see* a shot: pressure, temperature, weight and flow over the
+extraction, live and afterwards, and screenshotable.
+
+**No firmware change.** This was the first surprise of the milestone: flow was assumed to need
+implementing, and both flow figures already existed on the wire — `flow_gs` from the scale since
+M4, `pump_flow_mls` from Gaggiuino's ported flow model since M8. `docs/03-api.md`, `json.c` and
+`api/types.ts` are untouched, so the three-way hand-sync never came into play. The whole milestone
+is `app/`.
+
+- [x] `app/src/store/chart.ts` — the buffer, the recorder, the series table, the switches
+- [x] `app/src/components/ShotChart.tsx` — uPlot, nine series over four scales, phase bands
+- [x] A "Shot graph" section in Settings; the graph card on Live below the readouts
+- [x] `flow_gs` also added to the Live weight line — streamed since M4, shown nowhere until now
+- [x] `Toggle` gained a `disabled` state, because a switch that ignores taps while still looking
+      live reads as broken rather than locked
+
+### It is deliberately not shot history
+
+Nothing is persisted, on the machine or in the browser. The buffer lives as long as the page does
+and a reload loses the curve. That is what was asked for, and it is why this does not contradict
+the non-goal below — there is no store, no endpoint and no file.
+
+### Two things that would have been silent failures
+
+**Recording armed on the wrong condition.** The first version tested `active && !recording`, which
+is not an edge at all: it is true on every frame of a shot already under way, so opening the page
+mid-extraction would have started recording from wherever it loaded and produced half a curve that
+looks exactly like a whole one — the precise failure the "locked during a shot" rule exists to
+prevent. Caught by driving the recorder with synthetic frames rather than by looking at it.
+
+**The two dashed reference lines landed on top of each other.** With the temperature scale padded
+symmetrically, a 93 °C setpoint and a 9 bar target came out at the same height, drawn as one line
+in two colours. Fixed by padding the temperature scale asymmetrically so it sits in the top
+quarter, clear of where pressure lives. Only visible in a rendered chart; no amount of reading the
+code would have found it.
+
+### Measured
+
+| | |
+| --- | --- |
+| Samples for a 40 s shot | **161** — 4 Hz, deduped from a 10 Hz push |
+| Bundle | 75 KB → **100 KB in 5 files**, 4.9 % of the `web` partition |
+| uPlot's share | ~26 KB gzipped, no dependencies of its own |
+| React renders during a shot | **zero** — samples go straight into the canvas |
+| Flow EMA α | **0.20**, chosen against the measured ±40 % noise — see [04-app](04-app.md) |
+
+**Not yet run against a real shot.** Everything above was verified against a synthetic replay
+speaking the same wire format at the same rates, and against the live machine sitting idle. What a
+real extraction looks like on it — whether the scales are right, whether the flow trace is legible
+at α 0.20, whether 200 px of height is enough — needs coffee.
+
+**Done when** a real shot has been pulled with the graph on and the curve is worth screenshotting.
+
+---
+
 ## Deliberately not on this roadmap
 
 Authentication, TLS, shot history, cloud sync, an Android build, flow sensing, a group-head
 thermocouple, profile sharing.
+
+> **The shot graph in M14 is not shot history**, and the line between them is worth keeping sharp.
+> History means a shot outliving the session that produced it — a store, an endpoint, a list to
+> scroll. The graph is a buffer in one browser tab that a reload throws away. If it ever gains a
+> "save this shot" button, that is this list being crossed, and it needs the argument made rather
+> than assumed.
 
 > **Pressure sensing came off this list** once a transducer was actually on hand — see M8, and
 > **OTA came off it** once the machine was in daily use and the walk to the bench had become the

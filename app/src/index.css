@@ -28,6 +28,28 @@
   --color-hot: #ff6b3d;
 }
 
+/* The shot graph's series colours.
+ *
+ * These are the ONE set of tokens read from JavaScript, because uPlot strokes a
+ * canvas and a canvas cannot be given a class. ShotChart reads them by name
+ * through getComputedStyle at construction and rebuilds the chart when the OS
+ * appearance flips — so the values themselves still live only here, which is
+ * the part of the rule in app/AGENTS.md that was ever load-bearing.
+ *
+ * They are separate from the UI palette rather than reused from it: a 1.5 px
+ * line on a card needs more saturation than a block of chrome does, and seven
+ * of them have to stay apart from each other on a 512 px panel. Kept out of
+ * @theme inline on purpose — nothing generates a utility class from them. */
+:root {
+  --pc-chart-pressure: #0a6cd8;
+  --pc-chart-flow: #2a9d5c;
+  --pc-chart-pumpflow: #0f9aa8;
+  --pc-chart-weight: #7a4fd0;
+  --pc-chart-temp: #e05a1e;
+  --pc-chart-pump: #8a8a95;
+  --pc-chart-heater: #c98a12;
+}
+
 :root {
   --pc-bg: #f6f6f8;
   --pc-card: #ffffff;
@@ -48,7 +70,32 @@
     --pc-text: #f2f2f5;
     --pc-dim: #8a8a95;
     --pc-accent: #4ea1ff;
+
+    /* Lifted, not inverted. The same hues against #1a1a1e need more lightness
+     * to carry as a thin line. */
+    --pc-chart-pressure: #4ea1ff;
+    --pc-chart-flow: #45c98a;
+    --pc-chart-pumpflow: #35c2d4;
+    --pc-chart-weight: #a98bff;
+    --pc-chart-temp: #ff8a4d;
+    --pc-chart-pump: #8a8a95;
+    --pc-chart-heater: #e8b040;
   }
+}
+
+/* uPlot's own stylesheet hard-codes exactly two colours — a slate crosshair and
+ * a black drag-select — both of which are wrong in dark mode and neither of
+ * which is reachable through its options. Overriding them here keeps the rule
+ * that every colour in this app is defined in this file.
+ *
+ * Unlayered, so it wins over Tailwind's layered utilities without !important. */
+.u-cursor-x,
+.u-cursor-y {
+  border-color: var(--pc-dim);
+}
+
+.u-select {
+  background: color-mix(in srgb, var(--pc-accent) 14%, transparent);
 }
 
 @layer base {

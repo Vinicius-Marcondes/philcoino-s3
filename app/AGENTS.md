@@ -29,6 +29,17 @@ each screen, and one copy of the wire types.** If a screen feels hard to express
 screen. Do not fork it, do not add a "simple" alternative panel, and do not add a fourth home for
 the wire format.
 
+## Display preferences stay in the browser
+
+The shot graph's switches live in `localStorage` under `philcoino.chart`, following the
+`philcoino.host` precedent in `store/machine.ts` — read synchronously at module load, every
+access wrapped, because the accessor itself throws in some privacy modes.
+
+They are **not** config fields, and that is deliberate: ten booleans on the wire would mean ten
+new fields in three hand-synced places plus an NVS config migration, for something that has no
+effect whatsoever on the machine. The rule is the split, not the mechanism — anything the
+machine acts on goes through `/api/config`; anything only this browser cares about does not.
+
 ## The wire format is still hand-synced
 
 `docs/03-api.md` **IS THE CONTRACT**. It is hand-synced to exactly two implementations: this
@@ -50,6 +61,21 @@ change all three, in the same commit. There is no codegen.
   screen that already re-renders at 10 Hz. Nothing should read colour values in JS; use the
   `bg-*` / `text-*` / `border-*` utilities. Dark mode follows `prefers-color-scheme` and costs
   zero renders. Keep the two `theme-color` meta tags in `index.html` in step with the tokens.
+
+  **`components/ShotChart.tsx` is the one exception, and it is bounded.** uPlot strokes a
+  canvas, and a canvas cannot be given a class — so it reads the `--pc-chart-*` tokens by NAME
+  through `getComputedStyle` at construction, and rebuilds the instance when
+  `prefers-color-scheme` flips. The values still live only in `index.css`, which is the part of
+  this rule that was ever load-bearing. Do not widen it: nothing else may read a colour, and no
+  hex code belongs in a `.ts` or `.tsx` file.
+- **`ShotChart` never re-renders while a shot is running.** It renders one empty div and writes
+  every sample straight into uPlot with `setData`, subscribing to `store/chart.ts` through a
+  plain listener rather than a hook. That is `LiveWeight` taken to its conclusion, on the screen
+  that can least afford another 10 Hz subscription. Routing the buffer through React state would
+  undo it.
+- **The shot buffer is not state and does not live in a store.** `store/chart.ts` keeps it in
+  module scope for the same reason `machine.ts` keeps the socket and the retry timer there.
+  Only the SWITCHES are store-backed, because Settings renders from those.
 - **`DEFAULT_HOST` in `src/store/machine.ts` is `window.location.host`**, because the machine
   served the page. `vite.config.ts` proxies `/api` and `/ws` to the machine so this is true in
   development too — see below.
@@ -88,3 +114,8 @@ whatever is already in `firmware/web/` — it does not run vite. After changing 
 
 Typecheck is the only automated gate: `bun run tsc` (or `./pc check`) must stay clean under
 `strict`. There are no tests in this directory, so anything you change is verified by running it.
+
+Four runtime dependencies now: `react`, `react-dom`, `zustand` and `uplot`. uPlot ships JS and
+CSS only — no fonts, no wasm, no worker chunk — which matters because **`web_ui.c` serves from a
+fixed content-type table**. After adding any dependency, check `firmware/web/` still contains
+nothing but `.js.gz`, `.css.gz`, `.html.gz` and the favicon.

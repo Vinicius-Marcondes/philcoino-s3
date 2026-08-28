@@ -141,6 +141,11 @@ The default screen and the one that matters.
 │   0:10      0:02     0:12   │   the running phase in accent
 │                             │
 │  18.24 g delivered → 36.0 g │
+│                     2.2 g/s │
+├─────────────────────────────┤
+│  pre     soak    extract    │   the shot graph, when enabled
+│   ╭────╮ ╷ ╷ ╭───────────   │   pressure / temp / weight /
+│  ─╯    ╰─╯ ╰─╯              │   flow — 9 series, 4 scales
 ├─────────────────────────────┤
 │  [ Idle ] [ Brew ] [ Steam ]│
 │                             │
@@ -178,6 +183,7 @@ every write commits to NVS, which stalls the flash cache, so one write per edit 
 - Pump cap — **displayed but not editable**, fixed at 90 %
 - Default shot targets, weight and time
 - Stop lead (grams)
+- Shot graph — the master switch, and one per series
 - Host address
 
 ### Scale
@@ -241,15 +247,105 @@ The palette used to be a third source of this churn, as a `useColorScheme()` hoo
 style objects. It is now CSS custom properties in `src/index.css`, so dark mode costs zero
 renders and no component reads a colour.
 
-## Charts
+## The shot graph
 
-**Still not built.** Numeric readouts and a shot timer are enough to pull good coffee.
+**Built.** The reason charts were deferred had already expired: they were awkward because anything
+added had to work on both render targets, and M13 left only one. This section used to say "still
+not built" and to name `react-native-gifted-charts`, which was never added.
 
-This section previously named `react-native-gifted-charts`, which was never added and is no
-longer relevant. When a live temperature curve is wanted, the choice is now an open one among
-plain web charting libraries — and note that the reason charts were deferred has weakened: they
-were awkward partly because anything added had to work on both render targets, and there is only
-one now.
+It is **not shot history**, and that distinction is the whole design. Nothing is persisted, on the
+machine or in the browser: the buffer lives as long as the page does and a reload loses the curve.
+That is what was asked for — see it during the shot, read it after, screenshot it if it is worth
+keeping — and it leaves the "no shot history" non-goal in [00-overview](00-overview.md) intact.
+
+Drawn with **uPlot**, the fourth runtime dependency. It is ~26 KB gzipped in this bundle, has no
+dependencies of its own, ships its own types, and emits JS and CSS only — which matters, because
+`web_ui.c` serves from a fixed content-type table.
+
+**Nine series over four scales**, declared once in `src/store/chart.ts`:
+
+| Scale | Range | Axis | Series |
+| --- | --- | --- | --- |
+| `bar` | 0–14, fixed | left | pressure, pressure target (dashed), scale flow (g/s), pump flow (ml/s) |
+| `c` | auto, padded upward | right | brew temp, setpoint (dashed) |
+| `g` | 0 to the shot's own max | hidden | weight |
+| `pct` | 0–100 | hidden | pump, heater — both off by default |
+
+Bar, g/s and ml/s share one axis deliberately: on an espresso shot those three land in comparable
+ranges, reading them against each other is the point, and it is what Gaggiuino does. The `bar`
+scale is FIXED rather than fitted, for the same reason the pressure bar on Live is — a scale that
+resizes itself between shots makes two shots impossible to compare.
+
+The temperature scale is padded **asymmetrically**, six degrees below and one and a half above,
+and that is not cosmetic. Pressure occupies the lower two thirds of a 0–14 axis; pushing the
+temperature band into the top quarter keeps them apart. Symmetric padding put the 93 °C setpoint
+dash exactly on top of the 9 bar target dash — two different reference lines drawn as one.
+
+Phase transitions are ruled off and named, from the phase recorded alongside each sample. The soak
+is why that is worth the code: the pump is off and the pressure is falling on purpose, which from
+outside is a machine that has stopped — the same confusion the phase text beside the weight exists
+to clear up.
+
+### Three things that are load-bearing
+
+**Samples are deduped on `shot.elapsed_ms`, and it does two jobs.** `ctrl_task` writes the
+snapshot at 4 Hz while `ws_telemetry` pushes it at 10 Hz, so roughly two frames in three repeat
+the previous one exactly — a 40 s shot records 161 samples, not 400. More importantly uPlot needs
+a **strictly increasing** x series, and `elapsed_ms` freezes at the ending along with the rest of
+the timer; undeduped frames would pile a stack of samples onto one x value.
+
+**Recording arms on the false → true edge of `shot.active`, which needs a previous frame to
+compare against.** `active && !recording` is not an edge — it is true on every frame of a shot
+already under way, so a page opened mid-extraction would start recording from wherever it happened
+to load, and half a curve is indistinguishable from a whole one once the shot has ended. The
+previous value is therefore tracked as three states, the third being "no frame yet". This was
+written the wrong way first and caught by driving the recorder with synthetic frames.
+
+**Nothing renders from the buffer.** `ShotChart` renders one empty div and writes each sample
+straight into uPlot's canvas, so a running shot costs **zero React renders** on the screen that
+already re-renders at 10 Hz for everything else. The buffer lives in module scope, like the socket
+and the retry timer in `machine.ts`, for the same reason.
+
+### Nulls are drawn as gaps
+
+`pressure_bar` is null when the transducer is not reporting, and `pressure_target_bar` is zero in
+a phase that runs open loop. Both become breaks in the line rather than a fall to zero — an idle
+machine also reads 0 bar, and the two must not look the same. That is the distinction Live already
+draws with `target > 0`, now in a second place.
+
+### Flow is smoothed HERE, and only for display
+
+`flow_gs` is a raw first difference over the 250 ms control tick with no firmware filter at all.
+SIDE-NOTES.md measured it on a real 80 g pour: −0.31 to 6.50 around a 4.62 mean, σ ≈ 1.7 g/s.
+Undrawn it is hair, not a curve.
+
+The chart applies an EMA, and α was chosen by running filters over that measured noise rather than
+by eye:
+
+| α | τ | residual σ | worst error | lag on the ramp |
+| --- | --- | --- | --- | --- |
+| 1.00 | 0.25 s | 1.53 g/s | 4.09 | 0.14 g/s |
+| 0.30 | 0.83 s | 0.66 g/s | 2.09 | 0.46 g/s |
+| **0.20** | **1.25 s** | **0.50 g/s** | **1.38** | **0.69 g/s** |
+| 0.10 | 2.50 s | 0.30 g/s | 0.89 | 1.38 g/s |
+
+0.20 takes the residual to about ±14 % of a 3.5 g/s plateau and costs ~1.2 s of lag through the
+opening ramp. Going further flattens that ramp, and the shape of the ramp is the part of a flow
+trace that says anything about the puck.
+
+**This is display only.** The firmware filter [05-control](05-control.md) asks for is still owed,
+nothing here reaches the control path, and `scripts/log-telemetry.ts` still records raw.
+
+### The switches
+
+A master toggle plus one per series, in Settings, persisted in `localStorage` under
+`philcoino.chart` — display preferences, so they stay in the browser rather than becoming ten
+config fields, an NVS migration and three more hand-synced places.
+
+**The master toggle is locked while a shot runs**, greyed and inert, because turning it on
+mid-extraction would draw half a curve that looks exactly like a whole one. **The per-series
+switches are not locked**, and the asymmetry is deliberate: every series is captured whenever the
+graph is on, so those only change what is drawn, never what was recorded.
 
 ## Safety note
 
@@ -295,8 +391,9 @@ is `scripts/build-web.sh` followed by `idf.py build` and a flash.
 a SPIFFS image via `spiffs_create_partition_image(... FLASH_IN_PROJECT)`. `spiffsgen.py` has no
 dependency tracking so the image is rebuilt on every `idf.py build` — the only staleness risk is
 forgetting to rebuild the bundle, which is exactly what `./pc deploy` removes. Today that is
-**75 KB in 5 files, 3% of the 2 MB `web` partition**: one 68 KB gzipped JS bundle, a 4 KB gzipped
-stylesheet, `index.html.gz`, and the favicon.
+**100 KB in 5 files, 4.9% of the 2 MB `web` partition**: one 94 KB gzipped JS bundle, a 4.6 KB
+gzipped stylesheet, `index.html.gz`, and the favicon. It was 75 KB before the shot graph; uPlot
+is ~26 KB of that JS bundle and the rest is the chart and its store.
 
 > For scale, under Expo it was **327 KB in 21 files, 15%** — a 299 KB JS bundle plus 18 small
 > PNGs that `expo-router` pulled in for navigation chrome this UI never showed. The partition
@@ -365,6 +462,6 @@ bun install                  # package manager
 ./pc check                   # tsc --noEmit under strict
 ```
 
-`node_modules` is **83 MB across 83 packages**, down from 532 MB under Expo, and the dev server
-is ready in about 100 ms. Only three runtime dependencies remain: `react`, `react-dom` and
-`zustand`.
+`node_modules` is **90 MB**, down from 532 MB under Expo, and the dev server is ready in about
+100 ms. Four runtime dependencies: `react`, `react-dom`, `zustand` and `uplot` — the last added
+for the shot graph, and it brings no dependencies of its own.

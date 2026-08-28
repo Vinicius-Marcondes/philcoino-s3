@@ -1,7 +1,9 @@
 import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../api/types";
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
+import { ShotChart } from "../components/ShotChart";
 import { cx } from "../cx";
 import { formatClock, formatDecimal, formatDuration } from "../format";
+import { useChartPrefs } from "../store/chart";
 import { useMachine } from "../store/machine";
 
 /* The bar is scaled to the transducer's full scale rather than to the target,
@@ -117,6 +119,7 @@ export function Live() {
   const stopShot = useMachine((x) => x.stopShot);
   const clearFault = useMachine((x) => x.clearFault);
   const cooldown = useMachine((x) => x.cooldown);
+  const graphOn = useChartPrefs((s) => s.enabled);
 
   const n = (v: number | undefined | null, dp = 1) => formatDecimal(v, dp);
 
@@ -232,7 +235,7 @@ export function Live() {
 
           {shot?.active ? (
             <span className="text-sm tabular-nums text-dim">
-              {n(shot.delivered_g, 2)} g delivered → {n(shot.target, 1)} g
+              {n(shot.delivered_g, 2)} g delivered → {n(shot.target, 1)} g   {n(tel?.flow_gs, 1)} g/s
               {shot.disturbed ? "   ⚠ scale disturbed" : ""}
             </span>
           ) : (
@@ -242,6 +245,16 @@ export function Live() {
             </span>
           )}
         </Card>
+
+        {/* Below the numbers, not instead of them: the readouts above are what
+            you glance at with a cup in your hand, and the curve is what you
+            read afterwards or screenshot. Mounted only when the graph is on,
+            so it costs nothing when it is off. */}
+        {graphOn ? (
+          <Card>
+            <ShotChart />
+          </Card>
+        ) : null}
 
         <div className="flex shrink-0 gap-2">
           {SELECTABLE_MODES.map((m: SelectableMode) => {
