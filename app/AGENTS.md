@@ -75,7 +75,18 @@ change all three, in the same commit. There is no codegen.
   undo it.
 - **The shot buffer is not state and does not live in a store.** `store/chart.ts` keeps it in
   module scope for the same reason `machine.ts` keeps the socket and the retry timer there.
-  Only the SWITCHES are store-backed, because Settings renders from those.
+  Only the SWITCHES are store-backed, because Settings renders from those. It is also what makes
+  the expand overlay free: the inline chart unmounts, the overlay's mounts, and the curve is still
+  there because it never lived in either.
+- **The expanded chart overlay keeps its own STOP button while a shot is running.** STOP is the
+  largest target on Live because it is what you reach for with a cup in the other hand
+  (`docs/04-app.md`), and a full-screen chart must never be a way to lose it. If the overlay grows
+  more chrome, that button is the part that does not get traded away.
+- **`ShotChart` is handed only the series that are switched on**, and `buildData` must be given
+  the identical filtered list. uPlot matches data columns to series POSITIONALLY, so handing the
+  two different subsets makes every trace silently take another's colour and scale — a wrong chart
+  that looks entirely plausible. The recorder still captures all nine either way; that is what
+  keeps the per-series switches safe to flip mid-shot.
 - **`DEFAULT_HOST` in `src/store/machine.ts` is `window.location.host`**, because the machine
   served the page. `vite.config.ts` proxies `/api` and `/ws` to the machine so this is true in
   development too — see below.

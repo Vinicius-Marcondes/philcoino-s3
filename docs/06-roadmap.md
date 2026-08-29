@@ -699,15 +699,43 @@ code would have found it.
 | | |
 | --- | --- |
 | Samples for a 40 s shot | **161** — 4 Hz, deduped from a 10 Hz push |
-| Bundle | 75 KB → **100 KB in 5 files**, 4.9 % of the `web` partition |
+| Bundle | 75 KB → **101 KB in 5 files**, 4.9 % of the `web` partition |
 | uPlot's share | ~26 KB gzipped, no dependencies of its own |
 | React renders during a shot | **zero** — samples go straight into the canvas |
 | Flow EMA α | **0.20**, chosen against the measured ±40 % noise — see [04-app](04-app.md) |
 
+### The second pass: it was too small on a phone
+
+The first version reached the machine and was photographed, and the answer was that it did not
+read. Three things, all measured against the operator's own screenshot rather than guessed at:
+
+- [x] **The key cost more than the chart.** uPlot's stock legend at 14px wrapped nine series to
+      five rows — **154 px against a 200 px plot, 40 % of the card**. Compacted in `index.css`,
+      units unbracketed, and switched-off series no longer handed to uPlot at all (they used to
+      arrive with `show: false` and render as greyed rows nobody wanted). **154 px → 52 px.**
+- [x] **A cold boiler wrecked the temperature axis.** 45 °C against a 93 °C setpoint stretched it
+      to 40–95° and squashed every other trace into the lower half, because uPlot ranges a scale
+      over every series on it. Now ranged on the brew temperature alone, with the setpoint allowed
+      to clip out.
+- [x] **`expand`**, opening the chart as a full-screen overlay — with its own STOP button while a
+      shot runs, because STOP is the control you reach for with a cup in your hand and a
+      full-screen chart must not be a way to lose it.
+
+Two things that only showed up in a rendered chart, both fixed:
+
+- **Duplicate axis labels.** Whole-degree rounding was fine at 200 px and fell apart expanded,
+  where a 7 °C range over 660 px earns fourteen ticks and printed "52° 52° 51° 51°". The tick
+  format now follows the increment uPlot chose.
+- **More pixels made a worse chart.** Given the whole of a portrait phone the plot came out
+  366 × 663 and spent two thirds of the canvas on empty headroom. A shot graph is a time series;
+  time is the axis that wants room. Capped at 0.9 × width, which holds portrait to ~330 px and
+  leaves landscape alone — and portrait now says to turn the phone rather than pretending it is
+  the better orientation.
+
 **Not yet run against a real shot.** Everything above was verified against a synthetic replay
-speaking the same wire format at the same rates, and against the live machine sitting idle. What a
-real extraction looks like on it — whether the scales are right, whether the flow trace is legible
-at α 0.20, whether 200 px of height is enough — needs coffee.
+speaking the same wire format at the same rates, at phone viewports in both orientations and both
+palettes, and against the live machine sitting idle. What a real extraction looks like on it —
+whether the scales are right, whether the flow trace is legible at α 0.20 — needs coffee.
 
 **Done when** a real shot has been pulled with the graph on and the curve is worth screenshotting.
 

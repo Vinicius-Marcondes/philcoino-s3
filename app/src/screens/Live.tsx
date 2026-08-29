@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from "react";
+
 import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../api/types";
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
 import { ShotChart } from "../components/ShotChart";
@@ -111,6 +113,132 @@ function Bar({
   );
 }
 
+/** Roughly what uPlot's key costs below the plot, at the compacted size in
+ *  index.css. Reserved rather than measured: measuring it would mean sizing the
+ *  chart from something the chart itself renders, and a couple of spare pixels
+ *  in landscape is cheaper than that feedback loop. */
+const LEGEND_ALLOWANCE_PX = 64;
+
+/** Tallest the expanded plot may be, as a fraction of its own width.
+ *
+ * A shot graph is a time series, and time is the axis that wants room. Given
+ * the whole of a portrait phone the plot came out 366 wide by 663 tall, which
+ * spends two thirds of the canvas on empty headroom above the pressure curve
+ * and crushes every trace into the bottom fifth — MORE pixels and a worse
+ * chart. Capping the aspect keeps it around 330 px there, still two thirds
+ * taller than the inline card, and landscape is unaffected because the width
+ * is the binding constraint that way round. */
+const MAX_ASPECT = 0.9;
+
+/** The live numbers inside the expanded chart, subscribing on their own.
+ *
+ * Its own component for the reason LiveWeight in screens/Scale.tsx is: the
+ * overlay must not re-render at 10 Hz, because ShotChart is its child and the
+ * whole point of that component is that a running shot never re-renders it.
+ */
+function ExpandedStatus() {
+  const delivered = useMachine((s) => s.telemetry?.shot?.delivered_g);
+  const target = useMachine((s) => s.telemetry?.shot?.target);
+  const elapsed = useMachine((s) => s.telemetry?.shot?.elapsed_ms);
+
+  return (
+    <span className="text-[13px] tabular-nums text-dim">
+      {formatDecimal(delivered, 2)} g → {formatDecimal(target, 1)} g   {formatClock(elapsed)}
+    </span>
+  );
+}
+
+/** The chart, full screen.
+ *
+ * A fixed overlay rather than the Fullscreen API: iOS Safari does not implement
+ * requestFullscreen on anything but a video, and this panel is used on a phone
+ * more than anywhere else. Being `fixed` it also escapes App's max-w-lg column,
+ * so turning the phone sideways gives a genuinely wide trace.
+ */
+function ShotChartOverlay({ onClose }: { onClose: () => void }) {
+  const area = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(240);
+  /* True when the aspect cap bound the height rather than the viewport did —
+   * which is exactly the portrait case, and the case where turning the phone
+   * buys a genuinely better chart. */
+  const [narrow, setNarrow] = useState(false);
+  /* A boolean, so this re-renders when a shot starts or ends and at no other
+   * time. Anything that ticks lives in ExpandedStatus. */
+  const active = useMachine((s) => s.telemetry?.shot?.active ?? false);
+  const stopShot = useMachine((s) => s.stopShot);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  /* Observed on the WRAPPER, which is flex-1 and therefore sized by the layout
+   * rather than by its contents. Observing the chart's own holder instead would
+   * feed the chart's height back into itself. */
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const room = el.clientHeight - LEGEND_ALLOWANCE_PX;
+      const capped = el.clientWidth * MAX_ASPECT;
+      setHeight(Math.max(140, Math.min(room, capped)));
+      setNarrow(capped < room);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-bg px-3 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+      <div className="flex shrink-0 items-center justify-between gap-3 pb-1">
+        {active ? <ExpandedStatus /> : <span className="text-[13px] text-dim">last shot</span>}
+        <button
+          type="button"
+          onClick={onClose}
+          className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-[13px] font-semibold text-accent"
+        >
+          close
+        </button>
+      </div>
+
+      {/* Centred, because the aspect cap above means the plot does not always
+          fill this box — better balanced than pinned to the top with the slack
+          all in one place. */}
+      {/* Centred, because the aspect cap above means the plot does not always
+          fill this box — better balanced than pinned to the top with the slack
+          all in one place. */}
+      <div ref={area} className="flex min-h-0 flex-1 flex-col justify-center overflow-hidden">
+        <ShotChart height={height} />
+        {/* Only where rotating actually helps. Portrait is the weaker
+            orientation for a time series and the cap admits it rather than
+            filling the height with empty headroom; saying so is more use than
+            leaving the reader to work it out. */}
+        {narrow ? (
+          <span className="pt-3 text-center text-xs text-dim">
+            Turn the phone sideways for a wider trace.
+          </span>
+        ) : null}
+      </div>
+
+      {/* The one part of this overlay that is not cosmetic. STOP is the largest
+          target on Live because it is what you reach for with a cup in the other
+          hand, and a full-screen chart must not be a way to lose it. */}
+      {active ? (
+        <button
+          type="button"
+          onClick={() => void stopShot()}
+          className="mt-2 shrink-0 rounded-xl bg-bad py-3.5 text-center text-lg font-bold tracking-wide text-white active:opacity-75"
+        >
+          STOP
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function Live() {
   const tel = useMachine((x) => x.telemetry);
   const cfg = useMachine((x) => x.config);
@@ -120,6 +248,7 @@ export function Live() {
   const clearFault = useMachine((x) => x.clearFault);
   const cooldown = useMachine((x) => x.cooldown);
   const graphOn = useChartPrefs((s) => s.enabled);
+  const [expanded, setExpanded] = useState(false);
 
   const n = (v: number | undefined | null, dp = 1) => formatDecimal(v, dp);
 
@@ -249,9 +378,25 @@ export function Live() {
         {/* Below the numbers, not instead of them: the readouts above are what
             you glance at with a cup in your hand, and the curve is what you
             read afterwards or screenshot. Mounted only when the graph is on,
-            so it costs nothing when it is off. */}
-        {graphOn ? (
+            so it costs nothing when it is off.
+            
+            Unmounted while the overlay is open, so only one uPlot instance is
+            taking samples. Remounting costs nothing — the buffer lives in
+            module scope, not in the component. */}
+        {graphOn && !expanded ? (
           <Card>
+            {/* A button rather than tapping the plot: the plot area already owns
+                uPlot's cursor and drag-to-select, and overloading it would make
+                one of the two feel broken. */}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setExpanded(true)}
+                className="text-[13px] font-semibold text-accent"
+              >
+                expand
+              </button>
+            </div>
             <ShotChart />
           </Card>
         ) : null}
@@ -304,6 +449,8 @@ export function Live() {
           <span className="text-center text-[13px] text-dim">Switch to brew to pull a shot.</span>
         ) : null}
       </Body>
+
+      {graphOn && expanded ? <ShotChartOverlay onClose={() => setExpanded(false)} /> : null}
     </Screen>
   );
 }

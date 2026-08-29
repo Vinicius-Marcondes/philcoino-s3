@@ -17,9 +17,17 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
 import type { ShotPhase } from "../api/types";
-import { chartSnapshot, SERIES, subscribeChart, useChartPrefs } from "../store/chart";
+import {
+  chartSnapshot,
+  SERIES,
+  subscribeChart,
+  useChartPrefs,
+  type SeriesKey,
+  type SeriesSpec,
+} from "../store/chart";
 
-/** Plot area height. The legend uPlot draws sits below this. */
+/** Plot area height for the inline card. The legend uPlot draws sits below it.
+ *  The expanded overlay passes its own, measured from the viewport. */
 const PLOT_H = 200;
 
 /** The transducer's full scale, matching Live's pressure bar. Fixed rather than
@@ -42,6 +50,45 @@ const PHASE_LABEL: Record<ShotPhase, string> = {
   soak: "soak",
   extracting: "extract",
   done: "",
+};
+
+/** The temperature scale's range, computed from the TEMPERATURE rather than
+ *  from everything sharing that axis.
+ *
+ * uPlot hands a range callback the min and max across every series on the
+ * scale, which includes the setpoint — and a setpoint the boiler is nowhere
+ * near drags the axis open until the actual curve is a flat line at the bottom.
+ * A cold machine reading 45 °C against a 93 °C target stretched it to 40–95 and
+ * squashed every other trace into the lower half.
+ *
+ * So the range follows the curve, and the setpoint clips out of the plot when
+ * it is far away. That loses a reference you cannot act on at 45 °C anyway, and
+ * keeps the one you can read. Through an actual shot the two are within a few
+ * degrees and both are on screen, which is the case that matters.
+ *
+ * Falls back to the setpoint when the temperature is switched OFF — the buffer
+ * holds every series whether or not it is drawn, so ranging on a hidden series
+ * would leave a visible one dangling off-scale.
+ */
+const tempRange = (visible: Set<SeriesKey>) => (): [number, number] => {
+  const { cols } = chartSnapshot();
+  const src = visible.has("temp") ? cols.temp : visible.has("setpoint") ? cols.setpoint : [];
+
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of src) {
+    if (v === null || !Number.isFinite(v)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  if (lo > hi) return [88, 96];
+
+  /* Asymmetric on purpose, and not cosmetic. Pressure runs 0–9 of a 0–14 axis,
+   * so it lives in the lower two thirds; holding the temperature band in the
+   * top quarter keeps them apart. Symmetric padding once put the 93 °C setpoint
+   * dash exactly on top of the 9 bar target dash — two different reference
+   * lines drawn as one. */
+  return [lo - 6, hi + 1.5];
 };
 
 /** Rules off the phase transitions and names each band.
@@ -93,7 +140,7 @@ function phaseBands(u: uPlot) {
   ctx.restore();
 }
 
-export function ShotChart() {
+export function ShotChart({ height = PLOT_H }: { height?: number }) {
   const holder = useRef<HTMLDivElement>(null);
   /* Which series are drawn, read once per construction. */
   const show = useChartPrefs((s) => s.show);
@@ -110,9 +157,20 @@ export function ShotChart() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  /* Only the switched-on series reach uPlot at all, rather than being handed
+   * over with `show: false`. uPlot renders a hidden series as a greyed legend
+   * entry, and on a phone the key wraps by width — so two switched-off series
+   * were costing a whole row of a legend that was already taller than the plot.
+   *
+   * The RECORDER still captures everything regardless; that invariant is the
+   * reason the per-series switches are safe to flip mid-shot. The filtering is
+   * a drawing decision, made here at construction. */
+  const visible = SERIES.filter((spec) => show[spec.key]);
+  const visibleKeys = new Set(visible.map((spec) => spec.key));
+
   useEffect(() => {
     const el = holder.current;
-    if (!el) return;
+    if (!el || visible.length === 0) return;
 
     const axisStroke = token("--pc-dim");
     const gridStroke = token("--pc-line");
@@ -120,7 +178,7 @@ export function ShotChart() {
     const chart = new uPlot(
       {
         width: el.clientWidth || 320,
-        height: PLOT_H,
+        height,
         /* Seconds from shot start, not wall-clock. uPlot's time formatting
          * would render these as dates. */
         scales: {
@@ -130,19 +188,10 @@ export function ShotChart() {
            * ranges and reading them against each other is the entire point.
            * It is also what Gaggiuino does. */
           bar: { range: [0, BAR_FULL_SCALE] },
-          /* Auto-ranged, unlike the others. A shot moves the boiler by a few
-           * degrees; against a fixed 0–140 that is a flat line.
-           *
-           * Padded ASYMMETRICALLY on purpose, which is not cosmetic. Pressure
-           * runs 0–9 of a 0–14 scale, so it lives in the lower two thirds;
-           * pushing the temperature band into the top quarter keeps the two
-           * apart. Symmetric padding put the setpoint dash exactly on top of
-           * the 9 bar target dash — two different reference lines drawn as one,
-           * which is worse than either being slightly cramped. */
-          c: {
-            range: (_u, min, max) =>
-              Number.isFinite(min) && Number.isFinite(max) ? [min - 6, max + 1.5] : [88, 96],
-          },
+          /* Auto-ranged, unlike the others — a shot moves the boiler by a few
+           * degrees and against a fixed 0–140 that is a flat line — but ranged
+           * off the buffer rather than off the scale. See tempRange. */
+          c: { range: tempRange(visibleKeys) },
           /* A little headroom, so a shot that lands exactly on target does not
            * draw its last few seconds along the top border looking clipped. */
           g: { range: (_u, _min, max) => [0, Number.isFinite(max) ? Math.max(max * 1.08, 1) : 40] },
@@ -170,15 +219,23 @@ export function ShotChart() {
              * spacings is just noise. */
             grid: { show: false },
             ticks: { stroke: gridStroke },
-            values: (_u, splits) => splits.map((s) => `${Math.round(s)}°`),
+            /* Decimals keyed to the tick spacing uPlot actually chose. Rounding
+             * to whole degrees looked fine at 200 px and fell apart in the
+             * expanded view, where a 7 °C range over 660 px earns fourteen
+             * ticks and half of them printed as duplicates — "52° 52° 51° 51°".
+             * A repeated label reads as a rendering fault, which is worse than
+             * a decimal point. */
+            values: (_u, splits, _i, _space, incr) =>
+              splits.map((s) => `${incr < 1 ? s.toFixed(1) : Math.round(s)}°`),
           },
         ],
         series: [
           { label: "t" },
-          ...SERIES.map((spec) => ({
-            label: `${spec.label} (${spec.unit})`,
+          ...visible.map((spec) => ({
+            /* No parentheses around the unit: nine of "pump flow (ml/s)" wrapped
+             * the key to five rows on a phone. */
+            label: `${spec.label} ${spec.unit}`,
             scale: spec.scale,
-            show: show[spec.key],
             stroke: token(spec.token),
             width: spec.dashed ? 1 : 1.5,
             dash: spec.dashed ? [4, 4] : undefined,
@@ -199,7 +256,7 @@ export function ShotChart() {
          * curves instead of over them. */
         hooks: { drawClear: [phaseBands] },
       },
-      buildData(),
+      buildData(visible),
       el,
     );
 
@@ -208,7 +265,7 @@ export function ShotChart() {
      * and it flips once. */
     let seen = chartSnapshot().x.length > 0;
     const unsubscribe = subscribeChart(() => {
-      chart.setData(buildData(), true);
+      chart.setData(buildData(visible), true);
       if (!seen) {
         seen = true;
         setHasData(true);
@@ -216,7 +273,7 @@ export function ShotChart() {
     });
 
     const ro = new ResizeObserver(() => {
-      chart.setSize({ width: el.clientWidth || 320, height: PLOT_H });
+      chart.setSize({ width: el.clientWidth || 320, height });
     });
     ro.observe(el);
 
@@ -229,13 +286,17 @@ export function ShotChart() {
     };
     /* `show` is a new object only when a switch is flipped — setEnabled leaves
      * its reference alone — so this rebuilds when the visible set changes and
-     * at no other time. `theme` is the palette flip. */
-  }, [show, theme]);
+     * at no other time. `theme` is the palette flip, `height` the expand. */
+  }, [show, theme, height]);
 
   return (
     <>
       <div ref={holder} className="w-full" />
-      {hasData ? null : (
+      {visible.length === 0 ? (
+        <span className="text-xs/[17px] text-dim">
+          Every series is switched off. Turn one back on under Settings → Shot graph.
+        </span>
+      ) : hasData ? null : (
         <span className="text-xs/[17px] text-dim">
           Waiting for a shot. Recording starts when one does and stops when it ends; the finished
           curve stays here until the next one. Nothing is stored — a reload loses it.
@@ -245,9 +306,13 @@ export function ShotChart() {
   );
 }
 
-/** The buffer, in the shape uPlot wants: x first, then one column per series in
- *  SERIES order — which is also the order they are declared above. */
-function buildData(): uPlot.AlignedData {
+/** The buffer, in the shape uPlot wants: x first, then one column per DRAWN
+ *  series, in the same order the series options are built.
+ *
+ *  uPlot matches data columns to series positionally, so this list and the one
+ *  passed to `series` must be the identical filtered array — hand it a different
+ *  subset and every trace silently takes another's colour and scale. */
+function buildData(visible: readonly SeriesSpec[]): uPlot.AlignedData {
   const { x, cols } = chartSnapshot();
-  return [x, ...SERIES.map((spec) => cols[spec.key])];
+  return [x, ...visible.map((spec) => cols[spec.key])];
 }

@@ -132,8 +132,6 @@ The default screen and the one that matters.
 │  heater  ████████░░░░  42%  │
 │  pump    ██████████░░  68%  │
 ├─────────────────────────────┤
-│  pressure ███████░░░  9.0bar│
-├─────────────────────────────┤
 │  18.24 g   soaking — pump   │
 │            off, spreading   │
 │  ─────────────────────────  │
@@ -143,9 +141,11 @@ The default screen and the one that matters.
 │  18.24 g delivered → 36.0 g │
 │                     2.2 g/s │
 ├─────────────────────────────┤
-│  pre     soak    extract    │   the shot graph, when enabled
-│   ╭────╮ ╷ ╷ ╭───────────   │   pressure / temp / weight /
-│  ─╯    ╰─╯ ╰─╯              │   flow — 9 series, 4 scales
+│                    expand   │   the shot graph, when enabled
+│  pre     soak    extract    │   pressure / temp / weight /
+│   ╭────╮ ╷ ╷ ╭───────────   │   flow — up to 9 series, 4 scales
+│  ─╯    ╰─╯ ╰─╯              │
+│  □ setpoint °C  □ weight g  │   the key, compacted
 ├─────────────────────────────┤
 │  [ Idle ] [ Brew ] [ Steam ]│
 │                             │
@@ -281,6 +281,16 @@ and that is not cosmetic. Pressure occupies the lower two thirds of a 0–14 axi
 temperature band into the top quarter keeps them apart. Symmetric padding put the 93 °C setpoint
 dash exactly on top of the 9 bar target dash — two different reference lines drawn as one.
 
+It is also ranged on the **brew temperature alone**, not on everything sharing that axis. uPlot
+hands a range callback the min and max across every series on the scale, so a setpoint the boiler
+is nowhere near drags the axis open until the real curve is a flat line at the bottom: a machine
+warming up at 45 °C against a 93 °C target stretched it to 40–95 and squashed every other trace
+into the lower half. So the range follows the curve and the setpoint clips out of the plot when it
+is far away — a reference you cannot act on at 45 °C is worth less than a readable chart, and
+through an actual shot the two are within a few degrees and both on screen anyway. When the
+temperature series is switched off the range falls back to the setpoint, because the buffer holds
+every series whether or not it is drawn.
+
 Phase transitions are ruled off and named, from the phase recorded alongside each sample. The soak
 is why that is worth the code: the pump is off and the pressure is falling on purpose, which from
 outside is a machine that has stopped — the same confusion the phase text beside the weight exists
@@ -305,6 +315,37 @@ written the wrong way first and caught by driving the recorder with synthetic fr
 straight into uPlot's canvas, so a running shot costs **zero React renders** on the screen that
 already re-renders at 10 Hz for everything else. The buffer lives in module scope, like the socket
 and the retry timer in `machine.ts`, for the same reason.
+
+### Reading it on a phone
+
+The first version shipped with uPlot's stock legend — 14px, `line-height: 1.5`, 4px of padding per
+cell — and on a 390px phone nine series wrapped to **five rows, measured at 154 px against a 200 px
+plot**. Forty per cent of the card was the key. Compacting it in `index.css` and dropping the
+parentheses around the units takes that to **52 px in three rows**; only the legend and title are
+DOM, so none of it touches the plot.
+
+**Switched-off series are not handed to uPlot at all.** They used to arrive with `show: false`,
+which uPlot renders as a greyed legend entry — so two series nobody wanted to see were costing a
+whole row of the tallest thing on the card. The recorder still captures everything regardless,
+which is what keeps the per-series switches safe to flip mid-shot; the filtering is a drawing
+decision made at construction.
+
+**Tap `expand` for the chart full screen.** A fixed overlay rather than the Fullscreen API, which
+iOS Safari does not implement for anything but a video — and being `fixed` it escapes App's
+`max-w-lg` column, so turning the phone sideways gives a genuinely wide trace. It closes on the
+button and on Escape. A button rather than tapping the plot, because the plot area already owns
+uPlot's cursor and drag-to-select and overloading it would make one of the two feel broken.
+
+**The overlay carries its own STOP while a shot is running**, and that part is not cosmetic. STOP
+is the largest target on Live because it is what you reach for with a cup in the other hand; a
+full-screen chart must not be a way to lose it.
+
+**The expanded plot is capped at 0.9 × its own width.** Given the whole of a portrait phone it came
+out 366 × 663, which spent two thirds of the canvas on empty headroom and crushed every trace into
+the bottom fifth — more pixels and a worse chart. A shot graph is a time series and time is the
+axis that wants room. The cap holds portrait to ~330 px, still two thirds taller than the inline
+card, and leaves landscape untouched because width binds first that way round. Portrait says so
+rather than pretending otherwise: it carries a line suggesting you turn the phone.
 
 ### Nulls are drawn as gaps
 
@@ -391,7 +432,7 @@ is `scripts/build-web.sh` followed by `idf.py build` and a flash.
 a SPIFFS image via `spiffs_create_partition_image(... FLASH_IN_PROJECT)`. `spiffsgen.py` has no
 dependency tracking so the image is rebuilt on every `idf.py build` — the only staleness risk is
 forgetting to rebuild the bundle, which is exactly what `./pc deploy` removes. Today that is
-**100 KB in 5 files, 4.9% of the 2 MB `web` partition**: one 94 KB gzipped JS bundle, a 4.6 KB
+**101 KB in 5 files, 4.9% of the 2 MB `web` partition**: one 95 KB gzipped JS bundle, a 4.7 KB
 gzipped stylesheet, `index.html.gz`, and the favicon. It was 75 KB before the shot graph; uPlot
 is ~26 KB of that JS bundle and the rest is the chart and its store.
 

@@ -94,6 +94,39 @@
   border-color: var(--pc-dim);
 }
 
+/* The key, compacted. uPlot ships it at 14px with line-height 1.5 and 4px of
+ * padding per cell, which on a 390px phone wrapped nine series to FIVE rows —
+ * measured at 154 px against a 200 px plot, 40 % of the card spent on a legend.
+ * At 11px it is two rows and about 45 px.
+ *
+ * Only the legend and the title are DOM; axes and series are drawn on the
+ * canvas, so none of this touches the plot itself. */
+.uplot {
+  line-height: 1.3;
+}
+
+.u-legend {
+  font-size: 11px;
+}
+
+.u-legend th {
+  font-weight: 500;
+}
+
+.u-series > * {
+  padding: 1px 3px;
+}
+
+.u-inline tr {
+  margin-right: 8px;
+}
+
+.u-legend .u-marker {
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 3px;
+}
+
 .u-select {
   background: color-mix(in srgb, var(--pc-accent) 14%, transparent);
 }
