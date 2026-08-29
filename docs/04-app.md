@@ -141,11 +141,9 @@ The default screen and the one that matters.
 │  18.24 g delivered → 36.0 g │
 │                     2.2 g/s │
 ├─────────────────────────────┤
-│                    expand   │   the shot graph, when enabled
-│  pre     soak    extract    │   pressure / temp / weight /
-│   ╭────╮ ╷ ╷ ╭───────────   │   flow — up to 9 series, 4 scales
-│  ─╯    ╰─╯ ╰─╯              │
-│  □ setpoint °C  □ weight g  │   the key, compacted
+│  ┌───────────────────────┐  │   opens the graph full screen;
+│  │      shot graph       │  │   only when it is switched on
+│  └───────────────────────┘  │   in Settings
 ├─────────────────────────────┤
 │  [ Idle ] [ Brew ] [ Steam ]│
 │                             │
@@ -163,6 +161,9 @@ The default screen and the one that matters.
   `Date.now()` anywhere in `app/src`; the firmware owns the clock, publishes at 10 Hz, and
   freezes all three at the ending — so a finished shot keeps its split on screen instead of
   blanking to 0:00 at the one moment it is worth reading.
+- **The shot graph is not on this screen**, only behind a button that opens it full screen, and
+  only when it is switched on. It used to be a card here and two passes went into making that
+  card readable on a phone; see below for why it left.
 - Mode is a segmented control; changing it posts `/api/mode`.
 - The big button is Start when idle and Stop during a shot. It is the largest touch target on
   the screen, because it is the one you reach for with a cup in the other hand.
@@ -311,30 +312,48 @@ to load, and half a curve is indistinguishable from a whole one once the shot ha
 previous value is therefore tracked as three states, the third being "no frame yet". This was
 written the wrong way first and caught by driving the recorder with synthetic frames.
 
-**Nothing renders from the buffer.** `ShotChart` renders one empty div and writes each sample
-straight into uPlot's canvas, so a running shot costs **zero React renders** on the screen that
-already re-renders at 10 Hz for everything else. The buffer lives in module scope, like the socket
-and the retry timer in `machine.ts`, for the same reason.
+**Nothing renders from the buffer, and nothing has to be mounted for it to fill.** `ShotChart`
+renders one empty div and writes each sample straight into uPlot's canvas, so a running shot costs
+**zero React renders** on the screen that already re-renders at 10 Hz for everything else. The
+buffer lives in module scope, like the socket and the retry timer in `machine.ts`, and the recorder
+subscribes to the store there at import time — so it records whether or not a chart exists. That is
+what makes a graph that lives only inside an overlay safe: open it ten seconds into an extraction
+and the curve is there from t = 0, not from the moment you opened it.
 
 ### Reading it on a phone
+
+**The graph lives in a full-screen overlay, and nowhere else.** Live carries a `shot graph` button
+where the chart used to be — shaped like the mode buttons under it so it joins a family that
+already exists, in the accent colour so it does not read as a fourth mode — and that button is the
+only way in.
+
+It shipped the other way round, as a card on Live with an `expand` link in its corner, and two
+passes of work went into making that card readable on a phone. The answer from using it was that
+the card was not where anyone read a shot: the overlay was, sideways, which is why the overlay is
+where the compacted legend, the aspect cap, the side-by-side layout and the START/STOP control all
+ended up. What was left on Live was a 280 px strip of chrome on the one screen that has to stay
+glanceable with a cup in the other hand, so it went. Everything below survived the move — it was
+all overlay work already.
+
+A button rather than tapping a preview, for the reason `expand` was a button: the plot area owns
+uPlot's cursor and drag-to-select, and overloading it would make one of the two feel broken.
 
 The first version shipped with uPlot's stock legend — 14px, `line-height: 1.5`, 4px of padding per
 cell — and on a 390px phone nine series wrapped to **five rows, measured at 154 px against a 200 px
 plot**. Forty per cent of the card was the key. Compacting it in `index.css` and dropping the
 parentheses around the units takes that to **52 px in three rows**; only the legend and title are
-DOM, so none of it touches the plot.
+DOM, so none of it touches the plot. Those figures were taken on the inline card, which no longer
+exists — the compaction outlived it, because the overlay's key is the same key.
 
 **Switched-off series are not handed to uPlot at all.** They used to arrive with `show: false`,
 which uPlot renders as a greyed legend entry — so two series nobody wanted to see were costing a
-whole row of the tallest thing on the card. The recorder still captures everything regardless,
+whole row of a legend that was already taller than the plot. The recorder still captures everything regardless,
 which is what keeps the per-series switches safe to flip mid-shot; the filtering is a drawing
 decision made at construction.
 
-**Tap `expand` for the chart full screen.** A fixed overlay rather than the Fullscreen API, which
-iOS Safari does not implement for anything but a video — and being `fixed` it escapes App's
-`max-w-lg` column, so turning the phone sideways gives a genuinely wide trace. It closes on the
-button and on Escape. A button rather than tapping the plot, because the plot area already owns
-uPlot's cursor and drag-to-select and overloading it would make one of the two feel broken.
+**The overlay is `fixed`, not the Fullscreen API**, which iOS Safari does not implement for
+anything but a video — and being `fixed` it escapes App's `max-w-lg` column, so turning the phone
+sideways gives a genuinely wide trace. It closes on its own button and on Escape.
 
 The overlay suppresses the chart's own "waiting for a shot" paragraph, because its control column
 already says as much — and because those two wrapped lines were enough to push the plot past its
@@ -368,8 +387,8 @@ bottom of the column, where a thumb holding a phone sideways already is.
 **The expanded plot is capped at 0.9 × its own width.** Given the whole of a portrait phone it came
 out 366 × 663, which spent two thirds of the canvas on empty headroom and crushed every trace into
 the bottom fifth — more pixels and a worse chart. A shot graph is a time series and time is the
-axis that wants room. The cap holds portrait to ~330 px, still two thirds taller than the inline
-card, and leaves landscape untouched because width binds first that way round. Portrait says so
+axis that wants room. The cap holds portrait to ~330 px, still two thirds taller than the 200 px
+card this replaced, and leaves landscape untouched because width binds first that way round. Portrait says so
 rather than pretending otherwise: it carries a line suggesting you turn the phone.
 
 ### Nulls are drawn as gaps

@@ -476,30 +476,30 @@ export function Live() {
           )}
         </Card>
 
-        {/* Below the numbers, not instead of them: the readouts above are what
-            you glance at with a cup in your hand, and the curve is what you
-            read afterwards or screenshot. Mounted only when the graph is on,
-            so it costs nothing when it is off.
-            
-            Unmounted while the overlay is open, so only one uPlot instance is
-            taking samples. Remounting costs nothing — the buffer lives in
-            module scope, not in the component. */}
-        {graphOn && !expanded ? (
-          <Card>
-            {/* A button rather than tapping the plot: the plot area already owns
-                uPlot's cursor and drag-to-select, and overloading it would make
-                one of the two feel broken. */}
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setExpanded(true)}
-                className="text-[13px] font-semibold text-accent"
-              >
-                expand
-              </button>
-            </div>
-            <ShotChart />
-          </Card>
+        {/* The graph is NOT on this screen any more, only behind this button.
+            Two passes went into making an inline card readable on a phone and
+            the honest answer was that nobody read it there — the overlay is
+            where a shot gets looked at, sideways, which is why that is where
+            the legend, the aspect cap and the START/STOP control all ended up.
+            A 280 px strip of chrome on the one screen that has to stay
+            glanceable with a cup in the other hand was not worth its space.
+
+            Nothing is lost by not drawing: the recorder in store/chart.ts
+            subscribes at module scope, so it runs whether or not a chart is
+            mounted. Open this ten seconds into an extraction and the curve is
+            there from t = 0.
+
+            Shaped like the mode buttons below rather than like a Card, so it
+            joins a family that already exists — but in the accent colour, which
+            is what stops it reading as a fourth mode. */}
+        {graphOn ? (
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="shrink-0 rounded-[10px] border border-line bg-card py-3 text-[15px] font-semibold text-accent"
+          >
+            shot graph
+          </button>
         ) : null}
 
         <div className="flex shrink-0 gap-2">

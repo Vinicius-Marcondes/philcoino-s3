@@ -10,6 +10,11 @@
  * The only re-renders here are the two things that genuinely change the
  * component: the first sample of a shot arriving, and the OS appearance
  * flipping.
+ *
+ * It is mounted ONLY inside the expanded overlay on Live. Live itself draws no
+ * chart — see the comment on the button there. That costs nothing, because the
+ * buffer this reads from lives in module scope and records regardless of what
+ * is mounted.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -25,10 +30,6 @@ import {
   type SeriesKey,
   type SeriesSpec,
 } from "../store/chart";
-
-/** Plot area height for the inline card. The legend uPlot draws sits below it.
- *  The expanded overlay passes its own, measured from the viewport. */
-const PLOT_H = 200;
 
 /** The transducer's full scale, matching Live's pressure bar. Fixed rather than
  *  fitted to the data for the same reason that one is: a scale that resizes
@@ -141,14 +142,18 @@ function phaseBands(u: uPlot) {
 }
 
 export function ShotChart({
-  height = PLOT_H,
+  height,
   waitingHint = true,
 }: {
-  height?: number;
-  /** The "waiting for a shot" line under an empty plot. Suppressed by the
-   *  expanded overlay, which says the same thing in its control column and has
-   *  no spare height to give it — that paragraph wrapping to two lines was
-   *  enough to push the plot past its box and clip the bottom axis. */
+  /** Required, and no default: the expanded overlay is the only caller and it
+   *  always measures its own content area. A fallback here would be a number
+   *  nothing ever asks for. */
+  height: number;
+  /** The "waiting for a shot" line under an empty plot. Kept in portrait and
+   *  suppressed in the side-by-side layout, where the control column says the
+   *  same thing and there is no spare height to give it — that paragraph
+   *  wrapping to two lines was enough to push the plot past its box and clip
+   *  the bottom axis. */
   waitingHint?: boolean;
 }) {
   const holder = useRef<HTMLDivElement>(null);

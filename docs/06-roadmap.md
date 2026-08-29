@@ -741,6 +741,31 @@ Two things that only showed up in a rendered chart, both fixed:
   leaves landscape alone — and portrait now says to turn the phone rather than pretending it is
   the better orientation.
 
+### The third pass: the graph left the home screen
+
+Two passes of work went into making the inline card readable on a phone, and the third pass deleted
+it. That is not a reversal — it is what the second pass was already saying. Every fix in it landed
+in the overlay: the compacted legend, the aspect cap, the START/STOP control, the side-by-side
+layout. Sideways in the overlay is where a shot actually gets read, and what was left on Live was a
+280 px strip of chrome on the screen that has to stay glanceable with a cup in the other hand.
+
+- [x] **Live carries a `shot graph` button where the card was**, and only when the graph is
+      switched on. Shaped like the mode buttons below it so it joins a family that already exists;
+      in the accent colour so it does not read as a fourth mode.
+- [x] **`ShotChart` is mounted only inside the overlay.** `height` became a required prop with
+      `PLOT_H` deleted along with it — the overlay measures its own content area and was the only
+      caller left, so the default was a number nothing asked for.
+
+The bundle barely moved — **103,568 bytes in 5 files, 36 fewer than the card version**. uPlot is
+still in it, because the overlay still draws with it; only the card's markup went. The saving was
+never the point, and saying so is more useful than implying otherwise.
+
+**Nothing is lost by not drawing.** The recorder subscribes to the store at module scope in
+`store/chart.ts`, so it fills whether or not a chart is mounted: open the overlay ten seconds into
+an extraction and the curve starts at t = 0, not at the moment it was opened. That is the reason
+the buffer was put in module scope in M14 rather than in a store, and this pass is the first thing
+that depends on it.
+
 **Not yet run against a real shot.** Everything above was verified against a synthetic replay
 speaking the same wire format at the same rates, at phone viewports in both orientations and both
 palettes, and against the live machine sitting idle. What a real extraction looks like on it —

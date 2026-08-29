@@ -73,17 +73,24 @@ change all three, in the same commit. There is no codegen.
   plain listener rather than a hook. That is `LiveWeight` taken to its conclusion, on the screen
   that can least afford another 10 Hz subscription. Routing the buffer through React state would
   undo it.
-- **The shot buffer is not state and does not live in a store.** `store/chart.ts` keeps it in
-  module scope for the same reason `machine.ts` keeps the socket and the retry timer there.
-  Only the SWITCHES are store-backed, because Settings renders from those. It is also what makes
-  the expand overlay free: the inline chart unmounts, the overlay's mounts, and the curve is still
-  there because it never lived in either.
-- **The expanded chart overlay carries the full START/STOP control, always mounted.** It mirrors
+- **The shot buffer is not state and does not live in a store**, and the RECORDER runs at module
+  scope whether or not a chart is mounted. `store/chart.ts` keeps both there for the same reason
+  `machine.ts` keeps the socket and the retry timer there. Only the SWITCHES are store-backed,
+  because Settings renders from those. That is what makes a graph living only inside an overlay
+  safe: Live draws no chart at all, and opening the overlay ten seconds into an extraction still
+  shows the curve from t = 0. Tie the buffer to a component's lifetime and that breaks silently —
+  half a curve looks exactly like a whole one once the shot has ended.
+- **The expanded overlay is the ONLY place the chart exists**, reached by the `shot graph` button
+  on Live. There is no inline chart: it was removed after two passes of trying to make one readable
+  on a phone, and every fix from those passes lives in the overlay now. Do not put a chart back on
+  Live — a preview there is precisely the thing that was deleted.
+- **That overlay carries the full START/STOP control, always mounted.** It mirrors
   the button on Live — same label, same tone, same brew-mode gate — rather than reimplementing it;
   two stop controls that behaved differently would be worse than one. It is always present rather
   than appearing when a shot starts, because a control that materialises on a state change moves
   the target under the user's thumb at the moment they are reaching for it. If the overlay grows
-  more chrome, this button is the part that does not get traded away. Sideways it moves BESIDE the
+  more chrome, this button is the part that does not get traded away — leaving the overlay to
+  reach a stop control now means leaving the graph entirely. Sideways it moves BESIDE the
   chart rather than under it — height is what a landscape phone is short of, and anything stacked
   there is paid for out of the plot. That box is sized by a fixed allowance, so anything else added
   inside it has to be reserved for or it clips the axis.
