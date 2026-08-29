@@ -140,7 +140,17 @@ function phaseBands(u: uPlot) {
   ctx.restore();
 }
 
-export function ShotChart({ height = PLOT_H }: { height?: number }) {
+export function ShotChart({
+  height = PLOT_H,
+  waitingHint = true,
+}: {
+  height?: number;
+  /** The "waiting for a shot" line under an empty plot. Suppressed by the
+   *  expanded overlay, which says the same thing in its control column and has
+   *  no spare height to give it — that paragraph wrapping to two lines was
+   *  enough to push the plot past its box and clip the bottom axis. */
+  waitingHint?: boolean;
+}) {
   const holder = useRef<HTMLDivElement>(null);
   /* Which series are drawn, read once per construction. */
   const show = useChartPrefs((s) => s.show);
@@ -296,7 +306,7 @@ export function ShotChart({ height = PLOT_H }: { height?: number }) {
         <span className="text-xs/[17px] text-dim">
           Every series is switched off. Turn one back on under Settings → Shot graph.
         </span>
-      ) : hasData ? null : (
+      ) : hasData || !waitingHint ? null : (
         <span className="text-xs/[17px] text-dim">
           Waiting for a shot. Recording starts when one does and stops when it ends; the finished
           curve stays here until the next one. Nothing is stored — a reload loses it.

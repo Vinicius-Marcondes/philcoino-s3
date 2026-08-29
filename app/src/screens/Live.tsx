@@ -135,11 +135,26 @@ const MAX_ASPECT = 0.9;
  * Its own component for the reason LiveWeight in screens/Scale.tsx is: the
  * overlay must not re-render at 10 Hz, because ShotChart is its child and the
  * whole point of that component is that a running shot never re-renders it.
+ *
+ * `stacked` is for the side-by-side layout, where the control column is far too
+ * narrow for one line and the numbers would wrap mid-figure.
  */
-function ExpandedStatus() {
+function ExpandedStatus({ stacked }: { stacked: boolean }) {
   const delivered = useMachine((s) => s.telemetry?.shot?.delivered_g);
   const target = useMachine((s) => s.telemetry?.shot?.target);
   const elapsed = useMachine((s) => s.telemetry?.shot?.elapsed_ms);
+
+  if (stacked) {
+    return (
+      <div className="flex flex-col gap-0.5">
+        <span className="text-[26px] font-light leading-none tabular-nums">
+          {formatDecimal(delivered, 1)}
+          <span className="text-sm font-normal text-dim"> / {formatDecimal(target, 0)} g</span>
+        </span>
+        <span className="text-lg font-light tabular-nums text-dim">{formatClock(elapsed)}</span>
+      </div>
+    );
+  }
 
   return (
     <span className="text-[13px] tabular-nums text-dim">
@@ -154,14 +169,26 @@ function ExpandedStatus() {
  * requestFullscreen on anything but a video, and this panel is used on a phone
  * more than anywhere else. Being `fixed` it also escapes App's max-w-lg column,
  * so turning the phone sideways gives a genuinely wide trace.
+ *
+ * LANDSCAPE PUTS THE CONTROLS BESIDE THE CHART, not under it. Stacking them
+ * spends the scarce dimension on chrome: sideways a phone has ~370 px of height
+ * and close to a thousand of width, so a full-width button across the bottom
+ * costs a fifth of the plot to buy horizontal space nothing needed. Beside it,
+ * the column is free — the chart could not have used that width for anything.
  */
 function ShotChartOverlay({ onClose }: { onClose: () => void }) {
+  const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(240);
+  /* Controls beside the chart rather than under it. Keyed off the shape of the
+   * viewport rather than a media query, because what decides it is which
+   * dimension the chart is short of. */
+  const [side, setSide] = useState(false);
   /* True when the aspect cap bound the height rather than the viewport did —
    * which is exactly the portrait case, and the case where turning the phone
    * buys a genuinely better chart. */
   const [narrow, setNarrow] = useState(false);
+
   /* Both are low-cardinality, so this re-renders when a shot starts or ends or
    * the mode changes, and at no other time. Anything that ticks lives in
    * ExpandedStatus — this component is ShotChart's parent, and the whole point
@@ -184,6 +211,16 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  /* 1.3 rather than 1.0, so a nearly-square window does not flip layout on a
+   * few pixels of resize. */
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSide(el.clientWidth > el.clientHeight * 1.3));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   /* Observed on the WRAPPER, which is flex-1 and therefore sized by the layout
    * rather than by its contents. Observing the chart's own holder instead would
    * feed the chart's height back into itself. */
@@ -200,35 +237,74 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
     return () => ro.disconnect();
   }, []);
 
+  const control = (
+    <button
+      type="button"
+      onClick={() => void (active ? stopShot() : startShot())}
+      disabled={!active && !canStart}
+      className={cx(
+        "shrink-0 rounded-xl text-center font-bold tracking-wide text-white",
+        "transition-opacity active:opacity-75 disabled:opacity-35",
+        active ? "bg-bad" : "bg-ok",
+        /* Beside the chart it is tall rather than wide, which is the better
+           shape for a thumb holding a phone sideways. Bounded, not flex-1:
+           letting it take the whole column made a 700 px button, which is not
+           a bigger target so much as a wall. */
+        side ? "min-h-[130px] max-h-[220px] flex-1 text-xl" : "mt-2 py-3.5 text-lg",
+      )}
+    >
+      {active ? "STOP" : "START SHOT"}
+    </button>
+  );
+
+  const closeButton = (
+    <button
+      type="button"
+      onClick={onClose}
+      className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-[13px] font-semibold text-accent"
+    >
+      close
+    </button>
+  );
+
+  const status = active ? (
+    <ExpandedStatus stacked={side} />
+  ) : (
+    <span className="text-[13px] text-dim">
+      {canStart ? "ready" : "switch to brew to pull a shot"}
+    </span>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-bg px-3 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-      <div className="flex shrink-0 items-center justify-between gap-3 pb-1">
-        {active ? (
-          <ExpandedStatus />
-        ) : (
-          <span className="text-[13px] text-dim">
-            {canStart ? "ready" : "switch to brew to pull a shot"}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={onClose}
-          className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-[13px] font-semibold text-accent"
-        >
-          close
-        </button>
-      </div>
+    <div
+      ref={root}
+      className={cx(
+        "fixed inset-0 z-50 flex bg-bg px-3",
+        "pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))]",
+        side ? "flex-row gap-3" : "flex-col",
+      )}
+    >
+      {/* Portrait keeps the header row; sideways it moves into the column. */}
+      {side ? null : (
+        <div className="flex shrink-0 items-center justify-between gap-3 pb-1">
+          {status}
+          {closeButton}
+        </div>
+      )}
 
       {/* Centred, because the aspect cap above means the plot does not always
           fill this box — better balanced than pinned to the top with the slack
           all in one place. */}
       <div ref={area} className="flex min-h-0 flex-1 flex-col justify-center overflow-hidden">
-        <ShotChart height={height} />
+        {/* The waiting-for-a-shot paragraph is suppressed beside the chart: the
+            column already says it, and two wrapped lines were enough to push
+            the plot past this box and clip its bottom axis. */}
+        <ShotChart height={height} waitingHint={!side} />
         {/* Only where rotating actually helps. Portrait is the weaker
             orientation for a time series and the cap admits it rather than
             filling the height with empty headroom; saying so is more use than
             leaving the reader to work it out. */}
-        {narrow ? (
+        {narrow && !side ? (
           <span className="pt-3 text-center text-xs text-dim">
             Turn the phone sideways for a wider trace.
           </span>
@@ -238,29 +314,28 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
       {/* The part of this overlay that is not cosmetic, and the reason it is a
           control surface rather than a viewer: sideways with the chart full
           screen is a good place to WATCH a shot, so it has to be a place you can
-          run one from too. Leaving only the chart here would mean starting a
-          shot, expanding, and then having to collapse it again to stop.
+          run one from too. Otherwise you start a shot, expand, and then have to
+          collapse it again to stop.
 
           Deliberately mirrors the button on Live rather than reimplementing it —
           same label, same tone, same brew-mode gate. Two stop controls that
-          behave differently would be worse than one.
+          behaved differently would be worse than one.
 
           Always mounted, not only during a shot: a control that appears when the
           machine changes state moves the thing under your thumb at the exact
-          moment you are reaching for it. It costs the plot ~60 px, which is why
-          the aspect cap and the legend work above had to come first. */}
-      <button
-        type="button"
-        onClick={() => void (active ? stopShot() : startShot())}
-        disabled={!active && !canStart}
-        className={cx(
-          "mt-2 shrink-0 rounded-xl py-3.5 text-center text-lg font-bold tracking-wide text-white",
-          "transition-opacity active:opacity-75 disabled:opacity-35",
-          active ? "bg-bad" : "bg-ok",
-        )}
-      >
-        {active ? "STOP" : "START SHOT"}
-      </button>
+          moment you are reaching for it. */}
+      {side ? (
+        <div className="flex w-[152px] shrink-0 flex-col gap-3">
+          {closeButton}
+          {status}
+          {/* Pushes the control to the bottom of the column, where a thumb
+              holding a phone sideways already is. */}
+          <div className="min-h-0 flex-1" />
+          {control}
+        </div>
+      ) : (
+        control
+      )}
     </div>
   );
 }

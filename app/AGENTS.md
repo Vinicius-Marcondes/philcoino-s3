@@ -83,7 +83,10 @@ change all three, in the same commit. There is no codegen.
   two stop controls that behaved differently would be worse than one. It is always present rather
   than appearing when a shot starts, because a control that materialises on a state change moves
   the target under the user's thumb at the moment they are reaching for it. If the overlay grows
-  more chrome, this button is the part that does not get traded away.
+  more chrome, this button is the part that does not get traded away. Sideways it moves BESIDE the
+  chart rather than under it — height is what a landscape phone is short of, and anything stacked
+  there is paid for out of the plot. That box is sized by a fixed allowance, so anything else added
+  inside it has to be reserved for or it clips the axis.
 - **`ShotChart` is handed only the series that are switched on**, and `buildData` must be given
   the identical filtered list. uPlot matches data columns to series POSITIONALLY, so handing the
   two different subsets makes every trace silently take another's colour and scale — a wrong chart

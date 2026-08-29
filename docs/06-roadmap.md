@@ -723,6 +723,12 @@ read. Three things, all measured against the operator's own screenshot rather th
       sideways with the chart full screen is a good place to watch a shot, so it has to be a place
       you can run one from. It mirrors the button on Live exactly — same label, tone and brew-mode
       gate — rather than becoming a second control that behaves slightly differently.
+- [x] **Sideways, the controls sit beside the chart rather than under it.** The first attempt
+      stacked them, which spends the scarce dimension: a phone held sideways is short of height and
+      has width going spare, so a full-width button across the bottom cost a fifth of the plot for
+      space nothing needed. Beside it, the plot went from 820 × 209 to **656 × 310**. The same
+      attempt also clipped the bottom axis, because the chart's empty-state paragraph wrapped to
+      two lines that nothing had reserved room for.
 
 Two things that only showed up in a rendered chart, both fixed:
 

@@ -336,6 +336,11 @@ iOS Safari does not implement for anything but a video — and being `fixed` it 
 button and on Escape. A button rather than tapping the plot, because the plot area already owns
 uPlot's cursor and drag-to-select and overloading it would make one of the two feel broken.
 
+The overlay suppresses the chart's own "waiting for a shot" paragraph, because its control column
+already says as much — and because those two wrapped lines were enough to push the plot past its
+box and clip the bottom axis behind the legend. Anything added inside that box has to be paid for
+out of the plot.
+
 **The overlay carries the full START/STOP control**, and that part is not cosmetic. Sideways with
 the chart full screen is a good place to watch a shot, so it has to be a place you can run one
 from — otherwise you start a shot, expand, and then have to collapse it again to stop. It mirrors
@@ -344,8 +349,21 @@ the header says *switch to brew to pull a shot* when that gate is closed, so a g
 never unexplained.
 
 It is **always mounted**, not only during a shot. A control that appears when the machine changes
-state moves the target under your thumb at the exact moment you are reaching for it. That costs
-the plot about 60 px, which is why the legend and aspect work above had to come first.
+state moves the target under your thumb at the exact moment you are reaching for it.
+
+**Sideways the controls sit BESIDE the chart, not under it**, and that is the whole reason the
+expanded view is worth having. Stacked, they spend the scarce dimension: a phone held sideways has
+about 370 px of height and close to a thousand of width, so a full-width button across the bottom
+costs a fifth of the plot to buy horizontal space nothing needed. Beside it the column is free —
+the chart could not have used that width. On a 844 × 390 phone the switch took the plot from
+820 × 209 to **656 × 310**: 48 % more of the dimension it was short of, for width it had to spare.
+The layout keys off the shape of the viewport rather than a media query, because what decides it is
+which dimension the chart is short of, with hysteresis at 1.3 so a nearly-square window does not
+flip on a few pixels of resize. Portrait keeps the stacked layout and the header row.
+
+The side button is **bounded rather than `flex-1`**. Letting it take the whole column produced a
+700 px button, which is not a bigger target so much as a wall; it is capped and pushed to the
+bottom of the column, where a thumb holding a phone sideways already is.
 
 **The expanded plot is capped at 0.9 × its own width.** Given the whole of a portrait phone it came
 out 366 × 663, which spent two thirds of the canvas on empty headroom and crushed every trace into
