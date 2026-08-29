@@ -717,9 +717,12 @@ read. Three things, all measured against the operator's own screenshot rather th
       to 40–95° and squashed every other trace into the lower half, because uPlot ranges a scale
       over every series on it. Now ranged on the brew temperature alone, with the setpoint allowed
       to clip out.
-- [x] **`expand`**, opening the chart as a full-screen overlay — with its own STOP button while a
-      shot runs, because STOP is the control you reach for with a cup in your hand and a
-      full-screen chart must not be a way to lose it.
+- [x] **`expand`**, opening the chart as a full-screen overlay, which sideways is where the graph
+      is actually worth reading.
+- [x] **The overlay carries START/STOP too**, asked for once the expanded view had been used:
+      sideways with the chart full screen is a good place to watch a shot, so it has to be a place
+      you can run one from. It mirrors the button on Live exactly — same label, tone and brew-mode
+      gate — rather than becoming a second control that behaves slightly differently.
 
 Two things that only showed up in a rendered chart, both fixed:
 

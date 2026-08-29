@@ -162,10 +162,19 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
    * which is exactly the portrait case, and the case where turning the phone
    * buys a genuinely better chart. */
   const [narrow, setNarrow] = useState(false);
-  /* A boolean, so this re-renders when a shot starts or ends and at no other
-   * time. Anything that ticks lives in ExpandedStatus. */
+  /* Both are low-cardinality, so this re-renders when a shot starts or ends or
+   * the mode changes, and at no other time. Anything that ticks lives in
+   * ExpandedStatus — this component is ShotChart's parent, and the whole point
+   * of that component is that a running shot never re-renders it. */
   const active = useMachine((s) => s.telemetry?.shot?.active ?? false);
+  const mode = useMachine((s) => s.telemetry?.mode ?? "idle");
+  const startShot = useMachine((s) => s.startShot);
   const stopShot = useMachine((s) => s.stopShot);
+
+  /* The same rule the button on Live follows: a shot can only be started from
+   * brew mode. Stopping is never gated — whatever the machine thinks it is
+   * doing, stop must work. */
+  const canStart = mode === "brew";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -194,7 +203,13 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-bg px-3 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
       <div className="flex shrink-0 items-center justify-between gap-3 pb-1">
-        {active ? <ExpandedStatus /> : <span className="text-[13px] text-dim">last shot</span>}
+        {active ? (
+          <ExpandedStatus />
+        ) : (
+          <span className="text-[13px] text-dim">
+            {canStart ? "ready" : "switch to brew to pull a shot"}
+          </span>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -204,9 +219,6 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
         </button>
       </div>
 
-      {/* Centred, because the aspect cap above means the plot does not always
-          fill this box — better balanced than pinned to the top with the slack
-          all in one place. */}
       {/* Centred, because the aspect cap above means the plot does not always
           fill this box — better balanced than pinned to the top with the slack
           all in one place. */}
@@ -223,18 +235,32 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
         ) : null}
       </div>
 
-      {/* The one part of this overlay that is not cosmetic. STOP is the largest
-          target on Live because it is what you reach for with a cup in the other
-          hand, and a full-screen chart must not be a way to lose it. */}
-      {active ? (
-        <button
-          type="button"
-          onClick={() => void stopShot()}
-          className="mt-2 shrink-0 rounded-xl bg-bad py-3.5 text-center text-lg font-bold tracking-wide text-white active:opacity-75"
-        >
-          STOP
-        </button>
-      ) : null}
+      {/* The part of this overlay that is not cosmetic, and the reason it is a
+          control surface rather than a viewer: sideways with the chart full
+          screen is a good place to WATCH a shot, so it has to be a place you can
+          run one from too. Leaving only the chart here would mean starting a
+          shot, expanding, and then having to collapse it again to stop.
+
+          Deliberately mirrors the button on Live rather than reimplementing it —
+          same label, same tone, same brew-mode gate. Two stop controls that
+          behave differently would be worse than one.
+
+          Always mounted, not only during a shot: a control that appears when the
+          machine changes state moves the thing under your thumb at the exact
+          moment you are reaching for it. It costs the plot ~60 px, which is why
+          the aspect cap and the legend work above had to come first. */}
+      <button
+        type="button"
+        onClick={() => void (active ? stopShot() : startShot())}
+        disabled={!active && !canStart}
+        className={cx(
+          "mt-2 shrink-0 rounded-xl py-3.5 text-center text-lg font-bold tracking-wide text-white",
+          "transition-opacity active:opacity-75 disabled:opacity-35",
+          active ? "bg-bad" : "bg-ok",
+        )}
+      >
+        {active ? "STOP" : "START SHOT"}
+      </button>
     </div>
   );
 }

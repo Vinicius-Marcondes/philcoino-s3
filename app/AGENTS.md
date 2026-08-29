@@ -78,10 +78,12 @@ change all three, in the same commit. There is no codegen.
   Only the SWITCHES are store-backed, because Settings renders from those. It is also what makes
   the expand overlay free: the inline chart unmounts, the overlay's mounts, and the curve is still
   there because it never lived in either.
-- **The expanded chart overlay keeps its own STOP button while a shot is running.** STOP is the
-  largest target on Live because it is what you reach for with a cup in the other hand
-  (`docs/04-app.md`), and a full-screen chart must never be a way to lose it. If the overlay grows
-  more chrome, that button is the part that does not get traded away.
+- **The expanded chart overlay carries the full START/STOP control, always mounted.** It mirrors
+  the button on Live — same label, same tone, same brew-mode gate — rather than reimplementing it;
+  two stop controls that behaved differently would be worse than one. It is always present rather
+  than appearing when a shot starts, because a control that materialises on a state change moves
+  the target under the user's thumb at the moment they are reaching for it. If the overlay grows
+  more chrome, this button is the part that does not get traded away.
 - **`ShotChart` is handed only the series that are switched on**, and `buildData` must be given
   the identical filtered list. uPlot matches data columns to series POSITIONALLY, so handing the
   two different subsets makes every trace silently take another's colour and scale — a wrong chart

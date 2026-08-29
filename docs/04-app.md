@@ -336,9 +336,16 @@ iOS Safari does not implement for anything but a video — and being `fixed` it 
 button and on Escape. A button rather than tapping the plot, because the plot area already owns
 uPlot's cursor and drag-to-select and overloading it would make one of the two feel broken.
 
-**The overlay carries its own STOP while a shot is running**, and that part is not cosmetic. STOP
-is the largest target on Live because it is what you reach for with a cup in the other hand; a
-full-screen chart must not be a way to lose it.
+**The overlay carries the full START/STOP control**, and that part is not cosmetic. Sideways with
+the chart full screen is a good place to watch a shot, so it has to be a place you can run one
+from — otherwise you start a shot, expand, and then have to collapse it again to stop. It mirrors
+the button on Live rather than reimplementing it: same label, same tone, same brew-mode gate, and
+the header says *switch to brew to pull a shot* when that gate is closed, so a greyed control is
+never unexplained.
+
+It is **always mounted**, not only during a shot. A control that appears when the machine changes
+state moves the target under your thumb at the exact moment you are reaching for it. That costs
+the plot about 60 px, which is why the legend and aspect work above had to come first.
 
 **The expanded plot is capped at 0.9 × its own width.** Given the whole of a portrait phone it came
 out 366 × 663, which spent two thirds of the canvas on empty headroom and crushed every trace into
