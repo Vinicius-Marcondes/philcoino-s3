@@ -766,12 +766,55 @@ an extraction and the curve starts at t = 0, not at the moment it was opened. Th
 the buffer was put in module scope in M14 rather than in a store, and this pass is the first thing
 that depends on it.
 
+### The fourth pass: keeping a shot
+
+The buffer was a *display* buffer and said so — it kept only the nine drawn series and threw the
+raw `flow_gs` away, because the EMA was all uPlot needed. The only way to keep a shot was a
+screenshot. `scripts/log-telemetry.ts` was the answer to wanting numbers, and it needs a laptop,
+a host address and a decision made *before* the shot.
+
+- [x] **The recorder became a log.** A second column table, `LOG_COLUMNS`, beside `SERIES` —
+      *recorded* against *drawn*, deliberately not merged. `heater` draws as a percentage and
+      logs as the wire's 0–1 duty; `flow_gs` draws smoothed and logs both; half the columns
+      (`pressure_mv`, `brew_raw_c`, `delivered_g` against `net_g`) are never drawn at all,
+      because those are what a calibration is argued from rather than what a shot is watched by.
+- [x] **`save CSV` in the overlay**, appearing only once a shot has finished and vanishing when
+      the next one starts. Styled like `close`, not like START/STOP — it touches nothing on the
+      machine, and it materialises at the moment a thumb may be moving toward STOP, so it sits at
+      the far end of the layout from it.
+- [x] **A `#` preamble carrying the config that was in force when the shot STARTED**, captured on
+      the start edge rather than read at export. Settings is two taps away and a target changed
+      while reading the curve must not rewrite what the file claims. `pandas` takes it with
+      `comment="#"`.
+- [x] **Still no `Date.now()` behind a rendered number.** The one place the client reads the
+      browser's clock is the downloaded file's *name*, which nothing renders from and nothing is
+      compared against. It buys a downloads folder that sorts — `t` is milliseconds since boot and
+      resets with the machine.
+
+**The end of a shot was not always announced, and nothing had noticed.** `recording` was cleared
+down three paths and only one called `notify()`, which was harmless while nothing observed the
+flag. But the clocks freeze at the ending, so a frame carrying `active: false` can repeat the
+previous `elapsed_ms` and end the shot down the *dedupe* path — appending nothing, telling nobody.
+The button would have failed to appear on exactly those shots. Same class as the arming edge at
+the top of this milestone, and found the same way: by asking what the *edges* do, not by watching
+it work.
+
 **Not yet run against a real shot.** Everything above was verified against a synthetic replay
 speaking the same wire format at the same rates, at phone viewports in both orientations and both
 palettes, and against the live machine sitting idle. What a real extraction looks like on it —
 whether the scales are right, whether the flow trace is legible at α 0.20 — needs coffee.
 
-**Done when** a real shot has been pulled with the graph on and the curve is worth screenshotting.
+The fourth pass was verified the same way and a little further: the recorder driven directly with
+synthetic frames — including the three cases that are invisible from the outside, a page joining
+mid-shot, a shot ending on a frozen `elapsed_ms`, and Settings edited between the shot and the
+download — and then end to end in a headless browser at both phone orientations, saving the file
+by clicking the button. The file was read back with `pandas`: row count against the chart's sample
+count, `t_s` strictly increasing, a null pressure landing as an empty field rather than a zero,
+and `flow_gs` measurably noisier than `flow_gs_ema` (σ 0.95 against 0.54 — if those two columns
+match, the raw value is not being logged). **The bundle went 103,568 → 105,030 bytes**, still 5 %
+of the web partition; a 38 s shot exports as about 18 KB.
+
+**Done when** a real shot has been pulled with the graph on and the curve is worth keeping.
 
 ---
 
@@ -785,6 +828,19 @@ thermocouple, profile sharing.
 > scroll. The graph is a buffer in one browser tab that a reload throws away. If it ever gains a
 > "save this shot" button, that is this list being crossed, and it needs the argument made rather
 > than assumed.
+>
+> **It gained one, and here is the argument.** The non-goal is about the *system* carrying
+> history, not about the operator being unable to keep a copy. `save CSV` adds no store on the
+> machine, no endpoint, no list, and nothing that survives a reload: it serialises the buffer that
+> was already in the tab and hands it to the browser, which is the same act as the screenshot this
+> project already recommended, in a format you can plot the next shot against. The file belongs to
+> a downloads folder; philcoino has never heard of it. Every rule the non-goal was protecting
+> still holds — the buffer is still wiped on the next shot's start edge, the machine still stores
+> nothing, and there is still no way to ask it for a shot it has already pulled.
+>
+> What would cross the line is the machine keeping the file, an endpoint that lists past shots, or
+> the browser persisting one across a reload. None of those is here, and the same argument has to
+> be made again before any of them is.
 
 > **Pressure sensing came off this list** once a transducer was actually on hand — see M8, and
 > **OTA came off it** once the machine was in daily use and the walk to the bench had become the

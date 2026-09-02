@@ -94,6 +94,23 @@ change all three, in the same commit. There is no codegen.
   chart rather than under it — height is what a landscape phone is short of, and anything stacked
   there is paid for out of the plot. That box is sized by a fixed allowance, so anything else added
   inside it has to be reserved for or it clips the axis.
+- **`store/chart.ts` carries TWO column tables and they are not one table.** `SERIES` says how a
+  value is *drawn*; `LOG_COLUMNS` says how it is *recorded* for the CSV. They disagree on purpose
+  — `heater` draws as a percentage and logs as the wire's 0–1 duty, `flow_gs` draws smoothed and
+  logs both, and half the log columns are never drawn at all. Merging them means one of the two
+  jobs quietly losing. The recorder fills both from the same frame in the same push, which is what
+  keeps a row and a sample the same instant.
+- **`save CSV` appears only when a shot has FINISHED** (`hasCompletedShot()`), never mid-shot: a
+  file saved halfway through is half a shot that looks exactly like a whole one — the same
+  confusion the start-edge arming rule exists to prevent. The export changes nothing about
+  ephemerality: the buffer is still wiped on the next start edge and still dies with the page, and
+  the machine still stores nothing. Persisting a shot anywhere — NVS, `localStorage`, an endpoint
+  — is the "no shot history" non-goal, and `docs/06-roadmap.md` requires the argument be made
+  before it is crossed again.
+- **`src/shotCsv.ts` holds the only `new Date()` in `app/src`, and it names a file.** Every clock
+  the UI displays comes from telemetry, because the firmware owns the shot clock. Do not read the
+  browser's clock for anything that renders, and do not "tidy" this one away — a downloads folder
+  that sorts is the one thing telemetry cannot give, since `t` resets whenever the machine does.
 - **`ShotChart` is handed only the series that are switched on**, and `buildData` must be given
   the identical filtered list. uPlot matches data columns to series POSITIONALLY, so handing the
   two different subsets makes every trace silently take another's colour and scale — a wrong chart

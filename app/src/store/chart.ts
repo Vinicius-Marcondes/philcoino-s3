@@ -1,9 +1,17 @@
-/* The shot graph's buffer, and the switches that decide what it draws.
+/* The shot graph's buffer, the log behind it, and the switches that decide what
+ * it draws.
  *
  * Deliberately NOT shot history. Nothing here is persisted, on the machine or
  * in the browser: the buffer lives as long as the page does, and a reload loses
  * the curve. That keeps the "no shot history" non-goal in docs/00-overview.md
- * intact — this is a display artefact, not a record.
+ * intact — this is a display artefact, not a record. The CSV export in
+ * ../shotCsv.ts hands a copy to the browser on request, which is the same act
+ * as screenshotting it; the argument for why that does not cross the non-goal
+ * is written out in docs/06-roadmap.md where the non-goal itself lives.
+ *
+ * TWO tables of columns, and they are not the same table. SERIES says how a
+ * value is DRAWN; LOG_COLUMNS says how it is RECORDED. They disagree on
+ * purpose — see the comment above LOG_COLUMNS.
  *
  * The buffer sits outside React and outside the zustand store, for the same
  * reason the socket and the retry timer do in machine.ts: it is not state,
@@ -17,7 +25,7 @@
 
 import { create } from "zustand";
 
-import type { ShotPhase, Telemetry } from "../api/types";
+import type { Config, ShotPhase, Telemetry } from "../api/types";
 import { useMachine } from "./machine";
 
 /* ------------------------------------------------------------------ series */
@@ -166,6 +174,94 @@ const VALUE: Record<SeriesKey, (t: Telemetry, flowEma: number) => number | null>
   pressure: (t) => t.pressure_bar,
 };
 
+/* ------------------------------------------------------------------- log */
+
+/** One column of the CSV.
+ *
+ * `dp` is fixed per column rather than derived, so a column reads the same in
+ * every row and diffs between two shots line up.
+ */
+export interface LogColumn {
+  /** The CSV header. Follows docs/03-api.md's field names wherever the value
+   *  is a wire field, so the file speaks the same vocabulary as the API, the
+   *  firmware and scripts/log-telemetry.ts. */
+  header: string;
+  value: (t: Telemetry, flowEma: number) => number | string | null;
+  /** Decimal places. Omitted for strings and for values that are already
+   *  integers — a count with a decimal point on it invites a false precision. */
+  dp?: number;
+}
+
+/** What a sample RECORDS, as against what SERIES says it draws.
+ *
+ * Kept apart from SERIES deliberately, and the two are not merged because they
+ * disagree in ways that matter:
+ *
+ *   - `heater` draws as a percentage and logs as the 0.0–1.0 duty the wire
+ *     carries. The log follows the wire, so a row can be compared against a
+ *     `curl /api/state` without a mental conversion.
+ *   - `flow_gs` draws SMOOTHED and logs BOTH. See FLOW_EMA_ALPHA.
+ *   - Half of these are never drawn at all — pressure_mv, the raw
+ *     temperatures, delivered_g against net_g — because they are the figures a
+ *     calibration is argued from rather than the ones a shot is watched by.
+ *
+ * A field that leaves the wire format therefore breaks this file at `tsc`
+ * rather than silently emptying a column, which is the whole reason the value
+ * functions take a typed `Telemetry` instead of indexing by name.
+ */
+export const LOG_COLUMNS: readonly LogColumn[] = [
+  /* The x axis, and the same dedupe key the chart plots against — so a row
+   * here and a sample there are the same instant by construction. */
+  { header: "t_s", value: (t) => t.shot.elapsed_ms / 1000, dp: 2 },
+  { header: "phase", value: (t) => t.shot.phase },
+
+  /* null when the transducer is not reporting, and it stays null: see the
+   * formatter in shotCsv.ts for why that becomes an empty field rather than a
+   * zero. 0 means open loop for the target, which IS a real value. */
+  { header: "pressure_bar", value: (t) => t.pressure_bar, dp: 2 },
+  { header: "pressure_target_bar", value: (t) => t.pressure_target_bar, dp: 2 },
+
+  { header: "brew_c", value: (t) => t.brew_c, dp: 2 },
+  { header: "setpoint_c", value: (t) => t.setpoint_c, dp: 2 },
+  /* Uncorrected, which is what a brew_offset_c is trimmed against. */
+  { header: "brew_raw_c", value: (t) => t.brew_raw_c, dp: 2 },
+  { header: "steam_c", value: (t) => t.steam_c, dp: 2 },
+
+  { header: "weight_g", value: (t) => t.weight_g, dp: 2 },
+  /* delivered_g is what the stop decision runs on, net_g is what the cell
+   * literally says. The GAP between them over a shot is the size of whatever
+   * disturbed the scale — which is only readable with both columns present. */
+  { header: "delivered_g", value: (t) => t.shot.delivered_g, dp: 2 },
+  { header: "net_g", value: (t) => t.shot.net_g, dp: 2 },
+
+  /* Raw first difference over the 250 ms control tick, unfiltered, measured at
+   * ±40 % noise — and the reason this file now keeps a log at all. */
+  { header: "flow_gs", value: (t) => t.flow_gs, dp: 3 },
+  /* The drawn curve, so the plot is reproducible from the file alone. */
+  { header: "flow_gs_ema", value: (_t, ema) => ema, dp: 3 },
+
+  /* Modelled from stroke count and pressure. Not a gauge. */
+  { header: "pump_flow_mls", value: (t) => t.pump_flow_mls, dp: 3 },
+  { header: "pump_pct", value: (t) => t.pump_pct },
+  { header: "heater", value: (t) => t.heater, dp: 3 },
+
+  /* Millivolts at the ADC pin. Always present, even when pressure_bar is null
+   * — it is what says WHY the reading is being rejected. */
+  { header: "pressure_mv", value: (t) => t.pressure_mv, dp: 1 },
+
+  /* 0/1 rather than true/false: these plot as a trace alongside the numbers,
+   * and a boolean column that has to be mapped first does not. */
+  { header: "disturbed", value: (t) => (t.shot.disturbed ? 1 : 0) },
+  /* A simulated 93 °C is dangerous on a machine that heats water, so it is on
+   * every row and in the filename rather than in a note somebody may not read. */
+  { header: "sim", value: (t) => (t.sim ? 1 : 0) },
+
+  /* Milliseconds since boot, monotonic. The one column that is not about the
+   * coffee: it is how a dropped frame or a stalled socket shows up, which is
+   * otherwise invisible once samples are deduped onto the shot clock. */
+  { header: "t_ms", value: (t) => t.t },
+];
+
 /* ----------------------------------------------------------------- buffer */
 
 /** 100 s at the 4 Hz the snapshot actually moves at, comfortably past the
@@ -192,10 +288,16 @@ const MAX_SAMPLES = 400;
  *  flatten that ramp — and the shape of the ramp is the part of a flow trace
  *  that says anything about the puck.
  *
- *  Only the smoothed value is kept: this is a display buffer, not a log.
- *  scripts/log-telemetry.ts is the logger, and it records raw. Nothing here
- *  reaches the control path — the firmware filter SIDE-NOTES asks for is still
- *  owed. */
+ *  BOTH values are kept. The smoothed one is what the chart draws; the raw one
+ *  goes to the log, because a filtered figure is the wrong thing to tune a
+ *  filter against — and because α 0.20 was chosen from a raw capture, so the
+ *  next such decision needs raw numbers to argue from. This file used to keep
+ *  the smoothed value alone and point at scripts/log-telemetry.ts as the
+ *  logger; that harness still exists and still records the whole session, but
+ *  it needs a laptop and a decision made before the shot.
+ *
+ *  Nothing here reaches the control path — the firmware filter SIDE-NOTES asks
+ *  for is still owed. */
 const FLOW_EMA_ALPHA = 0.2;
 
 const emptyCols = (): Record<SeriesKey, (number | null)[]> => ({
@@ -210,10 +312,23 @@ const emptyCols = (): Record<SeriesKey, (number | null)[]> => ({
   pressure: [],
 });
 
+/** The log, one array per LOG_COLUMNS entry and in that order. Parallel to `x`
+ *  — the same push writes both, so row i and sample i are the same instant. */
+const emptyLog = (): (number | string | null)[][] => LOG_COLUMNS.map(() => []);
+
 let x: number[] = [];
 let cols = emptyCols();
 let phases: ShotPhase[] = [];
+let log = emptyLog();
 let flowEma = 0;
+
+/** The config as it stood when the shot STARTED, not as it stands now.
+ *
+ * Captured rather than read at export time because Settings is two taps away:
+ * a target changed while looking at the finished curve must not rewrite what
+ * the preamble claims was in force. Null when the config had not arrived yet,
+ * and the preamble says so rather than printing defaults that never ran. */
+let startConfig: Config | null = null;
 
 /** Whether a shot is currently being captured. Set on the shot-start edge and
  *  cleared on the frame that ends it, so it is also the answer to "is the curve
@@ -257,15 +372,67 @@ export interface ChartSnapshot {
 
 export const chartSnapshot = (): ChartSnapshot => ({ x, cols, phases, recording });
 
+export interface LogSnapshot {
+  columns: readonly LogColumn[];
+  /** One array per column, in `columns` order. */
+  rows: (number | string | null)[][];
+  config: Config | null;
+  /** The sample cap was reached and the tail of the shot is missing. */
+  truncated: boolean;
+}
+
+export const logSnapshot = (): LogSnapshot => ({
+  columns: LOG_COLUMNS,
+  rows: log,
+  config: startConfig,
+  truncated: x.length >= MAX_SAMPLES,
+});
+
+/** A FINISHED shot is sitting in the buffer, which is the one question the
+ *  export button asks.
+ *
+ *  Not "a shot has ended": a page loaded mid-extraction never sees the start
+ *  edge and records nothing, so there is nothing to offer. And not "there is
+ *  data", which is also true halfway through an extraction that is still
+ *  growing — a file saved then is half a shot that looks exactly like a whole
+ *  one, the same confusion the start-edge rule exists to prevent.
+ *
+ *  A primitive, deliberately: chartSnapshot() returns a fresh object per call
+ *  and would spin useSyncExternalStore forever. */
+export const hasCompletedShot = (): boolean => !recording && x.length > 0;
+
 const reset = () => {
   x = [];
   cols = emptyCols();
   phases = [];
+  log = emptyLog();
+  startConfig = useMachine.getState().config;
   flowEma = 0;
   lastElapsedMs = -1;
 };
 
 /* --------------------------------------------------------------- recorder */
+
+/** Stop capturing, and SAY SO.
+ *
+ * The notify is the point. Recording stops down three different paths and only
+ * one of them used to announce it, because nothing observed the flag — the
+ * chart only ever redrew on a new sample. The export button keys off it, and
+ * the two silent paths are not edge cases:
+ *
+ * The clocks FREEZE at the ending, so the frame that carries `active: false`
+ * can repeat the previous frame's elapsed_ms exactly — in which case the shot
+ * ends down the dedupe path below, with no sample appended and, before this,
+ * nothing told. The button would then fail to appear on precisely the shots
+ * that end that way, which is not a class of shot anybody can predict from the
+ * outside.
+ *
+ * Guarded, so a run of already-stopped frames does not notify on every one. */
+const stopRecording = () => {
+  if (!recording) return;
+  recording = false;
+  notify();
+};
 
 const record = (t: Telemetry) => {
   const shot = t.shot;
@@ -301,13 +468,13 @@ const record = (t: Telemetry) => {
    * undeduped frames would pile a stack of samples onto one x value and break
    * the cursor's binary search. */
   if (shot.elapsed_ms <= lastElapsedMs) {
-    if (!shot.active) recording = false;
+    if (!shot.active) stopRecording();
     return;
   }
   lastElapsedMs = shot.elapsed_ms;
 
   if (x.length >= MAX_SAMPLES) {
-    if (!shot.active) recording = false;
+    if (!shot.active) stopRecording();
     return;
   }
 
@@ -320,12 +487,19 @@ const record = (t: Telemetry) => {
   x.push(shot.elapsed_ms / 1000);
   phases.push(shot.phase);
   for (const spec of SERIES) cols[spec.key].push(VALUE[spec.key](t, flowEma));
+  /* The same push fills the log, from the same frame and the same EMA state.
+   * Two loops rather than one because the two tables are different lengths and
+   * different shapes; one frame, so they cannot drift. */
+  for (const [i, col] of LOG_COLUMNS.entries()) log[i]?.push(col.value(t, flowEma));
 
   /* The frame that ends the shot is captured before recording stops, so the
    * curve reaches the ending rather than stopping a tick short of it. The
    * finished curve then stays on screen until the next shot starts — the same
    * reasoning the firmware uses for freezing the three clocks. */
-  if (!shot.active) recording = false;
+  if (!shot.active) {
+    stopRecording();
+    return;
+  }
 
   notify();
 };

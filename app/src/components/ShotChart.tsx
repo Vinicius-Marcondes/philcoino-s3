@@ -313,8 +313,9 @@ export function ShotChart({
         </span>
       ) : hasData || !waitingHint ? null : (
         <span className="text-xs/[17px] text-dim">
-          Waiting for a shot. Recording starts when one does and stops when it ends; the finished
-          curve stays here until the next one. Nothing is stored — a reload loses it.
+          Waiting for a shot. Recording starts when one does and stops when it ends. Nothing is
+          stored: the curve lasts until the next shot, and a reload loses it — save it as CSV
+          first.
         </span>
       )}
     </>

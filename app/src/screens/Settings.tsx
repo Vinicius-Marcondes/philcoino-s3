@@ -478,8 +478,10 @@ export function Settings() {
           <h2 className="text-[17px] font-semibold">Shot graph</h2>
           <p className="text-xs/[17px] text-dim">
             Plots the extraction on the Live screen. Nothing is stored anywhere: the curve lasts
-            as long as the page does, and reloading loses it. It is there to be read, and to be
-            screenshotted.
+            as long as the page does, and reloading loses it. It is there to be read, to be
+            screenshotted, and — once the shot has finished — to be saved as a CSV from the graph
+            screen itself. That file is a copy handed to this browser, not a record the machine
+            keeps.
           </p>
           <Toggle
             label="Show the graph"

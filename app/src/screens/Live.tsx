@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../api/types";
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
 import { ShotChart } from "../components/ShotChart";
 import { cx } from "../cx";
 import { formatClock, formatDecimal, formatDuration } from "../format";
-import { useChartPrefs } from "../store/chart";
+import { downloadShotCsv } from "../shotCsv";
+import { hasCompletedShot, subscribeChart, useChartPrefs } from "../store/chart";
 import { useMachine } from "../store/machine";
 
 /* The bar is scaled to the transducer's full scale rather than to the target,
@@ -203,6 +204,15 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
    * doing, stop must work. */
   const canStart = mode === "brew";
 
+  /* A finished shot is in the buffer, so there is something to save.
+   *
+   * useSyncExternalStore over the SAME listener the chart draws from, rather
+   * than a second subscription or a store: the getter returns a boolean, which
+   * is what makes it safe here — chartSnapshot() would hand back a fresh object
+   * every call and spin forever. This is the only thing in the overlay that
+   * re-renders on a chart event, and it does so twice a shot. */
+  const finished = useSyncExternalStore(subscribeChart, hasCompletedShot);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -267,6 +277,27 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
     </button>
   );
 
+  /* Only once a shot has finished, because a file saved mid-extraction is half
+     a shot that looks exactly like a whole one.
+
+     Shaped like `close` and NOT like `control`: it is chrome, it touches
+     nothing on the machine, and a third button in the START/STOP idiom would
+     invite exactly one wrong tap. It also appears at the instant a shot ends,
+     which is a moment a thumb may already be moving toward STOP — so in both
+     layouts it goes at the opposite end from that button, never beside it.
+
+     The file is the only thing here that outlives the page, and it outlives it
+     by leaving: nothing is stored on the machine or in the browser. */
+  const saveButton = finished ? (
+    <button
+      type="button"
+      onClick={downloadShotCsv}
+      className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-[13px] font-semibold text-accent"
+    >
+      save CSV
+    </button>
+  ) : null;
+
   const status = active ? (
     <ExpandedStatus stacked={side} />
   ) : (
@@ -286,8 +317,11 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
     >
       {/* Portrait keeps the header row; sideways it moves into the column. */}
       {side ? null : (
-        <div className="flex shrink-0 items-center justify-between gap-3 pb-1">
-          {status}
+        <div className="flex shrink-0 items-center gap-3 pb-1">
+          {/* min-w-0 is what lets the status line yield instead of pushing the
+              buttons off the right edge once there are two of them. */}
+          <div className="min-w-0 flex-1 truncate">{status}</div>
+          {saveButton}
           {closeButton}
         </div>
       )}
@@ -328,8 +362,10 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
         <div className="flex w-[152px] shrink-0 flex-col gap-3">
           {closeButton}
           {status}
+          {saveButton}
           {/* Pushes the control to the bottom of the column, where a thumb
-              holding a phone sideways already is. */}
+              holding a phone sideways already is — and keeps `save CSV` up at
+              the top, clear of it. */}
           <div className="min-h-0 flex-1" />
           {control}
         </div>
@@ -448,8 +484,10 @@ export function Live() {
             ) : null}
           </div>
 
-          {/* The split, straight from telemetry — no setInterval and no
-              Date.now() anywhere in this app. The firmware owns the clock, it
+          {/* The split, straight from telemetry. No setInterval and no
+              Date.now() behind a single rendered number — the one Date in this
+              client names a downloaded file and is read by nothing, see
+              shotCsv.ts. The firmware owns the clock, it
               publishes at 10 Hz, and it FREEZES these three at the ending, so
               the finished shot's times stay on screen instead of blanking to
               0:00 at the one moment they are worth reading. */}

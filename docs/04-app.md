@@ -158,9 +158,14 @@ The default screen and the one that matters.
   words beside the weight — the soak is the one that needs saying, because the pump is off and
   the pressure is falling on purpose, which from outside looks like a machine that has stopped.
 - **The clocks come from telemetry, not from a local timer.** There is no `setInterval` and no
-  `Date.now()` anywhere in `app/src`; the firmware owns the clock, publishes at 10 Hz, and
-  freezes all three at the ending — so a finished shot keeps its split on screen instead of
+  `Date.now()` behind a single rendered number; the firmware owns the clock, publishes at 10 Hz,
+  and freezes all three at the ending — so a finished shot keeps its split on screen instead of
   blanking to 0:00 at the one moment it is worth reading.
+  > The client reads the browser's clock in exactly **one** place, `src/shotCsv.ts`, and only to
+  > put a timestamp in a downloaded file's name. Nothing renders from it, no duration is computed
+  > from it and it is never compared against a machine figure, so there is nothing for it to be
+  > wrong about. It buys a download folder that sorts, which telemetry cannot: `t` is
+  > milliseconds since boot and resets whenever the machine is switched off.
 - **The shot graph is not on this screen**, only behind a button that opens it full screen, and
   only when it is switched on. It used to be a card here and two passes went into making that
   card readable on a phone; see below for why it left.
@@ -256,8 +261,10 @@ not built" and to name `react-native-gifted-charts`, which was never added.
 
 It is **not shot history**, and that distinction is the whole design. Nothing is persisted, on the
 machine or in the browser: the buffer lives as long as the page does and a reload loses the curve.
-That is what was asked for — see it during the shot, read it after, screenshot it if it is worth
-keeping — and it leaves the "no shot history" non-goal in [00-overview](00-overview.md) intact.
+That is what was asked for — see it during the shot, read it after, and keep a copy if it is worth
+keeping, as a screenshot or as a CSV — and it leaves the "no shot history" non-goal in
+[00-overview](00-overview.md) intact. The argument for why a download does not cross that non-goal
+is in [06-roadmap](06-roadmap.md), written where the non-goal itself is.
 
 Drawn with **uPlot**, the fourth runtime dependency. It is ~26 KB gzipped in this bundle, has no
 dependencies of its own, ships its own types, and emits JS and CSS only — which matters, because
@@ -390,6 +397,107 @@ the bottom fifth — more pixels and a worse chart. A shot graph is a time serie
 axis that wants room. The cap holds portrait to ~330 px, still two thirds taller than the 200 px
 card this replaced, and leaves landscape untouched because width binds first that way round. Portrait says so
 rather than pretending otherwise: it carries a line suggesting you turn the phone.
+
+### Downloading a shot
+
+The overlay carries a **`save CSV`** button, and it appears **only once a shot has finished** —
+`hasCompletedShot()` in `store/chart.ts`, which is `!recording && samples > 0`. Not "a shot has
+ended": a page opened mid-extraction never sees the start edge, records nothing and is offered
+nothing. Not "there is data" either, which is also true halfway through an extraction that is
+still growing — a file saved then is half a shot that looks exactly like a whole one, the same
+confusion the start-edge rule exists to prevent. It disappears the instant the next shot starts.
+
+**Nothing about the ephemerality changed.** The buffer is still module scope, still wiped on the
+next start edge, still gone on reload. The button hands the browser a copy and philcoino keeps
+nothing — there is no store, no endpoint and no list, which is the whole argument for why this
+does not cross the "no shot history" non-goal. That argument is made in full in
+[06-roadmap](06-roadmap.md), next to the non-goal that demanded it.
+
+It is styled like `close` and deliberately **not** like `START/STOP`: it touches nothing on the
+machine, and a third button in that idiom invites exactly one wrong tap. It also materialises at
+the moment a shot ends, when a thumb may already be moving toward STOP — so in both layouts it
+sits at the opposite end from that button. Portrait puts it in the header row, which already
+exists and is `shrink-0`, so the plot pays nothing for it; landscape puts it at the top of the
+control column, above the spacer that pins START/STOP to the bottom.
+
+#### The buffer became a log
+
+The recorder used to keep only what was drawn, and threw the raw `flow_gs` away — the EMA was the
+only thing uPlot needed. `store/chart.ts` now carries **two tables of columns**, and they are not
+the same table:
+
+| | |
+| --- | --- |
+| `SERIES` | how a value is **drawn** — scale, colour token, dash, default, hint |
+| `LOG_COLUMNS` | how a value is **recorded** — header, raw accessor, decimal places |
+
+They disagree on purpose. `heater` draws as a percentage and logs as the 0.0–1.0 duty the wire
+carries, so a row can be read against a `curl /api/state` without a mental conversion. `flow_gs`
+draws smoothed and logs **both** — raw, because a filtered figure is the wrong thing to tune a
+filter against, and α 0.20 was itself chosen from a raw capture; and smoothed, so the drawn curve
+is reproducible from the file alone. Half the log columns are never drawn at all — `pressure_mv`,
+`brew_raw_c`, `delivered_g` against `net_g` — because those are the figures a calibration is
+argued from rather than the ones a shot is watched by.
+
+The value functions take a typed `Telemetry`, so a wire field that changes name breaks `tsc`
+rather than silently emptying a column.
+
+The file is the preamble, then the header row, then one row per plotted sample — the same samples
+the chart drew, deduped on `elapsed_ms` and capped at the same 400:
+
+```
+# philcoino shot graph export — a copy of one browser tab's buffer, not a machine record.
+# docs/04-app.md explains what is in it and why nothing is kept on the machine.
+# ended=target duration_s=38.40 delivered_g=36.02 net_g=36.21 samples=161 sim=0
+# config in force when the shot STARTED:
+# brew_setpoint_c=93.0 brew_offset_c=-2.50 pid=2.1/0.05/12/0.3
+# preinfusion_pct=30 preinfusion_s=8 preinfusion_bar=3.0 soak_s=4 soak_bar=0.0
+# extract_pct=90 extract_bar=9.0 pump_min_pct=50 pump_cap_pct=90 pump_flow_at_zero=0.2225
+# shot_target_g=36.0 stop_lead_g=1.20 scale_factor=1234.5
+# pressure_offset_bar=-1.00 pressure_offset_mv=250.0 pressure_scale_mv_bar=145.03
+t_s,phase,pressure_bar,pressure_target_bar,brew_c,setpoint_c,brew_raw_c,steam_c,weight_g,
+delivered_g,net_g,flow_gs,flow_gs_ema,pump_flow_mls,pump_pct,heater,pressure_mv,disturbed,sim,t_ms
+0.00,preinfusion,1.20,3.00,92.81,93.00,95.31,118.40,0.00,0.00,0.00,0.000,0.000,1.204,30,0.412,424.1,0,0,918342
+```
+
+*(the header is one line in the file; it is wrapped here to fit the page.)*
+
+Four things about it are decisions rather than defaults:
+
+- **The config is the config that was in force when the shot STARTED**, captured on the start
+  edge, not read at export time. Settings is two taps away, and a target changed while looking at
+  the finished curve must not rewrite what the preamble claims. When the config had not been
+  fetched at all, the line says `config=unavailable` rather than printing defaults that never ran.
+- **`ended`, `delivered_g` and `net_g` in the preamble are read live**, not from the buffer. The
+  pump stopping is not the coffee stopping: `net_g` keeps climbing as the group drips, and the
+  settled figure is the one `stop_lead_g` is tuned against — the same reason `scripts/shot.ts`
+  waits for the drip before it reports.
+- **A null is an empty field, never a zero.** `pressure_bar` is null when the transducer is not
+  reporting and 0 bar is a legitimate reading on an idle machine; writing 0 would invent a
+  reading. That is the same distinction the chart draws as a gap and Live draws as `—`.
+- **There is no quoting or escaping, and none is possible to need.** `phase` is one of five fixed
+  identifiers and every number goes through `toFixed` or `String`, both of which always emit a
+  dot. Note that `DECIMAL_SEPARATOR` in `format.ts` deliberately does *not* apply here — that
+  constant is about what a person reads on a screen, and this is a data file speaking the same C
+  floats as the API and the firmware.
+
+A shot that hits the 400-sample cap gets an extra `# TRUNCATED` line, because a short file for a
+long shot is otherwise indistinguishable from a short shot.
+
+The filename carries both a timestamp and the shot's own figures —
+`shot-2026-09-02-1432-38s-36.2g-target.csv`, with `-sim` inserted after `shot` when the frame was
+simulated. `sim` is also a column on every row: a simulated shot filed alongside real ones is the
+one confusion here that would actually matter.
+
+#### The end of a shot is now announced
+
+Adding the button surfaced a real bug in the recorder. It clears `recording` down three paths and
+only one of them used to call `notify()` — nothing observed the flag, because the chart only ever
+redrew when a sample arrived. But **the clocks freeze at the ending**, so the frame carrying
+`active: false` can repeat the previous frame's `elapsed_ms` exactly and end the shot down the
+*dedupe* path, appending nothing and telling nobody. A button keyed off that flag would have
+failed to appear on precisely those shots, which is not a class of shot anybody can predict from
+the outside. All three paths now go through one guarded `stopRecording()`.
 
 ### Nulls are drawn as gaps
 
