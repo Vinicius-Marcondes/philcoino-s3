@@ -102,6 +102,35 @@ float pump_flow(const pump_model_t *m, float cps, float pressure_bar);
  * pump can physically do. */
 float pump_clicks_for_flow(const pump_model_t *m, float flow_mls, float pressure_bar);
 
+/* CALIBRATION: the flow_per_click_at_zero that would have made a measured run
+ * come out right.
+ *
+ * fpc() is AFFINE in flow_per_click_at_zero, with a slope that does not depend
+ * on pressure:
+ *
+ *     fpc(p) = mult*(F0 - k0)  +  mult*(lead(p) - poly(p))
+ *              \__ carries F0 __/   \__ pressure only __/
+ *
+ * so over a whole run of N strokes at ANY pressure trajectory, the modelled
+ * volume moves by exactly mult*N per unit of F0. One subtraction inverts it:
+ *
+ *     F0_new = F0_now + (ml_measured - ml_modelled) / (N * mult)
+ *
+ * That is exact, not a linearisation, and it is why a calibration window needs
+ * to record nothing about pressure beyond what the model already integrated.
+ * Feed it the strokes counted over a window, the millilitres the model claimed
+ * over that same window, and the millilitres actually delivered.
+ *
+ * Returns NaN when there is nothing to fit.
+ *
+ * One caveat, and it is the reason the floor exists: past roughly 12-15 bar
+ * pump_flow_per_click() clamps at FPC_FLOOR_ML, and a clamped stroke does not
+ * respond to F0 at all. A run containing those strokes breaks the affinity and
+ * this fit under-corrects. Real windows sit under 10 bar, where nothing is
+ * clamped. */
+float pump_fit_flow_at_zero(const pump_model_t *m, uint32_t strokes,
+                            float ml_modelled, float ml_measured);
+
 /* ---- the controller ------------------------------------------------------ */
 
 typedef struct {

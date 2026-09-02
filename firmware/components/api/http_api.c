@@ -269,6 +269,56 @@ static esp_err_t post_calibrate(httpd_req_t *req)
     return httpd_resp_sendstr(req, out);
 }
 
+/* ---- POST /api/pump/cal/start and /stop -------------------------------- */
+
+/* The pump-flow calibration window. It measures; it never runs the pump — the
+ * operator does that with /api/pump, or a shot does. See docs/05-control.md
+ * for the procedure and machine.h for why measuring is all it takes. */
+static esp_err_t post_pump_cal_start(httpd_req_t *req)
+{
+    /* A window is a weight GAIN over a span of time, so a machine with no
+     * working cell has nothing to offer. Refused up front for the same reason
+     * /api/scale/calibrate refuses, rather than handing back a NaN later. */
+    if (!phal_scale_present()) {
+        return send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no scale readings");
+    }
+    machine_pump_cal_start();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t post_pump_cal_stop(httpd_req_t *req)
+{
+    pump_cal_t c;
+    if (machine_pump_cal_stop(&c) != ESP_OK) {
+        return send_status(req, HTTP_409_CONFLICT, "no calibration window is open");
+    }
+
+    /* suggest is null rather than a number when the window cannot be fitted.
+     * Printed separately because "%.4f" of a NaN gives "nan", which is not
+     * JSON — the same trap round_to() sidesteps in json.c. */
+    char suggest[24];
+    if (isfinite(c.suggest)) {
+        snprintf(suggest, sizeof(suggest), "%.4f", (double)c.suggest);
+    } else {
+        snprintf(suggest, sizeof(suggest), "null");
+    }
+
+    /* Deliberately NOT saved. The value is argued from a judgement about
+     * whether the window was steady, so the client PATCHes it after a human
+     * has seen the numbers it came from. */
+    char out[256];
+    snprintf(out, sizeof(out),
+             "{\"ok\":true,\"seconds\":%.1f,\"strokes\":%u,\"ml_modelled\":%.2f,"
+             "\"g_measured\":%.2f,\"mean_bar\":%.2f,\"suggest\":%s,"
+             "\"model_changed\":%s}",
+             (double)c.seconds, (unsigned)c.strokes, (double)c.ml_modelled,
+             (double)c.g_measured, (double)c.mean_bar, suggest,
+             c.model_changed ? "true" : "false");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, out);
+}
+
 /* Stopping is by WEIGHT ONLY — see shot.h. The `by` field is still accepted so
  * an app written against the original contract gets a clear answer rather than
  * a silently different behaviour. */
@@ -539,6 +589,8 @@ static const httpd_uri_t k_routes[] = {
     { .uri = "/api/config",          .method = HTTP_PATCH, .handler = patch_config },
     { .uri = "/api/mode",            .method = HTTP_POST,  .handler = post_mode },
     { .uri = "/api/pump",            .method = HTTP_POST,  .handler = post_pump },
+    { .uri = "/api/pump/cal/start",  .method = HTTP_POST,  .handler = post_pump_cal_start },
+    { .uri = "/api/pump/cal/stop",   .method = HTTP_POST,  .handler = post_pump_cal_stop },
     { .uri = "/api/heater",          .method = HTTP_POST,  .handler = post_heater },
     { .uri = "/api/scale/tare",      .method = HTTP_POST,  .handler = post_tare },
     { .uri = "/api/fault/clear",     .method = HTTP_POST,  .handler = post_clear_fault },

@@ -34,6 +34,35 @@ typedef enum {
     MACHINE_MODE_MANUAL,
 } machine_mode_t;
 
+/* An open pump-flow calibration window.
+ *
+ * The machine never runs the pump for this — it only measures a span of time
+ * the operator opens and closes, so the same window works for a bench flush,
+ * a run through the bare group, or a slice of a live shot, and it adds no
+ * actuator path to reason about.
+ *
+ * strokes and ml_modelled are what the flow model saw over the window;
+ * g_measured is what the scale gained. pump_fit_flow_at_zero() turns the three
+ * into the flow-per-click that would have made them agree. See
+ * pump_pressure.h for why that inversion is exact at any pressure.
+ *
+ * suggest is NaN when there is nothing to fit yet — no strokes, or the model
+ * was rebuilt underneath the window. */
+typedef struct {
+    bool     open;
+    float    seconds;
+    uint32_t strokes;
+    float    ml_modelled;
+    float    g_measured;
+    float    mean_bar;       /* stroke-weighted: where the fit was taken */
+    float    suggest;
+    /* True when pump_flow_at_zero changed while the window was open, which
+     * makes ml_modelled a mixture of two models and the fit meaningless. Its
+     * own flag rather than a silent NaN, because the likeliest cause is the
+     * operator saving a previous suggestion mid-window. */
+    bool     model_changed;
+} pump_cal_t;
+
 /* Everything the API layer can observe. Mirrors the telemetry frame in
  * docs/03-api.md field for field. */
 typedef struct {
@@ -116,6 +145,10 @@ typedef struct {
      * "stopped", "fault", or "none" before the first shot. Survives the shot so
      * the app can report an outcome rather than just watching active go false. */
     const char    *shot_last_end;
+
+    /* The calibration window, live. open is false whenever none is running,
+     * which is nearly always — telemetry omits the object entirely then. */
+    pump_cal_t     pump_cal;
 } machine_snapshot_t;
 
 typedef enum {
@@ -164,6 +197,20 @@ void machine_config_changed(void);
  * is invisible from outside until something faults — or fails to. Exposed so it
  * can be read back rather than assumed. */
 void machine_get_limits(safety_limits_t *out);
+
+/* Open a pump-flow calibration window, discarding any window already open.
+ * Zeroes the accumulators and records the scale reading as the window's start.
+ * Bookkeeping only: it commands nothing, so it is legal during a shot — which
+ * is what makes a 9 bar fit possible on a machine that cannot free-flow.
+ *
+ * Not queued, unlike the actuator commands: there is nothing here for
+ * ctrl_task to decide, and stop() has to hand its numbers straight back. */
+void machine_pump_cal_start(void);
+
+/* Close the window and return what it measured. ESP_ERR_INVALID_STATE when no
+ * window was open. The suggestion is NOT saved — the caller PATCHes the config
+ * with it after a human has looked at the numbers it came from. */
+esp_err_t machine_pump_cal_stop(pump_cal_t *out);
 
 #if CONFIG_PHILCOINO_FAULT_INJECT
 /* TESTING ONLY — see CONFIG_PHILCOINO_FAULT_INJECT. Deliberately breaks the

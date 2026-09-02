@@ -71,6 +71,44 @@ export interface ShotState {
   last_end: ShotEnd;
 }
 
+/** A pump-flow calibration window.
+ *
+ * The machine never runs the pump for this — it only measures a span of time
+ * the operator opens and closes, so the same window covers a bench flush, a
+ * run through the bare group, or a slice of a live shot.
+ *
+ * The fit is exact at any pressure: flow-per-click is affine in
+ * `pump_flow_at_zero` with a slope that does not depend on pressure, so the
+ * whole pressure trajectory cancels into `ml_modelled`. The derivation lives in
+ * `firmware/components/machine/include/pump_pressure.h`; do not reimplement the
+ * arithmetic here. */
+export interface PumpCal {
+  seconds: number;
+  strokes: number;
+  /** What the flow model claimed the pump delivered over the window. */
+  ml_modelled: number;
+  /** What the scale gained over the same window. Grams: the pump displaces COLD
+   *  millilitres and mass is conserved through the boiler, so this converts at
+   *  the cold density however hot the output was. */
+  g_measured: number;
+  /** Stroke-weighted mean pressure — which point on the curve the fit is
+   *  taken at, and therefore where the model is being made right. */
+  mean_bar: number;
+  /** The `pump_flow_at_zero` that would have made the two agree. **NULL when
+   *  there is nothing to fit**: no strokes yet, or `model_changed`. */
+  suggest: number | null;
+  /** True when `pump_flow_at_zero` changed while the window was open, which
+   *  makes `ml_modelled` a mixture of two models and the fit meaningless.
+   *  Saving a previous suggestion mid-window is how this happens. Start again. */
+  model_changed: boolean;
+}
+
+/** What `POST /api/pump/cal/stop` answers: the closed window, plus `ok`. The
+ *  suggestion is NOT saved — PATCH it after a human has read the numbers. */
+export interface PumpCalResult extends PumpCal {
+  ok: boolean;
+}
+
 export interface Telemetry {
   /** Milliseconds since boot. Monotonic — use it to order frames and spot gaps. */
   t: number;
@@ -115,6 +153,10 @@ export interface Telemetry {
    *  pressure, not measured — there is no flowmeter. Good enough to control on,
    *  which is what it is for. Do not present it as a gauge. */
   pump_flow_mls: number;
+
+  /** The open pump-flow calibration window, or NULL when none is running —
+   *  which is nearly always. See PumpCal. */
+  pump_cal: PumpCal | null;
 
   /** Steam water fill: TRUE ONLY WHILE THE PUMP IS ACTUALLY DOSING. Even with
    *  the feature working this is false most of the time — a dose is followed by

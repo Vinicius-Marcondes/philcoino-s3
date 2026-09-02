@@ -343,6 +343,18 @@ model-based feed-forward over an empirical ULKA flow curve, not a PID. See
 **Not yet done, and required before the loop can be trusted:** measure `pump_flow_at_zero` for
 this pump, and set `SAFETY_MAX_PRESSURE_BAR` from the measured blind-basket peak.
 
+- [x] **Step 7** — `pump_flow_at_zero` has a ROUTE. The calibration window
+      (`/api/pump/cal/start` and `/stop`, and the *Flow calibration* card) measures a span of
+      time and reports the flow-per-stroke that would have made the model agree with the scale.
+      The number itself is still Gaggiuino's until someone runs it.
+
+      Writing it surfaced that the procedure this milestone assumed **cannot be performed**:
+      the shower's ~5 bar spring means there is no free-flow state to measure, which is now in
+      [01-hardware](01-hardware.md#the-shower-carries-a-5-bar-spring--there-is-no-free-flow-state).
+      The fit is taken at ~7 bar through the bare group instead — where the machine actually
+      works — and it is exact at any pressure because flow-per-click is affine in the parameter.
+      See [05-control](05-control.md#calibrating-the-flow-model).
+
 `pressure_scale_mv_bar` is **done** — the divider, supply and ADC were measured end to end on
 2026-08-24 and came out nominal; see [01-hardware](01-hardware.md#measured-on-this-machine--2026-08-24).
 The useful result is negative: the electrical path is clean, so the ~1 bar this transducer reads

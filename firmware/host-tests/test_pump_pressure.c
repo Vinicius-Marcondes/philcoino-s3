@@ -16,6 +16,7 @@
 #include "pump_pressure.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 
 static int g_failures;
@@ -280,6 +281,71 @@ static void test_kalman_damps_a_single_spike(void)
     CHECK(after > 9.0f);
 }
 
+/* ---- calibration fit --------------------------------------------------- */
+
+/* The fit has to survive a run whose pressure MOVED, because that is the only
+ * kind of run this machine can produce: the shower spring passes nothing until
+ * ~6 bar indicated, so every real window is a ramp into a plateau. Recovering
+ * the true figure exactly over a varying trajectory is the claim the affine
+ * derivation in pump_pressure.h makes; this is where it gets checked. */
+static void test_fit_recovers_a_known_flow_at_zero(void)
+{
+    /* The pump this machine actually has, pretended into existence... */
+    pump_model_t truth;
+    pump_model_init(&truth, 60, 0.2410f);
+    /* ...against what the config still says: Gaggiuino's placeholder. */
+    const pump_model_t guess = ours();
+
+    static const float traj[] = {
+        0.0f, 0.4f, 1.2f, 3.0f, 5.5f, 7.0f, 7.1f, 6.9f, 7.0f, 6.8f,
+    };
+    const uint32_t clicks_per_step = 47;
+
+    uint32_t strokes  = 0;
+    float    measured = 0.0f;   /* what the real pump would have delivered */
+    float    modelled = 0.0f;   /* what the model claimed while it happened  */
+    for (size_t i = 0; i < sizeof traj / sizeof traj[0]; i++) {
+        strokes  += clicks_per_step;
+        measured += (float)clicks_per_step * pump_flow_per_click(&truth, traj[i]);
+        modelled += (float)clicks_per_step * pump_flow_per_click(&guess, traj[i]);
+    }
+
+    CHECK_EQF(pump_fit_flow_at_zero(&guess, strokes, modelled, measured),
+              0.2410f, 1e-4f);
+}
+
+/* Same claim at 50 Hz, where fpc_multiplier is 1.2 rather than 1.0. A fit that
+ * dropped the multiplier would still pass the test above and be wrong by 20 %
+ * here — which is exactly the sign error worth catching. */
+static void test_fit_honours_the_multiplier(void)
+{
+    pump_model_t truth;
+    pump_model_init(&truth, 50, 0.2900f);
+    const pump_model_t guess = gaggia();
+
+    const uint32_t strokes  = 600;
+    const float    measured = (float)strokes * pump_flow_per_click(&truth, 7.0f);
+    const float    modelled = (float)strokes * pump_flow_per_click(&guess, 7.0f);
+
+    CHECK_EQF(pump_fit_flow_at_zero(&guess, strokes, modelled, measured),
+              0.2900f, 1e-4f);
+}
+
+/* A window that measured exactly what was modelled changes nothing. This is
+ * what a SECOND run against an already-calibrated pump must look like. */
+static void test_fit_of_an_exact_model_is_a_no_op(void)
+{
+    const pump_model_t m = ours();
+    CHECK_EQF(pump_fit_flow_at_zero(&m, 1200, 84.0f, 84.0f),
+              m.flow_per_click_at_zero, 1e-6f);
+}
+
+static void test_fit_without_strokes_is_nan(void)
+{
+    const pump_model_t m = ours();
+    CHECK(isnan(pump_fit_flow_at_zero(&m, 0, 0.0f, 12.0f)));
+}
+
 int main(void)
 {
     test_clicks_for_flow_matches_gaggiuino();
@@ -298,6 +364,10 @@ int main(void)
     test_over_target_and_falling_coasts();
     test_over_target_and_rising_shuts_off();
     test_output_is_always_a_fraction();
+    test_fit_recovers_a_known_flow_at_zero();
+    test_fit_honours_the_multiplier();
+    test_fit_of_an_exact_model_is_a_no_op();
+    test_fit_without_strokes_is_nan();
     test_flow_restriction_caps_the_output();
     test_kalman_starts_at_the_first_sample();
     test_kalman_converges_on_a_steady_signal();

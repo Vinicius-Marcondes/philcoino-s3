@@ -8,7 +8,7 @@
 import { create } from "zustand";
 
 import { api, ApiFailure, wsUrl } from "../api/client";
-import type { Config, SelectableMode, Telemetry } from "../api/types";
+import type { Config, PumpCalResult, SelectableMode, Telemetry } from "../api/types";
 
 export type Connection = "connecting" | "open" | "retrying" | "offline";
 
@@ -96,6 +96,11 @@ interface MachineState {
   patchConfig: (patch: Partial<Config>) => Promise<void>;
   tare: () => Promise<void>;
   calibrate: (knownG: number) => Promise<void>;
+  pumpCalStart: () => Promise<void>;
+  /** The closed window, or null when the command failed — the banner has the
+   *  reason. Nothing is saved: the caller PATCHes the suggestion if it likes
+   *  the numbers it came with. */
+  pumpCalStop: () => Promise<PumpCalResult | null>;
   clearError: () => void;
 }
 
@@ -281,6 +286,17 @@ export const useMachine = create<MachineState>((set, get) => {
     calibrate: async (knownG) => {
       await command(() => api.calibrate(get().host, knownG));
       await get().refreshConfig();
+    },
+
+    pumpCalStart: () => command(() => api.pumpCalStart(get().host)),
+    pumpCalStop: async () => {
+      try {
+        set({ lastError: null });
+        return await api.pumpCalStop(get().host);
+      } catch (e) {
+        fail(e);
+        return null;
+      }
     },
 
     clearError: () => set({ lastError: null }),

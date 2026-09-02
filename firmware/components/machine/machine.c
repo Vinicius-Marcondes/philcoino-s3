@@ -1,5 +1,6 @@
 #include "machine.h"
 
+#include <math.h>      /* NAN — the calibration fit has no answer without strokes */
 #include <string.h>
 
 #include "config_store.h"
@@ -44,6 +45,17 @@ static const char *TAG = "machine";
 /* Mains frequency, which is also the maximum stroke rate — the ULKA strokes
  * once per full cycle. */
 #define PUMP_MAINS_HZ        60
+
+/* Grams per millilitre, for turning a calibration window's weight gain back
+ * into the volume the pump displaced.
+ *
+ * COLD water, deliberately, however hot the output was: the pump moves cold
+ * millilitres and mass is conserved on the way through the boiler, so the
+ * scale's grams convert at the density of what went IN. The only way
+ * temperature enters is mass that escapes as vapour instead of landing in the
+ * jug — which is why a 0 bar run through the steam wand has to be done on a
+ * cold boiler, and why that is a real constraint rather than fussiness. */
+#define WATER_G_PER_ML       0.998f
 
 /* Overpressure taper. Duty is eased linearly to zero over this band below the
  * armed ceiling, so the pump backs off before the interlock has to latch.
@@ -144,6 +156,30 @@ static float              s_pressure_bar;   /* smoothed, pressure offset applied
 static float              s_pump_flow_mls;  /* modelled from stroke count */
 static uint8_t            s_pump_applied_pct;
 
+/* ---- the pump-flow calibration window ------------------------------------
+ *
+ * Accumulated by pump_task, ZEROED when a window opens rather than kept
+ * monotonic since boot. A window then needs no differences, has no wrap to
+ * reason about, and cannot lose millilitres to float precision behind a large
+ * running total. Only one window exists at a time, which is the whole design.
+ *
+ * f0 is the flow_at_zero the modelled millilitres were built with. Recorded
+ * because the fit is only valid against the model that produced them — see
+ * model_changed, whose likeliest cause is the operator saving a suggestion
+ * while a second window is still open. */
+typedef struct {
+    bool     open;
+    uint32_t started_ms;
+    float    w0_g;
+    float    f0;
+    uint32_t strokes;
+    float    ml;             /* modelled millilitres over the window */
+    float    bar_clicks;     /* sum of pressure x clicks, for the mean */
+    bool     model_changed;
+} cal_state_t;
+
+static cal_state_t        s_cal;
+
 static QueueHandle_t      s_cmds;
 static philcoino_config_t s_cfg;
 static temp_controller_t *s_ctrl;
@@ -238,6 +274,102 @@ void machine_config_changed(void)
 void machine_get_limits(safety_limits_t *out)
 {
     *out = s_limits;
+}
+
+/* Turn the window's raw accumulators into the answer. Pure — no lock held, and
+ * no reads of anything mutable — so the spinlock covers only the struct copy.
+ *
+ * The caller owns `open`: a window that has just been closed still reports
+ * everything it measured. */
+static void cal_result(const cal_state_t *c, uint32_t now_ms, float weight_g,
+                       pump_cal_t *out)
+{
+    out->seconds       = (float)(now_ms - c->started_ms) / 1000.0f;
+    out->strokes       = c->strokes;
+    out->ml_modelled   = c->ml;
+    out->g_measured    = weight_g - c->w0_g;
+    out->mean_bar      = (c->strokes > 0) ? c->bar_clicks / (float)c->strokes : 0.0f;
+    out->model_changed = c->model_changed;
+
+    /* A window whose model moved under it holds millilitres from two different
+     * models, and no single flow_at_zero explains the mixture. NaN, and the
+     * flag says which of the two reasons it is. */
+    if (c->model_changed || !(c->f0 > 0.0f)) {
+        out->suggest = NAN;
+        return;
+    }
+
+    pump_model_t m;
+    pump_model_init(&m, PUMP_MAINS_HZ, c->f0);
+    out->suggest = pump_fit_flow_at_zero(&m, c->strokes, c->ml,
+                                         out->g_measured / WATER_G_PER_ML);
+}
+
+/* The live window, for telemetry. All zeroes and open == false when none is
+ * running, which is nearly always. */
+static void cal_read(pump_cal_t *out, uint32_t now_ms, float weight_g)
+{
+    cal_state_t c;
+    portENTER_CRITICAL(&s_lock);
+    c = s_cal;
+    portEXIT_CRITICAL(&s_lock);
+
+    *out = (pump_cal_t){ .suggest = NAN };
+    if (!c.open) {
+        return;
+    }
+    out->open = true;
+    cal_result(&c, now_ms, weight_g, out);
+}
+
+void machine_pump_cal_start(void)
+{
+    const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+
+    portENTER_CRITICAL(&s_lock);
+    /* s_pump_cmd.flow_at_zero rather than s_cfg: it is the value pump_task is
+     * actually modelling with this instant, and ctrl_task may not have pushed a
+     * fresh config down yet. */
+    s_cal = (cal_state_t){
+        .open       = true,
+        .started_ms = now_ms,
+        .w0_g       = s_snap.weight_g,
+        .f0         = s_pump_cmd.flow_at_zero,
+    };
+    const float w0 = s_cal.w0_g;
+    const float f0 = s_cal.f0;
+    portEXIT_CRITICAL(&s_lock);
+
+    ESP_LOGI(TAG, "pump calibration window open: scale at %.2f g, F0 %.4f",
+             (double)w0, (double)f0);
+}
+
+esp_err_t machine_pump_cal_stop(pump_cal_t *out)
+{
+    const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+
+    cal_state_t c;
+    float       weight;
+    portENTER_CRITICAL(&s_lock);
+    c          = s_cal;
+    weight     = s_snap.weight_g;
+    s_cal.open = false;          /* closed in the same section it is read in,
+                                    so no stroke can land between the two */
+    portEXIT_CRITICAL(&s_lock);
+
+    if (!c.open) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    *out = (pump_cal_t){ .suggest = NAN };
+    cal_result(&c, now_ms, weight, out);
+
+    ESP_LOGI(TAG, "pump calibration: %.1f s, %u strokes, %.2f ml modelled, "
+                  "%.2f g measured, %.2f bar mean -> F0 %.4f",
+             (double)out->seconds, (unsigned)out->strokes,
+             (double)out->ml_modelled, (double)out->g_measured,
+             (double)out->mean_bar, (double)out->suggest);
+    return ESP_OK;
 }
 
 static float active_setpoint(machine_mode_t mode, const philcoino_config_t *cfg)
@@ -753,6 +885,11 @@ static void ctrl_task(void *arg)
             continue;
         }
 #endif
+        /* Read BEFORE the publish section rather than inside it: cal_read takes
+         * this same spinlock, and portMUX does not nest. */
+        pump_cal_t cal;
+        cal_read(&cal, now_ms, weight);
+
         portENTER_CRITICAL(&s_lock);
         s_heater_duty         = duty;
         s_heater_duty_ms      = (uint32_t)(now / 1000);
@@ -797,6 +934,7 @@ static void ctrl_task(void *arg)
         s_snap.shot_disturbed  = shot.disturbed;
         s_snap.shot_temp_ok    = shot.temp_ok;
         s_snap.shot_last_end   = shot_last_end;
+        s_snap.pump_cal        = cal;
         portEXIT_CRITICAL(&s_lock);
 
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(CTRL_PERIOD_MS));
@@ -934,6 +1072,13 @@ static void pump_task(void *arg)
         if (cmd.flow_at_zero != model_flow_at_zero) {
             model_flow_at_zero = cmd.flow_at_zero;
             pump_model_init(&model, PUMP_MAINS_HZ, model_flow_at_zero);
+            /* Poison any open calibration window: its modelled millilitres
+             * were accumulated against the OLD flow_at_zero, and a fit across
+             * both models means nothing. Saving a suggestion while a second
+             * window is still running is the way this actually happens. */
+            portENTER_CRITICAL(&s_lock);
+            s_cal.model_changed = true;
+            portEXIT_CRITICAL(&s_lock);
         }
 
         /* ---- pressure ---------------------------------------------------- */
@@ -975,6 +1120,23 @@ static void pump_task(void *arg)
             const float cps = (win_s > 0.0f) ? (float)clicks / win_s : 0.0f;
             sensor.flow_mls =
                 kalman1_update(&k_flow, pump_flow(&model, cps, sensor.pressure_bar));
+
+            /* Calibration integrates the RAW modelled volume, not the smoothed
+             * flow above. The filter exists to stop the control law chasing
+             * quantisation noise; integrating its output would fold that lag
+             * into a measurement. clicks x fpc is precisely what the model
+             * claims left the pump in this window.
+             *
+             * fpc is computed before the lock — it is twenty float operations
+             * and the zero-cross ISR contends for this spinlock. */
+            const float fpc = pump_flow_per_click(&model, sensor.pressure_bar);
+            portENTER_CRITICAL(&s_lock);
+            if (s_cal.open) {
+                s_cal.strokes    += clicks;
+                s_cal.ml         += (float)clicks * fpc;
+                s_cal.bar_clicks += (float)clicks * sensor.pressure_bar;
+            }
+            portEXIT_CRITICAL(&s_lock);
         }
 
         /* ---- decide ------------------------------------------------------ */

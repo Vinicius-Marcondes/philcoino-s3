@@ -303,6 +303,45 @@ be overwritten within 250 ms and only look like it worked. With the fill off, wh
 default, manual pumping in steam works normally; that is what commissioning
 `steam_fill_on_bar` needs.
 
+### `POST /api/pump/cal/start`, `POST /api/pump/cal/stop`
+
+The pump-flow calibration window, which is how `pump_flow_at_zero` gets measured. The procedure
+and the arithmetic are in [05-control](05-control.md#calibrating-the-flow-model).
+
+**Neither of these runs the pump.** The window only marks the span of time the machine measures
+over — the operator starts the water with `/api/pump`, or a shot does. That is why one may be
+opened during an active shot, and why nothing here touches an actuator.
+
+`start` answers `{"ok": true}`, or **500** when the scale is not reporting: a window is a weight
+gain, so there is nothing to measure without one. Opening a window discards any window already
+open.
+
+`stop` closes it and answers what it measured:
+
+```json
+{
+  "ok": true,
+  "seconds": 20.4,
+  "strokes": 1093,
+  "ml_modelled": 138.42,
+  "g_measured": 149.80,
+  "mean_bar": 6.94,
+  "suggest": 0.2327,
+  "model_changed": false
+}
+```
+
+**409** when no window is open.
+
+`suggest` is the `pump_flow_at_zero` that would have made `ml_modelled` and `g_measured` agree.
+It is **not saved** — PATCH it yourself once a human has read the numbers it came from, and
+expect the stored value to come back clamped if it falls outside the config range.
+
+`suggest` is **null** when the window cannot be fitted: no strokes, or `model_changed`.
+`model_changed` means `pump_flow_at_zero` changed while the window was open, which makes
+`ml_modelled` a mixture of two models. The usual cause is saving a previous suggestion while a
+second window is still running. Start again.
+
 ### `POST /api/heater`
 
 ```json
@@ -499,6 +538,7 @@ is purged when an eighteenth connects.
   "pressure_mv": 1551,
   "pressure_target_bar": 9.0,
   "pump_flow_mls": 2.14,
+  "pump_cal": null,
   "steam_fill": false,
   "steam_fill_s": 0.0,
   "shot": {
@@ -536,6 +576,7 @@ is purged when an eighteenth connects.
 | `pressure_bar` | float \| null | Final pressure after the persisted signed `pressure_offset_bar` correction. It is the value used by pressure control, flow, taper and safety. **`null` when the transducer is not reporting** — disconnected, unpowered, or the divider has failed. Null rather than 0, because 0 bar is a legitimate reading on an idle machine and a numeric fallback could not be told apart from a working sensor at rest. A missing sensor is a **state, not a fault**: the machine keeps running open-loop and no banner is raised. |
 | `pressure_target_bar` | float | What the pump loop is holding to, for whichever phase `shot.phase` reports. **0 means open loop** — no shot running, or that phase has no target. Note it reads 0 on both sides of a default soak, which is why `shot.phase` exists rather than leaving a client to infer the profile from this. |
 | `pump_flow_mls` | float | Millilitres per second, **modelled** from the pump's stroke count and the pressure, not measured — there is no flowmeter. It is what the controller runs on; do not present it as a gauge. |
+| `pump_cal` | object \| null | The open calibration window, or **null when none is running** — which is nearly always, so the frame does not grow in the common case. Fields: `seconds`, `strokes`, `ml_modelled`, `g_measured`, `mean_bar`, `suggest` (float \| null), `model_changed` (bool) — the same values `/api/pump/cal/stop` returns, updating live. |
 | `steam_fill` | bool | **True only while the pump is actually injecting** during steam. False most of the time even when the feature is working, because every dose is followed by a settle window. Always false when `steam_fill_pct` is 0. |
 | `steam_fill_s` | float | Seconds of pump-on already spent from this steam session's budget (`steam_fill_max_s`). Resets on leaving steam mode. **Steps at the end of each dose** rather than ramping through one — the credit is booked when the dose finishes. |
 | `pressure_mv` | int | Millivolts at the ADC pin, uncorrected. For calibrating the two constants above, the same job `brew_raw_c` does for the temperature offsets. **Always present, even when `pressure_bar` is null** — it is what tells you why the reading is being rejected. Under 150 or over 2400 mV is outside what a working sensor can produce. |

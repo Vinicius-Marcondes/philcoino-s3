@@ -555,8 +555,9 @@ millilitres per stroke gives millilitres per second.
 1. **60 Hz, not 50.** `max_clicks_per_second` is 60 and `fpc_multiplier` is 1.0, where
    Gaggiuino's defaults are 50 and 1.2.
 2. **`pump_flow_at_zero` is per-pump and lives in config.** Ships as their 0.2225, which is a
-   placeholder for *their* ULKA. **Measure ours** — free-flow into a cup over a known stroke
-   count. The model is wrong until this is real.
+   placeholder for *their* ULKA. The model is wrong until this is real, and it **cannot be
+   measured the way upstream measures it** — this machine has no free-flow state. See
+   [Calibrating the flow model](#calibrating-the-flow-model) below.
 3. **The original divides by pressure and is NaN at exactly 0 bar.** It survives on sensor
    noise. The leading term expands algebraically —
    `(k5/p + k6)·(−p²) = −k5·p − k6·p²` — which is identical everywhere `p ≠ 0` and defined at
@@ -570,6 +571,92 @@ millilitres per stroke gives millilitres per second.
    > *phase-angle* failure mode — a chopped waveform making the plunger buzz. Cycle-skipping
    > delivers fewer **full-energy** strokes rather than weak ones, so the floor may be an
    > artefact, and it directly limits how well this controller can behave near target.
+
+### Calibrating the flow model
+
+`pump_flow_at_zero` is the only per-pump number in the model, and the whole flow trace rides on
+it. It ships as Gaggiuino's 0.2225 — a real measurement of a pump that is not this one.
+
+Upstream measures it by free-flowing into a cup over a known stroke count. **That is impossible
+here**: the shower spring passes nothing below ~6 bar indicated, so there is no free-flow state
+to catch. See
+[01-hardware](01-hardware.md#the-shower-carries-a-5-bar-spring--there-is-no-free-flow-state).
+
+What replaces it is measuring a **window** — at whatever pressure this machine can actually
+produce.
+
+#### Why any pressure works
+
+Flow-per-click is affine in `flow_per_click_at_zero`, with a slope that does not depend on
+pressure:
+
+```
+fpc(p) = mult*(F0 - k0)  +  mult*(lead(p) - poly(p))
+         \__ carries F0 __/   \__ pressure only __/
+```
+
+So over N strokes on ANY pressure trajectory the modelled volume moves by exactly `mult*N` per
+unit of F0, and one subtraction inverts it:
+
+```
+F0_new = F0_now + (ml_measured - ml_modelled) / (N * mult)
+```
+
+Exact, not a linearisation: the entire pressure history cancels into `ml_modelled`, which the
+pump task already computes every 50 ms and now accumulates. `pump_fit_flow_at_zero()` is that
+line, and `test_pump_pressure.c` proves it round-trips over a varying trajectory — including at
+50 Hz, where a fit that dropped `fpc_multiplier` would be wrong by 20 % and otherwise silent.
+
+The one thing that breaks the affinity is the flow-per-click floor past ~12-15 bar: a clamped
+stroke does not respond to F0 at all. Real windows sit under 10 bar.
+
+#### The procedure
+
+**The machine never runs the pump for a calibration.** It only measures a window the operator
+opens and closes — `POST /api/pump/cal/start` and `/api/pump/cal/stop`, or the *Flow
+calibration* card in Settings. That is why a window may be opened during a live shot, and why
+none of this adds an actuator path to reason about.
+
+**The 7 bar run. This is the one to save.**
+
+1. No portafilter. Jug on the drip-tray scale, under the group. Tare.
+2. Pump on with `POST /api/pump`. The spring cracks and water flows, at ~7 bar indicated.
+3. Open the window once the flow is steady. Twenty seconds is plenty.
+4. Close it **before** stopping the pump, so the water in flight cancels across both ends of the
+   window rather than landing inside it.
+5. Save the suggestion.
+
+It fits the model where the machine works. The controller and the graph spend the whole
+extraction between 6 and 9 bar, so that is where the curve should be right — even though the
+parameter is named after 0 bar. No puck is involved, so there is no retention and no
+steady-state assumption: every gram the pump moves reaches the jug.
+
+**The 0 bar cross-check. Worth doing once, and not for saving.** Steam valve open, wand into the
+jug, **cold boiler**, same window procedure. Then compare.
+
+Two fits at opposite ends are the only evidence available about whether Gaggiuino's `k_ineff`
+describes the *shape* of this pump's curve — a single scalar can only raise or lower it. If they
+disagree materially the shape is wrong here, and no value of `pump_flow_at_zero` makes both ends
+right. Record the disagreement; do not average it away.
+
+**Why cold for the wand run and not for the group run.** Mass is conserved: the pump displaces
+COLD millilitres and whatever leaves the machine weighs the same however hot it got, so the
+scale's grams convert at the cold density (0.998 g/ml) either way. Temperature only matters when
+mass ESCAPES — a boiler over 100 °C flashes to steam out of an open wand, and steam does not
+land in the jug.
+
+**A mid-shot window** needs nothing new and works, but it is a check rather than the procedure:
+the puck absorbs roughly twice its dose before it passes anything, so only a window well into
+extraction has mass in equal to mass out.
+
+#### If the fit lands outside the clamp
+
+`PHILCOINO_FLOW_AT_ZERO_MIN/MAX` are 0.210 and 0.310 — bounds shaped around Gaggiuino's pump,
+not this one, so landing outside them is plausible rather than hypothetical. The config store
+clamps rather than rejects, so the card reports what was actually stored against what was
+suggested. **Do not widen the clamp to make a number fit.** Either the measurement is wrong, or
+this pump genuinely sits outside their range and the bound moves in a commit that quotes the
+measured figure.
 
 ### Why a separate task
 

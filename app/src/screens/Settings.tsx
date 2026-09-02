@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 
-import type { Config } from "../api/types";
+import type { Config, PumpCalResult } from "../api/types";
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
 import { cx } from "../cx";
 import { formatDecimal, parseDecimal } from "../format";
@@ -25,6 +25,26 @@ const commit = (k: Key) => {
   }
   return fn;
 };
+
+/* The open calibration window, subscribing to telemetry ITSELF — the same
+ * reason LiveWeight does in screens/Scale.tsx.
+ *
+ * Scalars, one subscription each, never the `pump_cal` object: that is a fresh
+ * object on every frame, so selecting it whole would re-render this ten times a
+ * second whether or not a stroke had landed. */
+const CalWindow = memo(function CalWindow() {
+  const seconds = useMachine((x) => x.telemetry?.pump_cal?.seconds ?? 0);
+  const strokes = useMachine((x) => x.telemetry?.pump_cal?.strokes ?? 0);
+  const ml = useMachine((x) => x.telemetry?.pump_cal?.ml_modelled ?? 0);
+  const grams = useMachine((x) => x.telemetry?.pump_cal?.g_measured ?? 0);
+  const bar = useMachine((x) => x.telemetry?.pump_cal?.mean_bar ?? 0);
+  return (
+    <p className="text-xs/[17px] tabular-nums text-dim">
+      {formatDecimal(seconds, 1)} s · {strokes} strokes · {formatDecimal(ml, 2)} ml modelled ·{" "}
+      {formatDecimal(grams, 2)} g measured · {formatDecimal(bar, 2)} bar
+    </p>
+  );
+});
 
 /* There is no "signed decimal" inputMode, and the tidy numeric keypads do not
  * carry a minus key — so a field whose firmware bound is genuinely negative,
@@ -181,6 +201,44 @@ export function Settings() {
   const setGraphOn = useChartPrefs((x) => x.setEnabled);
   const setGraphShow = useChartPrefs((x) => x.setShow);
   const shotActive = useMachine((x) => x.telemetry?.shot?.active ?? false);
+  /* A boolean, not the object: see CalWindow. */
+  const calOpen = useMachine((x) => x.telemetry?.pump_cal != null);
+  const calStart = useMachine((x) => x.pumpCalStart);
+  const calStop = useMachine((x) => x.pumpCalStop);
+  const [cal, setCal] = useState<PumpCalResult | null>(null);
+  const [calBusy, setCalBusy] = useState(false);
+  const [calSaved, setCalSaved] = useState(false);
+
+  const toggleCal = async () => {
+    setCalBusy(true);
+    try {
+      if (calOpen) {
+        setCal(await calStop());
+      } else {
+        setCal(null);
+        setCalSaved(false);
+        await calStart();
+      }
+    } finally {
+      setCalBusy(false);
+    }
+  };
+
+  const saveCal = async () => {
+    if (cal?.suggest == null) return;
+    await patch({ pump_flow_at_zero: cal.suggest });
+    setCalSaved(true);
+  };
+
+  /* The firmware CLAMPS rather than rejects, so what came back is the truth.
+   * A gap here is a real disagreement between this pump and the ported curve's
+   * expected range, not a rounding — worth saying out loud rather than letting
+   * the field quietly read a number nobody chose. */
+  const calClamped =
+    calSaved &&
+    cal?.suggest != null &&
+    cfg?.pump_flow_at_zero != null &&
+    Math.abs(cfg.pump_flow_at_zero - cal.suggest) > 0.0005;
 
   const [hostText, setHostText] = useState(host);
   useEffect(() => setHostText(host), [host]);
@@ -363,11 +421,77 @@ export function Settings() {
           />
           <Field
             label="Flow per stroke"
-            hint="Millilitres the pump moves per stroke at zero pressure. PER-PUMP, and the control model is wrong without it — the default is Gaggiuino's ULKA figure, not a measurement of yours."
+            hint="The one per-pump number in the flow model, and the whole flow trace rides on it. The default is Gaggiuino's ULKA, not a measurement of yours — measure it below rather than typing one in."
             value={cfg?.pump_flow_at_zero}
             onCommit={commit("pump_flow_at_zero")}
             suffix="ml"
           />
+        </Card>
+
+        <Card>
+          <h2 className="text-[17px] font-semibold">Flow calibration</h2>
+          <p className="text-xs/[17px] text-dim">
+            Measures one window and works out the flow per stroke that would have made the model
+            agree with the scale. It never runs the pump — you start the water, this only watches.
+          </p>
+          <p className="text-xs/[17px] text-dim">
+            Jug on the drip tray, no portafilter, pump on. Nothing leaves the group until the
+            shower spring cracks around 6 bar, so that is where this fits — near where a shot
+            actually lives. Open the window once the flow is steady, and close it BEFORE stopping
+            the pump so the water in flight cancels across both ends.
+          </p>
+          {calOpen ? <CalWindow /> : null}
+          <Button
+            label={calOpen ? "Close window and fit" : "Open window"}
+            tone={calOpen ? "go" : "normal"}
+            disabled={calBusy}
+            onClick={() => void toggleCal()}
+          />
+          {cal ? (
+            <>
+              <p className="text-xs/[17px] tabular-nums text-dim">
+                {formatDecimal(cal.seconds, 1)} s · {cal.strokes} strokes ·{" "}
+                {formatDecimal(cal.ml_modelled, 2)} ml modelled against{" "}
+                {formatDecimal(cal.g_measured, 2)} g measured ·{" "}
+                {formatDecimal(cal.mean_bar, 2)} bar mean
+              </p>
+              {cal.model_changed ? (
+                <p className="text-xs/[17px] text-dim">
+                  Flow per stroke changed while that window was open, so those millilitres come
+                  from two different models and no single figure explains them. Run it again.
+                </p>
+              ) : cal.suggest === null ? (
+                <p className="text-xs/[17px] text-dim">
+                  No strokes in that window — the pump never ran.
+                </p>
+              ) : (
+                <>
+                  <p className="text-sm/5 tabular-nums">
+                    Fits {formatDecimal(cal.suggest, 4)} ml, at {formatDecimal(cal.mean_bar, 2)} bar.
+                  </p>
+                  {cal.g_measured <= 0 ? (
+                    <p className="text-xs/[17px] text-dim">
+                      The scale gained nothing over that window, so this is not a measurement of
+                      anything. Check the jug is on the cell and that it was tared.
+                    </p>
+                  ) : null}
+                  <Button
+                    label={calSaved ? "Saved" : "Save as flow per stroke"}
+                    disabled={calSaved}
+                    onClick={() => void saveCal()}
+                  />
+                </>
+              )}
+              {calClamped ? (
+                <p className="text-xs/[17px] tabular-nums text-dim">
+                  Stored {formatDecimal(cfg?.pump_flow_at_zero, 4)}, not{" "}
+                  {formatDecimal(cal.suggest, 4)} — the firmware clamped it to the range the
+                  ported curve expects. That gap is a disagreement about this pump, not a
+                  rounding, and it is worth chasing before trusting the trace.
+                </p>
+              ) : null}
+            </>
+          ) : null}
         </Card>
 
         <Card>

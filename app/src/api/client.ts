@@ -7,6 +7,7 @@ import type {
   ApiError,
   Config,
   CooldownResponse,
+  PumpCalResult,
   SelectableMode,
   ShotStartResponse,
   Telemetry,
@@ -100,6 +101,13 @@ export const api = {
 
   setPump: (host: string, pct: number) =>
     post<{ ok: boolean }>(host, "/api/pump", { pct }),
+
+  /* The pump-flow calibration window. NEITHER of these runs the pump: the
+     operator does that with setPump, or a shot does. They only mark the span
+     of time the machine measures over, which is why one may be opened during a
+     shot — the only way to reach 9 bar on a machine that cannot free-flow. */
+  pumpCalStart: (host: string) => post<{ ok: boolean }>(host, "/api/pump/cal/start"),
+  pumpCalStop: (host: string) => post<PumpCalResult>(host, "/api/pump/cal/stop"),
 
   startShot: (host: string, target?: number) =>
     post<ShotStartResponse>(host, "/api/shot/start", {

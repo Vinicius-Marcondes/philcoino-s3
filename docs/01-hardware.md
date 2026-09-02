@@ -347,6 +347,22 @@ Two consequences, and the second one is not obvious:
   [05-control](05-control.md#steam-water-fill) — and it applies to anything else built on this
   reading with the pump in the loop.
 
+#### The shower carries a ~5 bar spring — there is no free-flow state
+
+The group's dispersion valve is spring-loaded at about **5 bar**. Below that it passes nothing:
+run the pump with no portafilter fitted and the transducer climbs to ~6 bar indicated before a
+drop leaves the shower screen.
+
+Two things follow, and both bite:
+
+- **Any procedure that starts "free-flow into a cup" is impossible here.** That includes the
+  obvious way to measure the pump's flow per stroke — see the calibration procedure in
+  [05-control](05-control.md#calibrating-the-flow-model), which fits at ~7 bar through the bare
+  group instead, and uses the steam wand for the 0 bar point when one is wanted.
+- **It corroborates `pressure_offset_bar = −1.0` independently.** A 5 bar spring that cracks at
+  6 bar indicated is exactly the one-bar gap measured against the group gauge, arrived at from a
+  completely different direction than the gauge comparison was.
+
 Three things worth knowing:
 
 - **Mount the divider at the ESP32 end, not at the sensor.** The long run is then driven by the
@@ -482,6 +498,7 @@ Fill them in during bring-up rather than guessing:
 | Boiler water volume | **Unverified.** Owners guess 100-150 ml | Thermal capacity. Small — see below. |
 | Pump | **ULKA 48 W, 110 V** — probably EP4FM | Half-wave. Drives the PSM design, see below. |
 | Pump minimum useful power | **50 %** | Below this it buzzes without moving water. `pump_min_pct = 50`. |
+| Shower spring | **~5 bar** | Nothing leaves the group below it, so this machine has **no free-flow state**. See above. |
 | Drip mass after pump shutoff | *TBD* | Water in flight after the pump stops. Becomes `stop_lead_g`. |
 
 **The boiler is stainless, not aluminium.** The `~250 g aluminium` that used to sit in this table

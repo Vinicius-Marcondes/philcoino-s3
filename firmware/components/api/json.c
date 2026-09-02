@@ -71,6 +71,34 @@ char *json_telemetry(const machine_snapshot_t *s)
     cJSON_AddBoolToObject(root, "steam_fill", s->steam_fill);
     cJSON_AddNumberToObject(root, "steam_fill_s", round_to(s->steam_fill_s, 1));
 
+    /* The pump-flow calibration window: an object while one is open, null
+     * otherwise — which is nearly always, so the frame does not grow in the
+     * common case. suggest is null rather than a number when there is nothing
+     * to fit: no strokes yet, or pump_flow_at_zero changed underneath the
+     * window, which model_changed then says. */
+    if (s->pump_cal.open) {
+        cJSON *cal = cJSON_AddObjectToObject(root, "pump_cal");
+        if (cal != NULL) {
+            cJSON_AddNumberToObject(cal, "seconds", round_to(s->pump_cal.seconds, 1));
+            cJSON_AddNumberToObject(cal, "strokes", (double)s->pump_cal.strokes);
+            cJSON_AddNumberToObject(cal, "ml_modelled",
+                                    round_to(s->pump_cal.ml_modelled, 2));
+            cJSON_AddNumberToObject(cal, "g_measured",
+                                    round_to(s->pump_cal.g_measured, 2));
+            cJSON_AddNumberToObject(cal, "mean_bar",
+                                    round_to(s->pump_cal.mean_bar, 2));
+            if (isfinite(s->pump_cal.suggest)) {
+                cJSON_AddNumberToObject(cal, "suggest",
+                                        round_to(s->pump_cal.suggest, 4));
+            } else {
+                cJSON_AddNullToObject(cal, "suggest");
+            }
+            cJSON_AddBoolToObject(cal, "model_changed", s->pump_cal.model_changed);
+        }
+    } else {
+        cJSON_AddNullToObject(root, "pump_cal");
+    }
+
     cJSON *shot = cJSON_AddObjectToObject(root, "shot");
     if (shot != NULL) {
         cJSON_AddBoolToObject(shot, "active", s->shot_active);

@@ -108,6 +108,22 @@ float pump_clicks_for_flow(const pump_model_t *m, float flow_mls, float pressure
     return cps < max ? cps : max;
 }
 
+float pump_fit_flow_at_zero(const pump_model_t *m, uint32_t strokes,
+                            float ml_modelled, float ml_measured)
+{
+    /* No strokes means no information: every F0 explains a run that moved
+     * nothing equally well. Say so rather than dividing by zero. */
+    if (strokes == 0 || !(m->fpc_multiplier > 0.0f)) {
+        return NAN;
+    }
+
+    /* The whole derivation is in the header. Note what is NOT here: no
+     * pressure, no polynomial, no window length. The pressure-dependent half
+     * of the model is already inside ml_modelled and cancels. */
+    const float sensitivity = (float)strokes * m->fpc_multiplier;
+    return m->flow_per_click_at_zero + (ml_measured - ml_modelled) / sensitivity;
+}
+
 /* ---- the controller -------------------------------------------------------- */
 
 static float fminf_local(float a, float b) { return a < b ? a : b; }
