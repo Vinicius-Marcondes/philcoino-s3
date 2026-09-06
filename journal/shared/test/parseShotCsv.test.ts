@@ -1,0 +1,148 @@
+/* The parser and the metrics, against five REAL exports.
+ *
+ * app/ has no tests and says so — "typecheck is the only automated gate" — and
+ * for a UI driven by hand against a live machine that is a defensible call. It
+ * is not defensible here. A parser bug does not look like a broken screen; it
+ * looks like a plausible shot with a wrong number in it, filed away and
+ * compared against for years. firmware/host-tests/ is the precedent in this
+ * repo: pure logic gets tested because pure logic is where the silent failures
+ * live.
+ *
+ * The fixtures are genuine files from the machine, not synthesised, which is
+ * the point — they carry the negative opening weights, the delivered/net
+ * divergence and the exact 4 Hz cadence that a hand-written fixture would
+ * tidy away. See the !journal/... exception in the repo's .gitignore.
+ */
+
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { parseShotCsv } from "../src/parseShotCsv.js";
+import { parseShotFilename } from "../src/filename.js";
+import { shotMetrics } from "../src/metrics.js";
+import { COLUMNS } from "../src/columns.js";
+
+const DIR = join(import.meta.dir, "../../server/test/fixtures");
+const FILES = readdirSync(DIR).filter((f) => f.endsWith(".csv")).sort();
+const read = (f: string) => readFileSync(join(DIR, f), "utf8");
+
+/** The 19 s shot, measured by hand before any of this was written. Every
+ *  figure below was read out of the file itself, so a change here is either a
+ *  parser regression or a fixture someone replaced. */
+const KNOWN = "shot-2026-09-06-1637-19s-15.3g-target.csv";
+
+test("there are fixtures at all", () => {
+  /* Guards the .gitignore trap: the repo ignores *.csv globally, so on a fresh
+   * clone without the exception this directory is empty and every test below
+   * would vacuously pass. */
+  expect(FILES.length).toBe(5);
+});
+
+describe("every fixture", () => {
+  for (const f of FILES) {
+    test(f, () => {
+      const shot = parseShotCsv(read(f));
+
+      expect(shot.sampleCount).toBeGreaterThan(0);
+      expect(shot.meta.samples).toBe(shot.sampleCount);
+      expect(shot.warnings).toEqual([]);
+      expect(shot.unknownColumns).toEqual([]);
+      expect(shot.missingColumns).toEqual([]);
+      expect(shot.config).not.toBeNull();
+      expect(shot.truncated).toBe(false);
+
+      /* t_s strictly ascending, which the parser enforces but which is worth
+       * asserting from the outside too. */
+      const t = shot.samples["t_s"] as number[];
+      for (let i = 1; i < t.length; i++) expect(t[i]!).toBeGreaterThan(t[i - 1]!);
+
+      /* Every known non-constant column present and the same length as t. */
+      for (const c of COLUMNS) {
+        if (c.header === "sim") continue;
+        const col = shot.samples[c.header];
+        expect(col, `${c.header} missing`).toBeDefined();
+        expect(col!.length, `${c.header} length`).toBe(t.length);
+      }
+
+      /* The filename agrees with the preamble. If these ever disagree the file
+       * was renamed by hand and its date cannot be trusted either. */
+      const facts = parseShotFilename(f);
+      expect(facts.pulledAt).not.toBeNull();
+      expect(facts.ended).toBe(shot.meta.ended);
+      expect(facts.netG).toBeCloseTo(shot.meta.net_g!, 1);
+    });
+  }
+});
+
+describe("the 19 s shot, figure by figure", () => {
+  const shot = parseShotCsv(read(KNOWN));
+
+  test("preamble", () => {
+    expect(shot.meta).toEqual({
+      ended: "target",
+      duration_s: 18.75,
+      delivered_g: 30.21,
+      net_g: 15.26,
+      samples: 76,
+      sim: false,
+    });
+  });
+
+  test("config is flattened out of the preamble", () => {
+    expect(shot.config).toMatchObject({
+      brew_setpoint_c: "94.0",
+      brew_offset_c: "-3.00",
+      pid: "0.05/0.0004/0.4/0.6",
+      preinfusion_pct: "3",
+      soak_s: "5",
+      extract_bar: "9.0",
+      pump_cap_pct: "90",
+    });
+    /* The meta keys must NOT leak into the config map — they describe the shot,
+     * not the settings that produced it. */
+    expect(shot.config).not.toHaveProperty("ended");
+    expect(shot.config).not.toHaveProperty("net_g");
+  });
+
+  test("4 Hz, not 10", () => {
+    const t = shot.samples["t_s"] as number[];
+    expect(t.slice(0, 4)).toEqual([0, 0.25, 0.5, 0.75]);
+  });
+
+  test("negative opening weights survive, and are not clamped", () => {
+    const w = shot.samples["weight_g"] as (number | null)[];
+    expect(w[1]).toBe(-0.03);
+    expect(w.some((v) => v !== null && v < 0)).toBe(true);
+  });
+
+  test("delivered_g and net_g are different columns and stay different", () => {
+    expect(shot.meta.delivered_g).not.toBe(shot.meta.net_g);
+  });
+
+  test("filename", () => {
+    const f = parseShotFilename(KNOWN);
+    expect(f.sim).toBe(false);
+    expect(f.durationS).toBe(19);
+    expect(f.netG).toBe(15.3);
+    expect(f.ended).toBe("target");
+    /* Local time, matching the writer's own local getters. */
+    expect(f.pulledAt!.getFullYear()).toBe(2026);
+    expect(f.pulledAt!.getMonth()).toBe(8);
+    expect(f.pulledAt!.getDate()).toBe(6);
+    expect(f.pulledAt!.getHours()).toBe(16);
+    expect(f.pulledAt!.getMinutes()).toBe(37);
+  });
+
+  test("metrics", () => {
+    const m = shotMetrics(shot.samples);
+    expect(m.peak_bar).toBeGreaterThan(0);
+    expect(m.first_drop_s).not.toBeNull();
+    /* First drop must not fire on the opening negative wobble. */
+    expect(m.first_drop_s!).toBeGreaterThan(0.75);
+    expect(m.preinfusion_s).not.toBeNull();
+    expect(m.extract_s).not.toBeNull();
+    expect(m.brew_c_mean).toBeGreaterThan(80);
+    expect(m.brew_c_sd).not.toBeNull();
+  });
+});

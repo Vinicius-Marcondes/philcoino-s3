@@ -1,0 +1,158 @@
+# The shot journal
+
+A standalone Bun/Hono + Postgres + React stack that reads the CSVs `app/` writes, keeps them, and
+lets the operator record the half of a shot the machine cannot see — bean, grind, dose, taste.
+It runs in Docker on a VPS reachable only over Tailscale.
+
+**Grind and taste decide a shot, and neither is on the wire.** That is the whole reason this
+exists, and it is why it cannot be a feature of the machine's UI.
+
+Read `docs/07-journal.md` for the design. This file is the rules.
+
+## It does not talk to the machine. At all.
+
+**`journal/` must never import from `app/src`, and must never call the machine's REST or
+WebSocket API.** It holds no address for it and no credentials. Its only input is a file the
+operator uploads.
+
+That is not fastidiousness, it is what keeps two rules in the repo's root `AGENTS.md` intact:
+
+**"No shot history."** `docs/06-roadmap.md` names exactly what would cross it — *"the machine
+keeping the file, an endpoint that lists past shots, or the browser persisting one across a
+reload."* None of those is here. The non-goal governs what **the machine** carries. A separate
+system the operator feeds by hand is not that system, and the machine still stores nothing, offers
+no list, and cannot be asked for a shot it has already pulled.
+
+> **The constraint that puts on the future.** Integration is planned, and there is exactly one
+> shape it may take: `app/` **POSTing** its finished buffer *out* to this server. The machine
+> offers no endpoint and remembers nothing. A machine-side `GET /api/shots` is still the line, and
+> still needs its own argument made in `docs/06-roadmap.md` before anyone writes it.
+
+**"Do not add a fourth home for the wire format."** This project consumes the **CSV file format**,
+which is a different contract from the wire format. `docs/03-api.md` still has exactly three
+implementations. Importing `app/src/api/types.ts` here would make it four, which is why the rule
+above is absolute rather than stylistic.
+
+## The CSV is now a two-implementation contract
+
+The honest cost of this project. `app/src/shotCsv.ts` **writes** the format;
+`shared/src/columns.ts` **reads** it; they are in two projects that build separately, with no
+codegen and no shared package between them.
+
+The reader is **lenient** so that most of that cost never comes due — see below. What leniency
+cannot absorb is a column **renamed** or its **unit changed**. There is no way to detect either
+from here: a renamed column reads as one column vanishing and another appearing, and a unit change
+reads as nothing at all. **That edit must touch both, in the same commit**, and `app/AGENTS.md`
+says so from the other side.
+
+## Lenient here, strict there — and both are right
+
+`app/src/shotCsvImport.ts` matches the header as one exact string and reads columns positionally.
+Correct **there**: it reads its own build's files inside one browser session, and refusing a file
+outright beats silently drawing three series out of nine and looking like a shot where half the
+sensors failed.
+
+**An archive is the opposite case.** It holds files from firmware builds spanning years. Under a
+strict header match, the day a column is added is the day every file already in the database stops
+being re-readable — and re-reading them is the entire point of keeping `raw_csv`.
+
+So `parseShotCsv` resolves columns **by name**; unknown columns are kept in `extra`, missing ones
+read as null, and the raw header is stored so "which build wrote this" stays answerable.
+
+What is still strict, and must stay strict:
+
+- **`t_s` must be present and must ascend.** A file that goes backwards is wrong data, not an old
+  format — drawn, it folds over itself rather than erroring.
+- **A row's field count must match the header's.** A short row is corruption.
+- **An empty field is NULL, never 0.** The writer emits nothing for a transducer that is not
+  reporting, because 0 bar is a legitimate reading on an idle machine. Reading it back as 0
+  invents the reading the writer went out of its way not to claim, and an idle machine and a dead
+  sensor then plot identically.
+
+`shared/test/leniency.test.ts` tests each of these directly. If one starts failing, someone has
+tidied the reader back into a strict match.
+
+## Things that are load-bearing, not cosmetic
+
+- **The filename is the only clock.** `t_ms` is milliseconds since boot and resets when the
+  machine does; `t_s` is relative to the shot. Nothing inside a philcoino export says when it was
+  pulled. `shotFilename()` in `app/src/shotCsv.ts` stamps it, and `shared/src/filename.ts` reads
+  it back **as local time**, matching the writer's local getters — parsing it as UTC would shift
+  the whole archive by the operator's offset, invisibly, because every shot would shift together.
+  A renamed file falls back to mtime and records `pulled_at_source` saying so. **Never present an
+  mtime as a pull time without that flag**: a file copied between machines carries a today that is
+  a lie, and a lie on a time axis cannot be seen.
+- **First drop is the SUSTAINED crossing of 0.5 g, not the first one.** Measured: in
+  `shot-2026-09-06-1046` the net weight spikes to 1.21 g inside the first second — the portafilter
+  settling and the group pressurising against the cell — then decays back to 0.38. A
+  sample-by-sample threshold reports first drop at 0.50 s on a shot whose coffee had not started.
+  A disturbance decays; coffee does not. `sustainedCrossing()` walks back from the end.
+- **Metrics are derived at ingest, and `raw_csv` is kept so that is reversible.** A fix in
+  `metrics.ts` does not reach shots already imported. `bun run reingest` re-derives every metric
+  and sample row from the stored file, so the archive can be made consistent without asking the
+  operator to re-upload anything. **Never delete `raw_csv` to save space** — it is the source of
+  truth, and at ~12 KB a shot it is not the thing costing you disk.
+- **`sha256` is what makes bulk upload safe to repeat.** Drop the same folder in twice and the
+  second run reports duplicates per file rather than doubling the archive. A duplicate is a
+  successful answer to "did I already upload this?", not an error.
+- **Samples are returned columnar**, `{ t_s: [...], pressure_bar: [...] }`. That is uPlot's own
+  data shape and about a third the bytes of row objects. Do not "tidy" it into rows.
+- **The SPA catch-all is registered LAST**, after every `/api` route. Registered first, every API
+  call returns `index.html` and the client fails with a JSON parse error that names nothing. Same
+  shape of bug as `web_ui_start()` on the machine; much cheaper failure.
+- **Two column tables, not one** — the split `app/AGENTS.md` insists on survives the move.
+  `shared/src/columns.ts` says how a value is **recorded**; `client/src/components/series.ts` says
+  how it is **drawn**. They disagree on purpose: `heater` records as the wire's 0–1 duty and draws
+  as a percentage, `flow` records raw *and* smoothed, and half the recorded columns are never
+  drawn. Merging them means one of the two jobs quietly losing.
+- **uPlot matches data columns to series POSITIONALLY.** The filtered series list and the array
+  handed to `setData` must be the same list, or every trace silently takes another's colour and
+  scale — a wrong chart that looks entirely plausible. This bit the stashed compare work; it will
+  bite again.
+- **A `layers` array literal in JSX rebuilds the chart every render.** Keep the identity stable
+  (module const, or `useMemo` whose deps genuinely do not churn).
+
+## The palette is copied from `app/`, deliberately
+
+`client/src/index.css` carries the same `--pc-*` tokens and the same `--pc-chart-*` series
+colours as `app/src/index.css`, including the lifted dark values. **Copied, not imported** —
+these two build separately and always will.
+
+So the rule from `app/AGENTS.md` holds here too: **no hex code in a `.ts` or `.tsx` file.** The
+one sanctioned exception is the chart reading `--pc-chart-*` by name through `getComputedStyle`,
+because uPlot strokes a canvas and a canvas cannot be given a class.
+
+If you change a colour, change it in both files or accept that a curve looks different depending
+on which page you are on — which defeats the point of comparing them.
+
+## This project is outside `./pc`
+
+It has its own toolchain and its own compose file. **Do not wire it into `pc`, the `Makefile`, or
+`scripts/build-web.sh`.** Nothing here may ever end up in the SPIFFS image; the machine's
+partition budget and content-type table are not this project's concern, and this project's
+dependency list must never become the machine's problem.
+
+```sh
+bun install
+bun run dev            # client on :5173, server on :3000
+bun test               # the parser and the metrics — run it
+bun run check          # tsc --noEmit across all three workspaces
+docker compose up      # the real thing, locally
+```
+
+## Unlike `app/`, this project has tests. Keep it that way.
+
+`app/` says typecheck is its only gate, and for a UI driven by hand against a live machine that is
+defensible. It is not defensible here. **A parser bug does not look like a broken screen; it looks
+like a plausible shot with a wrong number in it**, filed away and compared against for years.
+`firmware/host-tests/` is the precedent in this repo: pure logic gets tested because pure logic is
+where the silent failures live.
+
+The fixtures in `server/test/fixtures/` are **genuine exports**, not synthesised — they carry the
+negative opening weights, the `delivered_g`/`net_g` divergence and the real 4 Hz cadence that a
+hand-written fixture would tidy away.
+
+> The repo's root `.gitignore` has a blanket `*.csv`. There is an explicit
+> `!journal/server/test/fixtures/*.csv` exception. Without it the fixtures silently never commit,
+> and the suite is green locally and empty on a fresh clone — which is why the first test asserts
+> there are five of them.

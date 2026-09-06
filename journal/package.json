@@ -1,0 +1,17 @@
+{
+  "name": "philcoino-journal",
+  "private": true,
+  "type": "module",
+  "workspaces": ["shared", "server", "client"],
+  "scripts": {
+    "dev": "bun run --filter '*' dev",
+    "dev:server": "bun run --cwd server dev",
+    "dev:client": "bun run --cwd client dev",
+    "build": "bun run --cwd client build",
+    "test": "bun test",
+    "check": "bun run --cwd shared check && bun run --cwd server check && bun run --cwd client check",
+    "db:generate": "bun run --cwd server db:generate",
+    "db:migrate": "bun run --cwd server db:migrate",
+    "reingest": "bun run --cwd server reingest"
+  }
+}

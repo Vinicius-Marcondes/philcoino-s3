@@ -1,0 +1,23 @@
+{
+  "name": "server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "check": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun src/migrate.ts",
+    "reingest": "bun src/reingest.ts"
+  },
+  "dependencies": {
+    "hono": "^4.9.10",
+    "drizzle-orm": "^0.44.6",
+    "shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.1",
+    "drizzle-kit": "^0.31.5",
+    "typescript": "~6.0.3"
+  }
+}

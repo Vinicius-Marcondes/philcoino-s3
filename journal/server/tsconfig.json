@@ -1,0 +1,28 @@
+{
+  /* Matches app/tsconfig.json's strictness deliberately — same repo, same
+   * standards. `noUncheckedIndexedAccess` is load-bearing here for the same
+   * reason it is there: the parser indexes into split() results and a column
+   * map keyed by names the FIRMWARE chooses, and the resulting `| undefined`
+   * is what forces the missing-column handling instead of a silent NaN. */
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "types": ["bun"],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src", "test", "drizzle.config.ts"]
+}
