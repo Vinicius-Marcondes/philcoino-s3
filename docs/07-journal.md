@@ -1,0 +1,265 @@
+# 07 — The shot journal
+
+A standalone stack in `journal/` that reads the CSVs the machine's client writes, keeps them, and
+lets the operator record the half of a shot the machine cannot see. Bun + Hono + Postgres behind a
+React SPA, in Docker on a VPS, reachable only over Tailscale.
+
+**It does not talk to the machine.** Not today and not by accident later — see *The boundary*
+below, which is the part of this document that is a rule rather than a description.
+
+> **Built and running against real data.** Five genuine exports go in and come back out byte for
+> byte; the parser and metrics carry 30 tests; the full compose stack has been driven end to end
+> on the development machine. **Not yet deployed to the VPS**, and **not yet looked at in a
+> browser** — every screen below is verified through its API and by `tsc`, not by eye.
+
+## Why it exists
+
+The machine holds no history, on purpose. `docs/00-overview.md` lists that as a non-goal and
+`docs/06-roadmap.md` defends it. The shot graph in `app/` is a buffer in one browser tab that a
+reload throws away, and `save CSV` hands the operator a copy the machine has never heard of.
+
+That is the right design for a control panel and a poor one for answering *why was Tuesday
+better*. Two shots cannot be compared from memory, and the variables that actually decide a shot —
+**which bean, how fine, how much, and what it tasted like** — are not on the wire and never will
+be. The machine knows its pressure to two decimal places and has never heard of your grinder.
+
+So the analysis lives somewhere else entirely.
+
+### And why not in `app/`
+
+It was tried there first, as a fourth tab. That work is in `stash@{0}` and was rolled back after
+the machine's webserver became unstable during it.
+
+Being precise about the cause, because it shapes this: **the stashed work touches `app/` and two
+docs only — no firmware, no C, no wire-format change** — and `/graph` issues no network request at
+all. It cannot have changed server behaviour. What it was is the *occasion*. A large,
+headlessly-verified, browser-unverified feature means many flash-and-reload cycles, and
+`docs/06-roadmap.md` already records the socket pool wedging under exactly that treatment during
+M13 — two half-open `CONNECTING` sockets, the server still answering ping and nothing else.
+
+The feature was right; the place was wrong. Every reload spent tuning a chart is a reload spent
+on the thing that heats water.
+
+## The boundary
+
+**`journal/` must never import from `app/src`, and must never call the machine's REST or WebSocket
+API.** It holds no address for it and no credentials. Its only input is a file the operator
+uploads. `journal/AGENTS.md` states this where it will be read.
+
+Two rules in the repo look like they forbid this project. Neither does, and both need the argument
+made rather than assumed.
+
+### "No shot history" is intact
+
+`docs/06-roadmap.md` names exactly what would cross it — *"the machine keeping the file, an
+endpoint that lists past shots, or the browser persisting one across a reload."* None of those is
+here. The non-goal governs what **the machine** carries. It still stores nothing, offers no list,
+and cannot be asked for a shot it has already pulled; a separate system the operator feeds by hand
+is not that system, any more than a downloads folder is.
+
+> **The constraint this puts on the future.** Integration is wanted eventually, and there is
+> exactly one shape it may take: **`app/` POSTing its finished buffer out to this server.** The
+> machine offers no endpoint and remembers nothing. A machine-side `GET /api/shots` is still the
+> line, and still needs its own argument in `docs/06-roadmap.md` before anyone writes it.
+
+### The wire format still has three implementations
+
+`app/AGENTS.md` forbids a fourth home for the wire format. This project consumes the **CSV file
+format**, which is a different contract — that is why the import ban above is absolute rather than
+stylistic. `docs/03-api.md` is still hand-synced to exactly `app/src/api/types.ts` and
+`firmware/components/api/json.c`.
+
+### What this DOES cost, honestly
+
+The CSV becomes a **two-implementation contract**: `app/src/shotCsv.ts` writes it,
+`journal/shared/src/columns.ts` reads it, in two projects that build separately with no codegen.
+
+The reader is lenient so most of that cost never comes due. What leniency cannot absorb is a
+column **renamed** or its **unit changed** — a rename reads as one column vanishing and another
+appearing, and a unit change reads as nothing at all. **That edit must touch both**, and
+`app/AGENTS.md` says so from the other side.
+
+## Reading a shot file
+
+Nine `#` preamble lines, then a header row, then one row per sample. Verified against five real
+exports whose header is byte-identical across all of them:
+
+```
+t_s,phase,pressure_bar,pressure_target_bar,brew_c,setpoint_c,brew_raw_c,steam_c,weight_g,
+delivered_g,net_g,flow_gs,flow_gs_ema,pump_flow_mls,pump_pct,heater,pressure_mv,disturbed,sim,t_ms
+```
+
+`docs/04-app.md` documents it from the writing side. What matters from the reading side:
+
+- **~4 Hz, not 10.** `ctrl_task` writes the snapshot every 250 ms and the recorder dedupes on
+  `elapsed_ms`, so a 19 s shot is 76 rows. Capped at 400, with a `# TRUNCATED` line past it.
+- **An empty field is null, never zero**, and that survives to the database, the JSON and the
+  chart. The writer emits nothing for a transducer that is not reporting; 0 bar is a legitimate
+  reading on an idle machine, and an idle machine must not look like a dead sensor.
+- **`heater` is the wire's 0.0–1.0 duty**, not a percentage. Only the chart scales it.
+- **Early weights go negative** — `-0.03`, `-0.07` in real files. The shot's zero is taken at the
+  start edge and the cell drifts and rings under the group.
+- **`delivered_g` and `net_g` diverge**, by a lot: 30.21 against 15.26 in one measured file.
+
+### Lenient here, strict in `app/` — and both are right
+
+`app/src/shotCsvImport.ts` matches the header as one exact string and reads columns positionally.
+Correct there: it reads its own build's files inside one session, and refusing outright beats
+silently drawing three series out of nine and looking like a shot where half the sensors failed.
+
+**An archive is the opposite case.** It holds files from firmware builds spanning years, and under
+a strict match the day a column is added is the day every file already stored stops being
+re-readable — which is the entire point of keeping the raw file. So:
+
+| | |
+| --- | --- |
+| Columns resolve **by name** | reordering is not a breaking change |
+| Unknown columns are **kept** in `extra` | a future firmware column is never lost |
+| Missing columns read as **null** | an older file still imports |
+| The raw header is **stored** | "which build wrote this" stays answerable |
+| An unknown `phase` is kept and flagged | a sixth phase must not cost the shot |
+
+Still strict, and staying that way: `t_s` present and **ascending** (a file that goes backwards is
+wrong data, not an old format — drawn, it folds over itself), a row's field count matching the
+header's, and the null rule above. `shared/test/leniency.test.ts` tests each of these directly.
+
+### The filename is the only clock
+
+Nothing inside an export says when it was pulled: `t_ms` is milliseconds since boot and resets when
+the machine does, `t_s` is relative to the shot. `shotFilename()` stamps the wall clock into the
+name — `shot-2026-09-06-1637-19s-15.3g-target.csv` — and that is the only date this archive will
+ever have. It is read back **as local time**, matching the writer's local getters; parsing it as
+UTC would shift the whole archive by the operator's offset, invisibly, because every shot would
+shift together.
+
+A renamed file falls back to the filesystem mtime and records `pulled_at_source` saying so, and the
+shot screen says it out loud. **A wrong date is invisible on a time axis** — a file copied between
+machines carries a today, and every copied file carries the same one.
+
+### First drop is the sustained crossing
+
+Measured, and the first implementation got it wrong. In `shot-2026-09-06-1046` the net weight runs
+0.00, −0.08, **0.56, 1.21**, 1.09, 0.88, 0.70 … and then decays back to 0.38. That is the
+portafilter settling and the group pressurising against the cell, not coffee. A threshold tested
+sample by sample reports first drop at **0.50 s** on a shot whose coffee had not started.
+
+The distinguishing property is not the size of the crossing but whether it **lasts**: a disturbance
+decays and coffee does not. `sustainedCrossing()` walks back from the end and returns the start of
+the final unbroken run above 0.5 g. Across the five real files that gives 5.25, 6.25, 6.75, 5.75
+and 11.5 s — the last being a shot with 9 s of preinfusion, so 2.5 s into its extraction.
+
+## What is stored
+
+Three tables. Journal fields live **on the shots row**: the relation is one-to-one and every list
+query wants them, so a join would buy nothing but a join.
+
+```
+coffees        name, roaster, origin, process, roast_date, opened_on, archived
+
+shots          sha256 UNIQUE, filename, raw_csv
+               pulled_at, pulled_at_source
+               ended, duration_s, delivered_g, net_g, sample_count, truncated, sim
+               config jsonb, preamble[], header, unknown_columns[], missing_columns[]
+               peak_bar, avg_extract_bar, peak_flow_gs, avg_extract_flow_gs,
+               first_drop_s, preinfusion_s, extract_s, brew_c_mean, brew_c_sd
+               coffee_id, dose_g, grind, grind_note, rating,
+               acidity, bitterness, body, notes, tags[], journaled_at
+
+shot_samples   (shot_id, t_s) PK, phase, the 17 numeric columns, extra jsonb
+```
+
+- **`sha256` is what makes bulk upload safe to repeat.** Drop the same folder in twice and the
+  second run reports duplicates per file rather than doubling the archive. Hashing happens *before*
+  parsing, because the common bulk case is re-dropping a folder that is mostly already here.
+- **`raw_csv` is kept**, ~12 KB a shot, and round-trips byte for byte. Metrics are derived at
+  ingest, so a fix in `metrics.ts` does not reach shots already imported — the stored file is what
+  makes that reversible without asking the operator to re-upload. **Do not drop it to save space.**
+- **Sample columns keep the CSV's own names**, snake_case, from file to row to JSON. Against the
+  style everywhere else in this repo, and deliberately: the alternative is twenty entries of pure
+  restatement and one more place to drift.
+- **`grind` is numeric** so it can be plotted against rating. `grind_note` takes whatever the
+  number cannot carry.
+
+## The screens
+
+Six routes, and the palette is **copied** from `app/src/index.css` — same `--pc-*` tokens, same
+lifted dark values. Copied rather than imported, because these build separately; the reason to
+accept the drift risk is that a curve has to look the same here as it does in the kitchen.
+
+- **Dashboard** — the dial-in loop, below.
+- **Shots** — grouped by day, multi-select up to four, into compare.
+- **Shot** — the full chart, the derived figures, the journal editor, and the machine config that
+  was in force when the shot *started*.
+- **Compare** — two to four shots on one set of axes, **coloured by shot** with the channel as line
+  style, because on that screen the shot is what needs telling apart. An alignment toggle switches
+  between t=0 and first drop: two shots that both took 6 s to first drop but ran 4 s and 9 s of
+  preinfusion are not comparable from zero, and overlaying them that way makes one look slow when
+  it was only started earlier.
+- **Upload** — drag-drop, one file or a folder's worth, with a per-file result.
+- **Coffees** — bags, roast dates, archive.
+
+### The dial-in loop
+
+The homepage's reason to exist. For the bean currently in play it plots **rating against grind**
+and says, in a sentence, whether finer or coarser is winning.
+
+It is deliberately reluctant. It needs **four rated shots and two distinct grinds** before it says
+anything at all; it splits at the median rather than fitting a line through five points; on an odd
+count it leaves the median shot out of both halves so one shot cannot decide the direction; and
+below half a star of separation it reports *no clear direction yet*. **A dashboard that always has
+an opinion is one nobody believes twice**, and a hint that turns out to be noise costs a bag of
+coffee to disprove.
+
+Underneath: a consistency strip over the last 20 shots — shot time, yield, peak pressure and brew
+temperature, each as mean ± σ with a sparkline — and the recent log.
+
+## Security
+
+Tailscale-only, so this is the second lock rather than the only one. It is not decoration: a
+tailnet has other devices, ACLs are easy to get subtly wrong, and `tailscale serve` publishes to
+the whole tailnet by default.
+
+- One shared password from `JOURNAL_PASSWORD`, compared in constant time, exchanged for a signed
+  HTTP-only cookie. No accounts, no user table — there is one person.
+- **Compose publishes to `127.0.0.1` only.** Never `0.0.0.0`. Postgres is not published at all
+  outside the compose network except a loopback port for the host dev loop.
+- `tailscale serve --bg <port>` puts it on the tailnet with a real certificate and no
+  port-forwarding.
+- `PATCH /api/shots/:id` can only write journal fields. A measurement that came out of the machine
+  is not editable.
+
+## Running it
+
+```sh
+cd journal
+cp .env.example .env          # set JOURNAL_PASSWORD and SESSION_SECRET
+docker compose up --build     # the whole thing
+
+bun install && bun run dev    # or: client on :5173, server on :3001
+bun test                      # the parser and the metrics — run it
+bun run check                 # tsc across all three workspaces
+```
+
+Both published ports are configurable (`APP_HOST_PORT`, `DB_HOST_PORT`) because 8080 and 3000 are
+among the most contended ports on any machine running more than one stack, and docker only
+complains at `up`, after the image has built.
+
+**`journal/` is outside `./pc`.** Its own toolchain, its own compose file. Nothing here may ever
+end up in the SPIFFS image, and the machine's partition budget is not this project's concern.
+
+## Unlike `app/`, this has tests
+
+`app/` says typecheck is its only gate, and for a UI driven by hand against a live machine that is
+defensible. It is not defensible here: **a parser bug does not look like a broken screen, it looks
+like a plausible shot with a wrong number in it**, filed away and compared against for years.
+`firmware/host-tests/` is the precedent — pure logic gets tested because pure logic is where the
+silent failures live.
+
+The fixtures are **genuine exports**, not synthesised, which is the point: they carry the negative
+opening weights, the delivered/net divergence and the real 4 Hz cadence a hand-written file would
+tidy away.
+
+> The repo's `.gitignore` has a blanket `*.csv`, so there is an explicit
+> `!journal/server/test/fixtures/*.csv` exception. Without it the fixtures never commit and the
+> suite is green locally and empty on a fresh clone — which is why the first test asserts there
+> are five of them.

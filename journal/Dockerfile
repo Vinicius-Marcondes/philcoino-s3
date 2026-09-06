@@ -24,6 +24,11 @@ ENV NODE_ENV=production
 COPY package.json bun.lock ./
 COPY shared/package.json ./shared/
 COPY server/package.json ./server/
+# client/package.json is copied even though the browser half is already built:
+# the root manifest declares it as a workspace, and bun refuses to resolve a
+# workspace list with a member missing. Only the manifest, never its deps —
+# --filter keeps react and vite out of the runtime image.
+COPY client/package.json ./client/
 RUN bun install --frozen-lockfile --production --filter server --filter shared
 
 COPY shared ./shared

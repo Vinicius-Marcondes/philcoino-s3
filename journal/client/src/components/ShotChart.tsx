@@ -1,0 +1,230 @@
+/* One or more shots on one set of axes.
+ *
+ * Ported from the compare work that was rolled back out of app/ (stash@{0}),
+ * widened from two layers to four, and moved somewhere it cannot cost the
+ * machine a reload. Everything below that is stated as a rule was learned
+ * there or in app/, and the comments say which.
+ *
+ * TWO TRAPS, both of which bit that work and will bite again:
+ *
+ *   1. uPlot matches data columns to series POSITIONALLY. The series array and
+ *      the data array must be built from the same list, in the same order, in
+ *      the same pass — or every trace silently takes another's colour and
+ *      scale, which is a wrong chart that looks entirely plausible.
+ *
+ *   2. An array literal in JSX is a new identity every render. `layers` is a
+ *      rebuild key here, so a caller that inlines it destroys and reconstructs
+ *      the chart on every parent render. Callers memoise.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import uPlot from "uplot";
+import type { ShotSamples } from "shared";
+
+import {
+  BAR_FULL_SCALE,
+  SERIES,
+  SHOT_TOKENS,
+  TEMP_PAD_ABOVE,
+  TEMP_PAD_BELOW,
+  token,
+  type SeriesSpec,
+} from "./series.js";
+
+export interface ChartLayer {
+  /** Stable identity. Changing it rebuilds the chart, so it must not be
+   *  regenerated per render — include anything that genuinely changes the
+   *  shape of the plot (the shot id, the alignment) and nothing else. */
+  key: string;
+  label: string;
+  samples: ShotSamples;
+  /** Seconds to subtract from t_s. Non-zero only when aligning on first drop. */
+  offset: number;
+}
+
+export type ColorBy = "series" | "shot";
+
+interface Props {
+  layers: readonly ChartLayer[];
+  /** Series keys to draw. Switched-off series are NOT handed to uPlot with
+   *  `show: false` — that renders as a greyed legend row, and app/ measured
+   *  nine of those taking more vertical space than the plot. */
+  visible: readonly string[];
+  height: number;
+  colorBy: ColorBy;
+}
+
+interface Trace {
+  spec: SeriesSpec;
+  layer: ChartLayer;
+  layerIndex: number;
+}
+
+/** The one list. Both the series options and the data columns are built from
+ *  it, which is what keeps trap 1 above from happening. */
+function traces(layers: readonly ChartLayer[], visible: readonly string[]): Trace[] {
+  const specs = SERIES.filter((s) => visible.includes(s.key));
+  return layers.flatMap((layer, layerIndex) =>
+    specs.map((spec) => ({ spec, layer, layerIndex })),
+  );
+}
+
+function columnFor(t: Trace): (number | null)[] {
+  const raw = t.layer.samples.columns[t.spec.column] ?? [];
+  const from = t.spec.from;
+  if (from === undefined) return raw;
+  /* A null stays null through the transform. `from` answers what a REAL reading
+   * draws as; handing it a missing one would put it in the position of
+   * inventing something. */
+  return raw.map((v) => (v === null ? null : from(v)));
+}
+
+function buildData(list: Trace[], layers: readonly ChartLayer[]): uPlot.AlignedData {
+  if (layers.length === 0) return [[]];
+
+  const first = layers[0]!;
+  if (layers.length === 1) {
+    /* Single layer: no join, no allocation beyond the columns themselves. */
+    const x = first.samples.t_s.map((t) => t - first.offset);
+    return [x, ...list.map(columnFor)] as uPlot.AlignedData;
+  }
+
+  /* Several shots do not share an x axis — different lengths, and different
+   * offsets once aligned on first drop. uPlot.join outer-joins them onto one
+   * union x, filling the gaps with undefined. That is deliberately NOT null:
+   * uPlot draws a null as a break in the line, which is what a non-reporting
+   * sensor means, while undefined means "this series has no sample here" and is
+   * interpolated over. Confusing the two makes a shorter shot look like a
+   * broken sensor. */
+  const tables = layers.map((layer) => {
+    const mine = list.filter((t) => t.layer === layer);
+    return [layer.samples.t_s.map((t) => t - layer.offset), ...mine.map(columnFor)] as uPlot.AlignedData;
+  });
+  return uPlot.join(tables as uPlot.AlignedData[]);
+}
+
+export function ShotChart({ layers, visible, height, colorBy }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const chart = useRef<uPlot | null>(null);
+  const [width, setWidth] = useState(0);
+  /* Bumped when the OS appearance flips. uPlot reads its colours once at
+   * construction, so the instance is rebuilt rather than mutated — the same
+   * approach app/src/components/ShotChart.tsx takes. */
+  const [theme, setTheme] = useState(0);
+
+  useEffect(() => {
+    const el = box.current;
+    if (el === null) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const w = Math.floor(entry?.contentRect.width ?? 0);
+      if (w > 0) setWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const bump = () => setTheme((n) => n + 1);
+    mq.addEventListener("change", bump);
+    return () => mq.removeEventListener("change", bump);
+  }, []);
+
+  const layerKeys = layers.map((l) => l.key).join("|");
+  const visibleKey = visible.join("|");
+
+  useEffect(() => {
+    const el = box.current;
+    if (el === null || width === 0 || layers.length === 0) return;
+
+    const list = traces(layers, visible);
+    const data = buildData(list, layers);
+
+    const axisColor = token("--pc-dim");
+    const gridColor = token("--pc-line");
+
+    const axis = {
+      stroke: axisColor,
+      grid: { stroke: gridColor, width: 1 },
+      ticks: { stroke: gridColor, width: 1 },
+      font: "11px ui-sans-serif, system-ui, sans-serif",
+    };
+
+    const opts: uPlot.Options = {
+      width,
+      height,
+      /* Off: several shots on one chart is exactly when a shared cursor across
+       * traces of different lengths reads as noise. */
+      cursor: { show: true, y: false },
+      legend: { show: true, live: false },
+      scales: {
+        x: { time: false },
+        /* FIXED. A scale that resizes itself between shots makes two shots
+         * impossible to compare, which on this page is the entire feature. */
+        bar: { range: [0, BAR_FULL_SCALE] },
+        c: {
+          /* Ranged on the brew temperature alone, not on everything sharing the
+           * axis. Handed the min and max across every series on the scale, a
+           * setpoint the boiler is nowhere near drags the axis open until the
+           * real curve is a flat line at the bottom — app/ measured a machine
+           * warming up at 45 °C against a 93 °C target stretching it to 40–95.
+           * The padding is asymmetric so the temperature band sits in the top
+           * quarter, clear of the pressure trace below it. */
+          range: (_u, lo, hi) => [lo - TEMP_PAD_BELOW, hi + TEMP_PAD_ABOVE],
+        },
+        g: { range: (_u, _lo, hi) => [0, Math.max(hi * 1.08, 1)] },
+        pct: { range: [0, 100] },
+      },
+      axes: [
+        { ...axis, label: "seconds", labelSize: 20, labelFont: "11px ui-sans-serif, system-ui, sans-serif" },
+        { ...axis, scale: "bar", side: 3 },
+        { ...axis, scale: "c", side: 1, grid: { show: false } },
+      ],
+      series: [
+        { label: "t" },
+        ...list.map(({ spec, layer, layerIndex }): uPlot.Series => {
+          /* Compare colours by SHOT and distinguishes the channel by dash,
+           * because on that screen the shot is what needs telling apart. A
+           * single shot colours by series, as the machine's chart does. */
+          const stroke =
+            colorBy === "shot"
+              ? token(SHOT_TOKENS[layerIndex % SHOT_TOKENS.length]!)
+              : token(spec.token);
+          return {
+            label: layers.length > 1 ? `${spec.label} · ${layer.label}` : spec.label,
+            scale: spec.scale,
+            stroke,
+            width: spec.dash === undefined ? 1.5 : 1,
+            dash: spec.dash === undefined ? undefined : [...spec.dash],
+            /* A null is a gap, not a fall to zero. An idle machine also reads
+             * 0 bar and the two must not look the same. */
+            spanGaps: false,
+            points: { show: false },
+          };
+        }),
+      ],
+    };
+
+    const u = new uPlot(opts, data, el);
+    chart.current = u;
+    return () => {
+      u.destroy();
+      chart.current = null;
+    };
+    /* layerKeys and visibleKey stand in for the arrays, whose identity churns.
+     * eslint-disable is not needed because they ARE the deps that matter. */
+  }, [width, height, layerKeys, visibleKey, colorBy, theme, layers, visible]);
+
+  return (
+    <div ref={box} className="w-full" style={{ minHeight: height }}>
+      {layers.length === 0 && (
+        <div
+          className="flex items-center justify-center text-sm text-dim"
+          style={{ height }}
+        >
+          nothing selected
+        </div>
+      )}
+    </div>
+  );
+}

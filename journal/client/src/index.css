@@ -1,0 +1,169 @@
+@import "tailwindcss";
+
+/* The palette, COPIED from app/src/index.css rather than imported.
+ *
+ * These two projects build separately and always will — journal/AGENTS.md
+ * explains why that boundary is absolute — so this is a copy with all the drift
+ * risk a copy carries. It is worth it for one reason: a shot curve has to look
+ * the same here as it does on the machine. Comparing a trace on this page
+ * against one remembered from the kitchen is the whole point, and a different
+ * blue would quietly break it.
+ *
+ * If you change a colour, change it in both files.
+ *
+ * What is NOT copied is the sizing. app/ is a control panel glanced at while
+ * standing up with a cup in the other hand, so its type is deliberately large.
+ * This is a desk tool read sitting down, and it can be denser.
+ */
+
+@theme inline {
+  --color-bg: var(--pc-bg);
+  --color-card: var(--pc-card);
+  --color-line: var(--pc-line);
+  --color-text: var(--pc-text);
+  --color-dim: var(--pc-dim);
+  --color-accent: var(--pc-accent);
+
+  /* Shared across themes on purpose, as in app/: green/amber/red mean the same
+   * thing in both, and re-tinting them per theme makes them harder to learn. */
+  --color-ok: #35b37e;
+  --color-warn: #e0a030;
+  --color-bad: #e0533d;
+
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+}
+
+/* The chart series colours. Read from JS by NAME through getComputedStyle,
+ * because uPlot strokes a canvas and a canvas cannot be given a class — the one
+ * sanctioned exception to "no colour in a .ts file", same as in app/. Kept out
+ * of @theme inline because nothing generates a utility class from them. */
+:root {
+  --pc-chart-pressure: #0a6cd8;
+  --pc-chart-flow: #2a9d5c;
+  --pc-chart-pumpflow: #0f9aa8;
+  --pc-chart-weight: #7a4fd0;
+  --pc-chart-temp: #e05a1e;
+  --pc-chart-pump: #8a8a95;
+  --pc-chart-heater: #c98a12;
+
+  /* Compare assigns one of these per SHOT, by position, so four traces of the
+   * same series stay apart. Distinct from the series hues above: on the compare
+   * screen the shot is what needs telling apart, not the channel. */
+  --pc-shot-1: #0a6cd8;
+  --pc-shot-2: #e05a1e;
+  --pc-shot-3: #2a9d5c;
+  --pc-shot-4: #7a4fd0;
+}
+
+:root {
+  --pc-bg: #f6f6f8;
+  --pc-card: #ffffff;
+  --pc-line: #e2e2e8;
+  --pc-text: #16161a;
+  --pc-dim: #6c6c78;
+  --pc-accent: #0a6cd8;
+}
+
+/* Follows the OS, no toggle — the same call app/ makes, and for a tool used in
+ * the same two rooms it should agree. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --pc-bg: #101012;
+    --pc-card: #1a1a1e;
+    --pc-line: #2a2a30;
+    --pc-text: #f2f2f5;
+    --pc-dim: #8a8a95;
+    --pc-accent: #4ea1ff;
+
+    /* Lifted, not inverted. The same hues against #1a1a1e need more lightness
+     * to carry as a thin line. */
+    --pc-chart-pressure: #4ea1ff;
+    --pc-chart-flow: #45c98a;
+    --pc-chart-pumpflow: #35c2d4;
+    --pc-chart-weight: #a98bff;
+    --pc-chart-temp: #ff8a4d;
+    --pc-chart-pump: #8a8a95;
+    --pc-chart-heater: #e8b040;
+
+    --pc-shot-1: #4ea1ff;
+    --pc-shot-2: #ff8a4d;
+    --pc-shot-3: #45c98a;
+    --pc-shot-4: #a98bff;
+  }
+}
+
+/* uPlot hard-codes a slate crosshair and a black drag-select, neither reachable
+ * through its options and both wrong in dark mode. Overriding them here keeps
+ * the rule that every colour lives in this file. Unlayered, so it wins over
+ * Tailwind's layered utilities without !important. */
+.u-cursor-x,
+.u-cursor-y {
+  border-color: var(--pc-dim);
+}
+
+.u-select {
+  background: color-mix(in srgb, var(--pc-accent) 14%, transparent);
+}
+
+/* The legend, compacted. uPlot ships it at 14px with line-height 1.5 and 4px of
+ * padding per cell; app/ measured that wrapping nine series to five rows on a
+ * phone. Less critical on a desk, but nine series is still nine. */
+.uplot {
+  line-height: 1.3;
+  font-family: inherit;
+}
+
+.u-legend {
+  font-size: 11px;
+  color: var(--pc-dim);
+}
+
+.u-legend th {
+  font-weight: 500;
+}
+
+.u-series > * {
+  padding: 1px 3px;
+}
+
+.u-inline tr {
+  margin-right: 8px;
+}
+
+.u-legend .u-marker {
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 3px;
+}
+
+@layer base {
+  body {
+    background-color: var(--pc-bg);
+    color: var(--pc-text);
+    font-feature-settings: "tnum" 1;
+  }
+
+  /* Figures line up in columns. Almost every number on this page sits in a
+   * table or a stat row next to another number, and proportional digits make
+   * two weights of different width look like different magnitudes. */
+  table,
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    user-select: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--pc-accent);
+    outline-offset: 2px;
+  }
+
+  ::placeholder {
+    color: var(--pc-dim);
+    opacity: 0.7;
+  }
+}

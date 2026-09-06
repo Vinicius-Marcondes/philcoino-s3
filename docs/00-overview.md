@@ -25,6 +25,12 @@ No authentication, no TLS, no OTA, no cloud, no user accounts, no shot history, 
 build. One machine, one person, one Wi-Fi network. Every one of these is a thing the previous
 version of this project grew and then had to carry.
 
+> **"No shot history" means the MACHINE keeps none**, and that qualifier is now load-bearing.
+> `journal/` is a separate stack on a separate host that reads the CSVs the operator downloads —
+> see [07-journal](07-journal.md). The machine still stores nothing, offers no list, and cannot be
+> asked for a shot it has already pulled. It does not know that project exists.
+
+
 ## System shape
 
 ```
@@ -99,5 +105,8 @@ contract, and `app/src/api/types.ts` is hand-synced to it.
 Building or flashing anything: `./pc help` at the repo root.
 
 Working on control behaviour: [05-control](05-control.md).
+
+Working on the shot journal — the separate analysis stack in `journal/`, which is not part of
+the machine and must never talk to it: [07-journal](07-journal.md).
 
 Deciding what to build next: [06-roadmap](06-roadmap.md).

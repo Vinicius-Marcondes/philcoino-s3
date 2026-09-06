@@ -22,7 +22,7 @@ services:
     # this. On the VPS it stays loopback: nothing about this stack should be
     # reachable except through `tailscale serve`.
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
     healthcheck:
       # The app runs migrations on boot, so it must not start against a
       # postgres that is still initialising — `depends_on` alone only waits for
@@ -44,11 +44,15 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    # NEVER 0.0.0.0. The only intended route in is `tailscale serve --bg 8080`,
-    # which reaches this on loopback. Publishing wider puts an archive with one
-    # shared password on the public internet.
+    # NEVER 0.0.0.0. The only intended route in is `tailscale serve`, which
+    # reaches this on loopback. Publishing wider puts an archive with one shared
+    # password on the public internet.
+    #
+    # The host port is configurable because 8080 is one of the most contended
+    # ports on any machine that runs more than one stack — and docker's failure
+    # is "port is already allocated" at `up` time, after the image has built.
     ports:
-      - "127.0.0.1:8080:3000"
+      - "127.0.0.1:${APP_HOST_PORT:-8080}:3000"
 
 volumes:
   pgdata:

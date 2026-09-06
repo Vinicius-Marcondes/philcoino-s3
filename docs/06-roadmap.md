@@ -830,6 +830,73 @@ of the web partition; a 38 s shot exports as about 18 KB.
 
 ---
 
+## M15 — Compare two shots in `app/` ❌ withdrawn
+
+A fourth `/graph` tab that opened one or two saved CSVs and drew them on one set of axes. Written,
+headlessly verified, never rendered in a browser, and **rolled back to `stash@{0}`** after the
+machine's HTTP server became unstable during the work.
+
+Worth recording precisely what that means, because the obvious reading is wrong. **The stash
+touches `app/` and two docs only — no firmware, no C, no wire-format change** — and `/graph`
+issues no network request at all. It cannot have changed server behaviour. What it was is the
+*occasion*: a large browser-unverified feature meant many flash-and-reload cycles, against a
+socket pool this document already records wedging under exactly that treatment in M13.
+
+So the feature was not wrong, the venue was. **The reasoning that killed it is the same reasoning
+in M14's opening**: nothing on the networking side may cost the control path, and a chart being
+tuned by reload is a cost the machine should never have been asked to carry. It came back as M16,
+somewhere it cannot.
+
+The stash is source material rather than dead work — its parser, its `ChartLayer` seam, its
+resize hook and its drag-drop card all crossed over. **Drop it once M16 has been used in anger.**
+
+---
+
+## M16 — The shot journal (built, not yet deployed)
+
+A standalone Bun/Hono + Postgres + React stack in `journal/`, in Docker on a VPS behind Tailscale.
+It reads the CSVs `save CSV` writes, keeps them, and records what the machine cannot see: which
+bean, how fine, how much, and what it tasted like. Full design in
+[07-journal](07-journal.md).
+
+**Grind and taste decide a shot and neither is on the wire.** That is the whole argument for the
+project, and also the argument for why it cannot be a feature of the machine's UI: it is not
+telemetry, it is the operator's own notes, and it has to outlive a page load.
+
+- [x] `shared/` — a **lenient** CSV reader, deliberately diverging from the strict one in
+      `app/src/shotCsvImport.ts`. That one is right to refuse a header it does not recognise; an
+      archive spanning years of firmware builds is the opposite case, and under a strict match the
+      day a column is added is the day every stored file stops being re-readable.
+- [x] Ingest deduped on a content hash, so re-dropping a folder is the normal way to catch up.
+      `raw_csv` kept verbatim and round-tripping byte for byte, which is what makes a metrics fix
+      re-derivable instead of a re-upload.
+- [x] Dashboard, shots, shot detail with the journal editor, compare, upload, coffees.
+- [x] 39 tests against **five genuine exports**, and the whole compose stack driven end to end.
+- [ ] **Deployed to the VPS**, and **looked at in a browser** — every screen is verified through
+      its API and by `tsc`, and by nothing else.
+
+### Two things measured rather than assumed
+
+**First drop is the sustained crossing of 0.5 g.** The first implementation tested sample by
+sample and reported first drop at 0.50 s on `shot-2026-09-06-1046`, whose net weight spikes to
+1.21 g inside the first second — the portafilter settling against the cell — and then decays back
+to 0.38. A disturbance decays; coffee does not.
+
+**Four of the five real fixtures ran with preinfusion off**, so `preinfusion_s = 0` is a genuine
+reading and not a parse failure. Worth knowing before someone fixes it.
+
+### The dial-in hint refuses to guess
+
+It needs four rated shots and two distinct grinds before it says anything, splits at the median
+rather than fitting a line through five points, leaves the median shot out of both halves so one
+shot cannot decide the direction, and reports *no clear direction* below half a star. A dashboard
+that always has an opinion is one nobody believes twice.
+
+**Done when** it is running on the VPS, reachable over the tailnet, and a week of shots has gone
+into it by hand.
+
+---
+
 ## Deliberately not on this roadmap
 
 Authentication, TLS, shot history, cloud sync, an Android build, flow sensing, a group-head
@@ -853,6 +920,22 @@ thermocouple, profile sharing.
 > What would cross the line is the machine keeping the file, an endpoint that lists past shots, or
 > the browser persisting one across a reload. None of those is here, and the same argument has to
 > be made again before any of them is.
+>
+> **A file that goes somewhere and stays there — M16, and here is that argument.** `journal/` is a
+> separate stack on a separate host that reads the downloaded CSVs and keeps them for years. It
+> looks like the thing this non-goal forbids and it is not, because the non-goal is about **the
+> system on the machine** carrying history. The machine still stores nothing, still offers no
+> endpoint, still has no list, and still cannot be asked for a shot it has already pulled — it has
+> no idea the journal exists, holds no address for it, and nothing was added to the firmware or to
+> `app/` to make it possible. What the operator does with a file after it reaches their downloads
+> folder was never in scope for a rule about the ESP32, any more than a screenshot was.
+>
+> **What would still cross the line**, unchanged: the machine keeping the file, a machine endpoint
+> that lists past shots, or `app/` persisting one across a reload. And one addition — **the
+> integration M16 leaves for later may only run one way.** `app/` may POST its finished buffer out
+> to the journal; the machine may not grow an endpoint the journal pulls from. The first adds no
+> store, no list and nothing that survives a reload, which is the same argument `save CSV` made.
+> The second is the line, and needs its own argument here before anyone writes it.
 
 > **Pressure sensing came off this list** once a transducer was actually on hand — see M8, and
 > **OTA came off it** once the machine was in daily use and the walk to the bench had become the

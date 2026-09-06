@@ -46,6 +46,30 @@ machine acts on goes through `/api/config`; anything only this browser cares abo
 app's `src/api/types.ts` and the C serialiser in `firmware/components/api/json.c`. Change one,
 change all three, in the same commit. There is no codegen.
 
+`journal/` does **not** make that four and must never be allowed to: it consumes the CSV file
+format, not the wire format, and it is forbidden from importing anything under `src/` or calling
+the machine at all. See `journal/AGENTS.md`.
+
+## `shotCsv.ts` now has a reader, in another project
+
+**`LOG_COLUMNS` is no longer written for this tab alone.** `journal/shared/src/columns.ts` reads
+these files back and keeps them for years — `docs/07-journal.md` explains why that does not cross
+the "no shot history" non-goal, and `docs/06-roadmap.md` carries the argument next to the non-goal
+itself.
+
+What it means for edits here:
+
+- **Adding a column is free.** That reader resolves columns by NAME and keeps ones it has never
+  heard of, precisely so this file can grow without a coordinated release.
+- **RENAMING a column, or changing its units, is not.** A rename reads over there as one column
+  vanishing and another appearing; a unit change reads as nothing at all, and silently rescales
+  every chart drawn from every file ever exported. Neither is detectable from the reading side.
+  **Change `journal/shared/src/columns.ts` in the same commit**, and check
+  `journal/shared/test/` still passes against the fixtures.
+- The distinction between `SERIES` and `LOG_COLUMNS` below is now mirrored over there as well —
+  `columns.ts` records, `client/src/components/series.ts` draws. Do not collapse it in either
+  place.
+
 ## Things that are load-bearing, not cosmetic
 
 - **`Field` in `screens/Settings.tsx` is memoised and commits on BLUR, not per keystroke.** Both

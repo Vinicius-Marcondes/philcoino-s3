@@ -70,7 +70,15 @@ These are all silent failures. Each one cost real debugging; none is theoretical
 `firmware/components/api/json.c` serialises it; `app/src/api/types.ts` types it. Change one,
 change all three, in the same commit. There is no codegen. **Do not add a fourth** — in
 particular, do not write a second UI, and do not reintroduce React Native to get one
-(see `app/AGENTS.md`).
+(see `app/AGENTS.md`). `journal/` does not count and must never start to: it reads the CSV file
+format, not the wire format, and importing `app/src/api/types.ts` there would make it four.
+
+**The shot CSV is now a contract too, with two implementations.** `app/src/shotCsv.ts` writes it
+and `journal/shared/src/columns.ts` reads it, in two projects that build separately. The reader is
+deliberately lenient — it resolves columns by name and keeps ones it does not know — so **adding**
+a column is safe and needs no coordination. **Renaming a column, or changing its units, is not**:
+a rename reads as one column vanishing and another appearing, a unit change reads as nothing at
+all, and neither is detectable from the reading side. That edit touches both, in the same commit.
 
 **`sdkconfig.defaults` only applies to symbols not already in `sdkconfig`.** A misspelled symbol
 is ignored outright, and a symbol the generated `sdkconfig` already sets explicitly will *not*
@@ -118,8 +126,18 @@ firmware/       ESP-IDF v6.0.2, C. components/{api,machine,store,philcoino_hal}
   host-tests/   native ctest suite for the pure logic — run it, it catches real bugs
   web/          built web UI, gitignored except .gitkeep (CMake needs the dir)
 app/            the web client — React + Vite + Tailwind. See app/AGENTS.md
+journal/        the shot journal — a SEPARATE stack, not part of the machine.
+                Bun/Hono + Postgres + React in Docker. See journal/AGENTS.md
 scripts/        build-web.sh, with-idf.sh, smoke-test.sh, bench harnesses
 ```
+
+**`journal/` is outside `./pc` and outside the machine.** Its own toolchain, its own compose file,
+its own dependency list; nothing in it may ever end up in the SPIFFS image. It reads the CSVs
+`app/` writes and **never talks to the machine** — no import from `app/src`, no call to the REST
+API or the WebSocket. `docs/07-journal.md` makes the argument for why that keeps the "no shot
+history" non-goal intact; `journal/AGENTS.md` carries the rules. If you are working on the
+firmware or the client, that directory is not your concern and changing it is not part of your
+change.
 
 ## Conventions
 
