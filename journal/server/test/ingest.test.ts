@@ -1,0 +1,158 @@
+/* Ingest against a real Postgres.
+ *
+ * Needs `docker compose up -d db`. Not mocked: the things worth testing here
+ * are the unique constraint, the transaction and the columnar-to-rows pivot,
+ * and a fake database has opinions about none of them.
+ */
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { eq, sql } from "drizzle-orm";
+
+import { db } from "../src/db.js";
+import { shots, shotSamples } from "../src/schema.js";
+import { ingestFile } from "../src/ingest.js";
+
+const DIR = join(import.meta.dir, "fixtures");
+const FILES = readdirSync(DIR).filter((f) => f.endsWith(".csv")).sort();
+const read = (f: string) => readFileSync(join(DIR, f), "utf8");
+
+async function wipe() {
+  await db.delete(shotSamples);
+  await db.delete(shots);
+}
+
+beforeAll(wipe);
+afterAll(wipe);
+
+describe("ingest", () => {
+  test("all five real exports import", async () => {
+    for (const f of FILES) {
+      const r = await ingestFile({ filename: f, text: read(f) });
+      expect(r.outcome, `${f}: ${r.message}`).toBe("imported");
+      expect(r.id).not.toBeNull();
+      expect(r.warnings).toEqual([]);
+    }
+    const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(shots);
+    expect(row!.n).toBe(5);
+  });
+
+  test("uploading the same folder again is five duplicates, not five more shots", async () => {
+    for (const f of FILES) {
+      const r = await ingestFile({ filename: f, text: read(f) });
+      expect(r.outcome).toBe("duplicate");
+      expect(r.id).not.toBeNull();
+    }
+    const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(shots);
+    expect(row!.n).toBe(5);
+  });
+
+  test("samples land, one row per sample, with the file's own values", async () => {
+    const f = "shot-2026-09-06-1637-19s-15.3g-target.csv";
+    const [shot] = await db.select().from(shots).where(eq(shots.filename, f));
+    expect(shot!.sampleCount).toBe(76);
+
+    const rows = await db
+      .select()
+      .from(shotSamples)
+      .where(eq(shotSamples.shot_id, shot!.id))
+      .orderBy(shotSamples.t_s);
+    expect(rows.length).toBe(76);
+
+    const first = rows[0]!;
+    expect(first.t_s).toBe(0);
+    expect(first.phase).toBe("preinfusion");
+    expect(first.t_ms).toBe(150112);
+    expect(first.brew_c).toBeCloseTo(94.75, 2);
+    /* The wire's duty, not a percentage. */
+    expect(first.heater).toBe(0);
+    expect(rows[1]!.weight_g).toBeCloseTo(-0.03, 2);
+  });
+
+  test("the preamble, the metrics and the date are all stored", async () => {
+    const f = "shot-2026-09-06-1637-19s-15.3g-target.csv";
+    const [shot] = await db.select().from(shots).where(eq(shots.filename, f));
+    expect(shot!.ended).toBe("target");
+    expect(shot!.netG).toBeCloseTo(15.26, 2);
+    expect(shot!.deliveredG).toBeCloseTo(30.21, 2);
+    expect(shot!.sim).toBe(false);
+    expect(shot!.truncated).toBe(false);
+    expect(shot!.config).toMatchObject({ brew_setpoint_c: "94.0" });
+    expect(shot!.header).toStartWith("t_s,phase,pressure_bar");
+    expect(shot!.firstDropS).toBe(11.5);
+    expect(shot!.preinfusionS).toBe(9);
+
+    /* From the filename, and it says so. */
+    expect(shot!.pulledAtSource).toBe("filename");
+    expect(shot!.pulledAt!.getFullYear()).toBe(2026);
+    expect(shot!.pulledAt!.getHours()).toBe(16);
+  });
+
+  test("raw_csv round-trips byte for byte", async () => {
+    for (const f of FILES) {
+      const [shot] = await db.select().from(shots).where(eq(shots.filename, f));
+      expect(shot!.rawCsv).toBe(read(f));
+    }
+  });
+
+  test("a renamed file falls back to mtime and SAYS SO", async () => {
+    const mtime = new Date(2020, 0, 2, 3, 4);
+    const r = await ingestFile({
+      filename: "my-best-shot-ever.csv",
+      text: read(FILES[0]!),
+      mtime,
+    });
+    /* Same bytes as an already-imported file, so this is a duplicate — which is
+     * itself the right answer, and proves the hash is over content and not the
+     * name. */
+    expect(r.outcome).toBe("duplicate");
+
+    /* Now with content nothing has seen. */
+    const altered = read(FILES[0]!).replace("# philcoino", "# philcoino (copy)");
+    const r2 = await ingestFile({ filename: "renamed.csv", text: altered, mtime });
+    expect(r2.outcome).toBe("imported");
+    const [shot] = await db.select().from(shots).where(eq(shots.filename, "renamed.csv"));
+    expect(shot!.pulledAtSource).toBe("mtime");
+    expect(shot!.pulledAt!.getFullYear()).toBe(2020);
+    expect(shot!.warnings!.join(" ")).toContain("modified time");
+  });
+
+  test("a file that is not a shot export is an error, not a crash", async () => {
+    const r = await ingestFile({ filename: "budget.csv", text: "a,b\n1,2\n" });
+    expect(r.outcome).toBe("error");
+    expect(r.message).toContain("t_s");
+    expect(r.id).toBeNull();
+  });
+
+  test("an unknown column survives into extra", async () => {
+    const text = read(FILES[0]!)
+      .split("\n")
+      .map((l, i, all) => {
+        const h = all.findIndex((x) => !x.startsWith("#"));
+        if (l === "" || l.startsWith("#")) return l;
+        return i === h ? `${l},group_c` : `${l},93.5`;
+      })
+      .join("\n");
+    const r = await ingestFile({ filename: "future-build.csv", text });
+    expect(r.outcome).toBe("imported");
+    const [shot] = await db.select().from(shots).where(eq(shots.id, r.id!));
+    expect(shot!.unknownColumns).toEqual(["group_c"]);
+    const rows = await db
+      .select()
+      .from(shotSamples)
+      .where(eq(shotSamples.shot_id, r.id!))
+      .limit(1);
+    expect(rows[0]!.extra).toEqual({ group_c: 93.5 });
+  });
+
+  test("deleting a shot takes its samples with it", async () => {
+    const [shot] = await db.select().from(shots).where(eq(shots.filename, "renamed.csv"));
+    await db.delete(shots).where(eq(shots.id, shot!.id));
+    const rows = await db
+      .select()
+      .from(shotSamples)
+      .where(eq(shotSamples.shot_id, shot!.id));
+    expect(rows.length).toBe(0);
+  });
+});

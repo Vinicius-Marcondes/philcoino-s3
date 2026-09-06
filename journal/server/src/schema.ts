@@ -1,0 +1,167 @@
+/* The archive.
+ *
+ * Three tables. Journal fields live ON the shots row rather than in a side
+ * table: the relation is one-to-one and every list query wants them, so a join
+ * would buy nothing but a join.
+ */
+
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  real,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const coffees = pgTable("coffees", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  roaster: text("roaster"),
+  origin: text("origin"),
+  process: text("process"),
+  /* A date, not a timestamp — nobody records the hour a bag was roasted, and a
+   * timestamp would invent a midnight and then render it. */
+  roastDate: text("roast_date"),
+  openedOn: text("opened_on"),
+  notes: text("notes"),
+  archived: boolean("archived").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const shots = pgTable(
+  "shots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+
+    /* Content hash of the file exactly as uploaded. UNIQUE, and that is what
+     * makes bulk upload safe to repeat: drop the same folder in twice and the
+     * second run reports duplicates rather than doubling the archive. */
+    sha256: text("sha256").notNull().unique(),
+    filename: text("filename").notNull(),
+
+    /* The file, verbatim. ~12 KB a shot, and it is the source of truth: every
+     * derived column below can be rebuilt from it by `bun run reingest` after a
+     * parser or metrics fix, without asking the operator to re-upload. Do not
+     * drop this to save space. */
+    rawCsv: text("raw_csv").notNull(),
+
+    /* THE FILENAME IS THE ONLY CLOCK. Nothing inside a philcoino export says
+     * when it was pulled — t_ms is milliseconds since boot. `pulledAtSource`
+     * records where this came from, because an mtime presented as a pull time
+     * is a lie that cannot be seen on a time axis. */
+    pulledAt: timestamp("pulled_at", { withTimezone: true }),
+    pulledAtSource: text("pulled_at_source"),
+
+    // ---- from the preamble ----
+    ended: text("ended"),
+    durationS: real("duration_s"),
+    deliveredG: real("delivered_g"),
+    netG: real("net_g"),
+    sampleCount: integer("sample_count").notNull(),
+    truncated: boolean("truncated").notNull().default(false),
+    sim: boolean("sim").notNull().default(false),
+    /* The config in force when the shot STARTED, captured by the writer on the
+     * start edge rather than read at export time. Kept as jsonb rather than
+     * columns: this build must not have an opinion about which config fields
+     * exist, or a firmware that adds one silently drops it. */
+    config: jsonb("config").$type<Record<string, string> | null>(),
+    preamble: text("preamble").array(),
+    /* The header row verbatim. Identifies the writing build more precisely than
+     * anything else in the file. */
+    header: text("header"),
+    unknownColumns: text("unknown_columns").array(),
+    missingColumns: text("missing_columns").array(),
+    warnings: text("warnings").array(),
+
+    // ---- derived at ingest, see shared/src/metrics.ts ----
+    peakBar: real("peak_bar"),
+    avgExtractBar: real("avg_extract_bar"),
+    peakFlowGs: real("peak_flow_gs"),
+    avgExtractFlowGs: real("avg_extract_flow_gs"),
+    firstDropS: real("first_drop_s"),
+    preinfusionS: real("preinfusion_s"),
+    extractS: real("extract_s"),
+    brewCMean: real("brew_c_mean"),
+    brewCSd: real("brew_c_sd"),
+
+    // ---- the journal: what the machine cannot know ----
+    coffeeId: uuid("coffee_id").references(() => coffees.id, { onDelete: "set null" }),
+    doseG: real("dose_g"),
+    /* Numeric so it can be plotted against rating on the dashboard — that
+     * scatter is the entire dial-in loop and free text cannot carry it. */
+    grind: real("grind"),
+    grindNote: text("grind_note"),
+    rating: smallint("rating"),
+    acidity: smallint("acidity"),
+    bitterness: smallint("bitterness"),
+    body: smallint("body"),
+    notes: text("notes"),
+    tags: text("tags").array(),
+    journaledAt: timestamp("journaled_at", { withTimezone: true }),
+
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("shots_pulled_at_idx").on(t.pulledAt),
+    index("shots_coffee_idx").on(t.coffeeId),
+  ],
+);
+
+/* One row per sample, ~90–400 per shot at the 4 Hz the snapshot actually moves
+ * at. A few thousand shots is a few hundred thousand rows, which is nothing for
+ * Postgres and stays queryable — the reason to prefer this over packing each
+ * channel into an array column on the shot.
+ *
+ * THE TS PROPERTY NAMES ARE snake_case ON PURPOSE, which is not this repo's
+ * style anywhere else. They are the CSV headers, unchanged, all the way from
+ * the file through the row to the JSON the chart reads. The alternative is a
+ * camelCase property per column and a header-to-property map to go with it,
+ * which is twenty entries of pure restatement and one more place for a column
+ * to drift out of step. The parser already emits columnar data keyed by header,
+ * so this way a sample row is built by looking each header up in one object.
+ *
+ * Every value is nullable and means it: an empty field in the file is a sensor
+ * that was not reporting, and 0 bar is a legitimate reading on an idle machine.
+ */
+export const shotSamples = pgTable(
+  "shot_samples",
+  {
+    shot_id: uuid("shot_id")
+      .notNull()
+      .references(() => shots.id, { onDelete: "cascade" }),
+    t_s: real("t_s").notNull(),
+    phase: text("phase"),
+    pressure_bar: real("pressure_bar"),
+    pressure_target_bar: real("pressure_target_bar"),
+    brew_c: real("brew_c"),
+    setpoint_c: real("setpoint_c"),
+    brew_raw_c: real("brew_raw_c"),
+    steam_c: real("steam_c"),
+    weight_g: real("weight_g"),
+    delivered_g: real("delivered_g"),
+    net_g: real("net_g"),
+    flow_gs: real("flow_gs"),
+    flow_gs_ema: real("flow_gs_ema"),
+    pump_flow_mls: real("pump_flow_mls"),
+    pump_pct: real("pump_pct"),
+    /* 0.0-1.0, the wire's duty. NOT a percentage - only the chart scales it. */
+    heater: real("heater"),
+    pressure_mv: real("pressure_mv"),
+    disturbed: smallint("disturbed"),
+    /* Milliseconds since boot. bigint because an espresso controller left on
+     * for 25 days passes 2^31 ms, and an overflow there would be silent. */
+    t_ms: bigint("t_ms", { mode: "number" }),
+    /* Columns this build has never heard of, kept rather than dropped. A future
+     * firmware column lands here and columns.ts can learn about it later
+     * without a re-upload. */
+    extra: jsonb("extra").$type<Record<string, number | string | null> | null>(),
+  },
+  (t) => [primaryKey({ columns: [t.shot_id, t.t_s] })],
+);

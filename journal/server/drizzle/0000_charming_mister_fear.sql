@@ -1,0 +1,86 @@
+CREATE TABLE "coffees" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"name" text NOT NULL,
+	"roaster" text,
+	"origin" text,
+	"process" text,
+	"roast_date" text,
+	"opened_on" text,
+	"notes" text,
+	"archived" boolean DEFAULT false NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "shot_samples" (
+	"shot_id" uuid NOT NULL,
+	"t_s" real NOT NULL,
+	"phase" text,
+	"pressure_bar" real,
+	"pressure_target_bar" real,
+	"brew_c" real,
+	"setpoint_c" real,
+	"brew_raw_c" real,
+	"steam_c" real,
+	"weight_g" real,
+	"delivered_g" real,
+	"net_g" real,
+	"flow_gs" real,
+	"flow_gs_ema" real,
+	"pump_flow_mls" real,
+	"pump_pct" real,
+	"heater" real,
+	"pressure_mv" real,
+	"disturbed" smallint,
+	"t_ms" bigint,
+	"extra" jsonb,
+	CONSTRAINT "shot_samples_shot_id_t_s_pk" PRIMARY KEY("shot_id","t_s")
+);
+--> statement-breakpoint
+CREATE TABLE "shots" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"sha256" text NOT NULL,
+	"filename" text NOT NULL,
+	"raw_csv" text NOT NULL,
+	"pulled_at" timestamp with time zone,
+	"pulled_at_source" text,
+	"ended" text,
+	"duration_s" real,
+	"delivered_g" real,
+	"net_g" real,
+	"sample_count" integer NOT NULL,
+	"truncated" boolean DEFAULT false NOT NULL,
+	"sim" boolean DEFAULT false NOT NULL,
+	"config" jsonb,
+	"preamble" text[],
+	"header" text,
+	"unknown_columns" text[],
+	"missing_columns" text[],
+	"warnings" text[],
+	"peak_bar" real,
+	"avg_extract_bar" real,
+	"peak_flow_gs" real,
+	"avg_extract_flow_gs" real,
+	"first_drop_s" real,
+	"preinfusion_s" real,
+	"extract_s" real,
+	"brew_c_mean" real,
+	"brew_c_sd" real,
+	"coffee_id" uuid,
+	"dose_g" real,
+	"grind" real,
+	"grind_note" text,
+	"rating" smallint,
+	"acidity" smallint,
+	"bitterness" smallint,
+	"body" smallint,
+	"notes" text,
+	"tags" text[],
+	"journaled_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "shots_sha256_unique" UNIQUE("sha256")
+);
+--> statement-breakpoint
+ALTER TABLE "shot_samples" ADD CONSTRAINT "shot_samples_shot_id_shots_id_fk" FOREIGN KEY ("shot_id") REFERENCES "public"."shots"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "shots" ADD CONSTRAINT "shots_coffee_id_coffees_id_fk" FOREIGN KEY ("coffee_id") REFERENCES "public"."coffees"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "shots_pulled_at_idx" ON "shots" USING btree ("pulled_at");--> statement-breakpoint
+CREATE INDEX "shots_coffee_idx" ON "shots" USING btree ("coffee_id");

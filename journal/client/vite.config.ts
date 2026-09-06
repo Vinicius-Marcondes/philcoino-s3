@@ -12,11 +12,16 @@ import tailwindcss from "@tailwindcss/vite";
  * there is no WebSocket. One proxy rule, no exceptions — and in production
  * there is no proxy at all, because Hono serves this bundle itself from the
  * same origin. */
+/* Kept in step with the server's own PORT so the two cannot disagree — a proxy
+ * pointed at a port nothing is serving fails as an empty response body, which
+ * looks like a broken API rather than a misconfigured dev server. */
+const SERVER_PORT = process.env["PORT"] ?? "3001";
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    proxy: { "/api": { target: "http://localhost:3000", changeOrigin: true } },
+    proxy: { "/api": { target: `http://localhost:${SERVER_PORT}`, changeOrigin: true } },
   },
   build: { outDir: "dist", emptyOutDir: true },
 });

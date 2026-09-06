@@ -1,0 +1,54 @@
+# The whole thing: one app container and one database.
+#
+# Two rather than three. Hono serves the built SPA itself alongside /api, so
+# there is no nginx, no CORS, and no second origin for the session cookie to be
+# wrong about. bhvr's client/server split stays where it belongs — in the
+# source — and only the runtime merges.
+
+name: philcoino-journal
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-journal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-journal}
+      POSTGRES_DB: ${POSTGRES_DB:-journal}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Loopback only, and only so `bun run dev` on the host can reach it. The app
+    # container talks to `db:5432` over the compose network and does not use
+    # this. On the VPS it stays loopback: nothing about this stack should be
+    # reachable except through `tailscale serve`.
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # The app runs migrations on boot, so it must not start against a
+      # postgres that is still initialising — `depends_on` alone only waits for
+      # the container, not for the server inside it.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-journal} -d ${POSTGRES_DB:-journal}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build:
+      context: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-journal}:${POSTGRES_PASSWORD:-journal}@db:5432/${POSTGRES_DB:-journal}
+      JOURNAL_PASSWORD: ${JOURNAL_PASSWORD:?set JOURNAL_PASSWORD in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      PORT: "3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    # NEVER 0.0.0.0. The only intended route in is `tailscale serve --bg 8080`,
+    # which reaches this on loopback. Publishing wider puts an archive with one
+    # shared password on the public internet.
+    ports:
+      - "127.0.0.1:8080:3000"
+
+volumes:
+  pgdata:
