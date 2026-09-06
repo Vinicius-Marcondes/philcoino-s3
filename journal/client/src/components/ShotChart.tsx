@@ -21,6 +21,8 @@ import { useEffect, useRef, useState } from "react";
 import uPlot from "uplot";
 import type { ShotSamples } from "shared";
 
+import { tooltipPlugin, type TipSeries } from "./chartTooltip.js";
+
 import {
   BAR_FULL_SCALE,
   SERIES,
@@ -107,6 +109,17 @@ function buildData(list: Trace[], layers: readonly ChartLayer[]): uPlot.AlignedD
   return uPlot.join(tables as uPlot.AlignedData[]);
 }
 
+/* The stroke for one trace. Compare colours by SHOT and distinguishes the
+ * channel by dash, because on that screen the shot is what needs telling apart;
+ * a single shot colours by series, as the machine's chart does. */
+function strokeFor(t: Trace, colorBy: ColorBy): string {
+  return colorBy === "shot" ? token(t.layer.colorToken) : token(t.spec.token);
+}
+
+function labelFor(t: Trace, multi: boolean): string {
+  return multi ? `${t.spec.label} ${t.layer.label}` : t.spec.label;
+}
+
 export function ShotChart({ layers, visible, height, colorBy }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<uPlot | null>(null);
@@ -143,6 +156,34 @@ export function ShotChart({ layers, visible, height, colorBy }: Props) {
 
     const list = traces(layers, visible);
     const data = buildData(list, layers);
+    const multi = layers.length > 1;
+
+    /* The uPlot series and the tooltip's labels are built FROM THE SAME LIST,
+     * IN THE SAME PASS. uPlot already matches series to data columns
+     * positionally; the tooltip now matches labels to series positionally too,
+     * so that is two things depending on one order. Producing them together is
+     * what keeps them from drifting — derived separately, a filter added to one
+     * and not the other would put every value under the wrong name, and it
+     * would look entirely plausible. */
+    const seriesOptions = (t: Trace): uPlot.Series => ({
+      label: labelFor(t, multi),
+      scale: t.spec.scale,
+      stroke: strokeFor(t, colorBy),
+      width: t.spec.dash === undefined ? 1.5 : 1,
+      dash: t.spec.dash === undefined ? undefined : [...t.spec.dash],
+      /* A null is a gap, not a fall to zero. An idle machine also reads 0 bar
+       * and the two must not look the same. */
+      spanGaps: false,
+      points: { show: false },
+    });
+
+    const tipSeries = (t: Trace): TipSeries => ({
+      label: labelFor(t, multi),
+      unit: t.spec.unit,
+      dp: t.spec.dp,
+      colour: strokeFor(t, colorBy),
+      scale: t.spec.scale,
+    });
 
     const axisColor = token("--pc-dim");
     const gridColor = token("--pc-line");
@@ -184,26 +225,8 @@ export function ShotChart({ layers, visible, height, colorBy }: Props) {
         { ...axis, scale: "bar", side: 3 },
         { ...axis, scale: "c", side: 1, grid: { show: false } },
       ],
-      series: [
-        { label: "t" },
-        ...list.map(({ spec, layer }): uPlot.Series => {
-          /* Compare colours by SHOT and distinguishes the channel by dash,
-           * because on that screen the shot is what needs telling apart. A
-           * single shot colours by series, as the machine's chart does. */
-          const stroke = colorBy === "shot" ? token(layer.colorToken) : token(spec.token);
-          return {
-            label: layers.length > 1 ? `${spec.label} · ${layer.label}` : spec.label,
-            scale: spec.scale,
-            stroke,
-            width: spec.dash === undefined ? 1.5 : 1,
-            dash: spec.dash === undefined ? undefined : [...spec.dash],
-            /* A null is a gap, not a fall to zero. An idle machine also reads
-             * 0 bar and the two must not look the same. */
-            spanGaps: false,
-            points: { show: false },
-          };
-        }),
-      ],
+      series: [{ label: "t" }, ...list.map(seriesOptions)],
+      plugins: [tooltipPlugin(list.map(tipSeries))],
     };
 
     const u = new uPlot(opts, data, el);

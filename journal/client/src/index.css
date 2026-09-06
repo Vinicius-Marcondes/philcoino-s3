@@ -136,6 +136,74 @@
   margin-right: 3px;
 }
 
+/* The hover readout. Positioned by the plugin, styled here — same division as
+ * the rest of the uPlot chrome above, and the reason the plugin names no colour
+ * of its own except the series stroke it is handed.
+ *
+ * Unlayered so it wins over Tailwind's layered utilities without !important,
+ * matching the .u-* rules. */
+.pc-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  /* Translated rather than set through top/left: the plugin writes this on
+   * every mousemove, and a transform does not force layout. */
+  transform: translate(0, 0);
+  min-width: 8rem;
+  padding: 6px 8px;
+  border: 1px solid var(--pc-line);
+  border-radius: 8px;
+  background: var(--pc-card);
+  color: var(--pc-text);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  font-size: 11px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  /* The tag sits inside .u-over, which owns the cursor and drag-select. Letting
+   * it take pointer events would make it eat the drag the moment it appeared
+   * under the pointer. */
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.pc-tip-head {
+  margin-bottom: 3px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--pc-line);
+  color: var(--pc-dim);
+}
+
+.pc-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pc-dim);
+}
+
+/* The line the pointer is actually on. Dimming the others rather than
+ * highlighting this one keeps the tag from flashing brighter as it moves. */
+.pc-tip-row.is-near {
+  color: var(--pc-text);
+  font-weight: 600;
+}
+
+.pc-tip-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.pc-tip-name {
+  flex: 1;
+}
+
+.pc-tip-val {
+  margin-left: auto;
+  padding-left: 10px;
+}
+
 @layer base {
   body {
     background-color: var(--pc-bg);

@@ -257,11 +257,16 @@ export function Compare({ ids }: { ids: string[] }) {
   );
 }
 
-function labelFor(s: ShotSummary, i: number): string {
-  const bits = [`#${i + 1}`];
-  if (s.grind !== null) bits.push(`grind ${s.grind}`);
-  if (s.rating !== null) bits.push(`${s.rating}★`);
-  return bits.join(" ");
+/** Just the number.
+ *
+ * It used to append the grind and the rating, which made every legend entry
+ * read `pressure · #1 grind 2.4 4★` — nine of those is a wall. The chip row
+ * directly above the plot now carries the grind and the rating against the same
+ * colour swatch, so the long form was saying it twice and crowding the one
+ * place it has to be short: the hover tag, where this becomes `pressure #1`.
+ */
+function labelFor(_s: ShotSummary, i: number): string {
+  return `#${i + 1}`;
 }
 
 

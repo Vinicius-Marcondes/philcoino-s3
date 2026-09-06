@@ -22,6 +22,14 @@ export interface SeriesSpec {
    *  stored column feeds which drawn one. */
   readonly column: string;
   readonly scale: ScaleKey;
+  /** The unit this is DRAWN in, and the precision to read it at.
+   *
+   * The drawn unit, not the recorded one, and they differ where `from` does the
+   * differing: `heater` is stored as the wire's 0.0-1.0 duty and drawn as a
+   * percentage, so taking the unit off shared/src/columns.ts would label the
+   * hover readout wrongly. Same two-table split as everything else here. */
+  readonly unit: string;
+  readonly dp: number;
   /** CSS custom property name. Read through getComputedStyle at construction —
    *  a canvas cannot be given a class, which is the one sanctioned reason to
    *  name a colour from TypeScript. No hex codes in this file. */
@@ -34,12 +42,12 @@ export interface SeriesSpec {
 }
 
 export const SERIES: readonly SeriesSpec[] = [
-  { key: "pressure", label: "pressure", column: "pressure_bar", scale: "bar", token: "--pc-chart-pressure", on: true },
+  { key: "pressure", label: "pressure", column: "pressure_bar", scale: "bar", unit: "bar", dp: 2, token: "--pc-chart-pressure", on: true },
   {
     key: "pressure_target",
     label: "target",
     column: "pressure_target_bar",
-    scale: "bar",
+    scale: "bar", unit: "bar", dp: 2,
     token: "--pc-chart-pressure",
     dash: [6, 4],
     on: true,
@@ -47,13 +55,13 @@ export const SERIES: readonly SeriesSpec[] = [
      * the Live screen draws with `target > 0`. */
     from: (v) => (v > 0 ? v : null),
   },
-  { key: "flow", label: "flow", column: "flow_gs_ema", scale: "bar", token: "--pc-chart-flow", on: true },
-  { key: "pump_flow", label: "pump flow", column: "pump_flow_mls", scale: "bar", token: "--pc-chart-pumpflow", on: false },
-  { key: "weight", label: "weight", column: "net_g", scale: "g", token: "--pc-chart-weight", on: true },
-  { key: "temp", label: "brew", column: "brew_c", scale: "c", token: "--pc-chart-temp", on: true },
-  { key: "setpoint", label: "setpoint", column: "setpoint_c", scale: "c", token: "--pc-chart-temp", dash: [6, 4], on: false },
-  { key: "pump", label: "pump", column: "pump_pct", scale: "pct", token: "--pc-chart-pump", on: false },
-  { key: "heater", label: "heater", column: "heater", scale: "pct", token: "--pc-chart-heater", on: false, from: (v) => v * 100 },
+  { key: "flow", label: "flow", column: "flow_gs_ema", scale: "bar", unit: "g/s", dp: 2, token: "--pc-chart-flow", on: true },
+  { key: "pump_flow", label: "pump flow", column: "pump_flow_mls", scale: "bar", unit: "ml/s", dp: 2, token: "--pc-chart-pumpflow", on: false },
+  { key: "weight", label: "weight", column: "net_g", scale: "g", unit: "g", dp: 1, token: "--pc-chart-weight", on: true },
+  { key: "temp", label: "brew", column: "brew_c", scale: "c", unit: "°C", dp: 1, token: "--pc-chart-temp", on: true },
+  { key: "setpoint", label: "setpoint", column: "setpoint_c", scale: "c", unit: "°C", dp: 1, token: "--pc-chart-temp", dash: [6, 4], on: false },
+  { key: "pump", label: "pump", column: "pump_pct", scale: "pct", unit: "%", dp: 0, token: "--pc-chart-pump", on: false },
+  { key: "heater", label: "heater", column: "heater", scale: "pct", unit: "%", dp: 0, token: "--pc-chart-heater", on: false, from: (v) => v * 100 },
 ];
 
 /** FIXED 0–14, not fitted.
