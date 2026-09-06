@@ -36,6 +36,7 @@ const char *safety_check(safety_state_t *s, const safety_input_t *in,
 {
     /* Start the stale clock on the first call rather than at zero, otherwise a
      * board that boots with now_ms already past the threshold faults instantly. */
+    const bool first_call = !s->started;
     if (!s->started) {
         s->started      = true;
         s->last_good_ms = in->now_ms;
@@ -60,8 +61,39 @@ const char *safety_check(safety_state_t *s, const safety_input_t *in,
         return NULL;
     }
 
-    /* 2. Implausible absolute values. */
+    /* 2. Implausible absolute values.
+     *
+     *    Not on the FIRST call. The MAX6675 needs ~220 ms from power-up before
+     *    its first conversion is available, and ctrl_task reads it as soon as
+     *    machine_start() creates the task — a few hundred ms after the same
+     *    power rail came up. Read before that conversion the part returns a
+     *    framing-valid word whose temperature bits are all zero, which
+     *    max6675_decode() accepts (it only rejects 0x0000 and 0xFFFF outright)
+     *    with the open-circuit bit clear. That reaches here as a clean,
+     *    confident 0.00 C — at SAFETY_IMPLAUSIBLE_MIN_C — so every cold boot
+     *    latched tc_implausible against a number the probes had not said yet.
+     *
+     *    One tick, 250 ms, and only this verdict. Open circuit, both
+     *    over-temperature ceilings and the stale clock stay armed from tick
+     *    one, because each of those is a claim the sensor chain is making
+     *    rather than a value it has not produced yet: the part is talking when
+     *    it reports an open probe, and a boiler genuinely at 140 C on the first
+     *    tick must still fault. The heater is commanded off in idle throughout
+     *    that window, so nothing that could do damage is unguarded.
+     *
+     *    Returning NULL rather than falling through matters: a sensor stuck at
+     *    500 C would otherwise be reported as overtemp_brew on the first tick,
+     *    which is the exact misdiagnosis the ordering below exists to prevent.
+     *    Suppressed here, it reports tc_implausible on the second tick instead.
+     *
+     *    safety_reset() also runs on MACHINE_CMD_CLEAR_FAULT, so clearing a
+     *    fault whose cause is still present now re-latches on the second tick,
+     *    500 ms rather than 250 ms. Deliberate — it is what makes a clear
+     *    behave exactly like a boot. */
     if (implausible(in->brew_c) || implausible(in->steam_c)) {
+        if (first_call) {
+            return NULL;
+        }
         return "tc_implausible";
     }
 

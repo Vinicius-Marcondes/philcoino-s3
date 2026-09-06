@@ -113,25 +113,35 @@ static void test_open_circuit(void)
 
 static void test_implausible_absolute(void)
 {
+    /* Every case seeds one good sample first: the FIRST call after a reset
+     * cannot latch tc_implausible — see test_first_sample_may_be_implausible.
+     * These are testing the armed check, one tick later. The 22 C seed keeps
+     * the absolute check the one that fires for the low values, since it runs
+     * before the jump check; for 500 C and NaN either path returns the same
+     * code, which is the point of them sharing one. */
     safety_state_t s;
 
     safety_reset(&s);
-    safety_input_t in = healthy(1000);
+    check_healthy(&s, 1000);
+    safety_input_t in = healthy(1250);
     in.brew_c = 0.0f;                       /* line held low */
     CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 
     safety_reset(&s);
-    in = healthy(1000);
+    check_healthy(&s, 1000);
+    in = healthy(1250);
     in.brew_c = -10.0f;
     CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 
     safety_reset(&s);
-    in = healthy(1000);
+    check_healthy(&s, 1000);
+    in = healthy(1250);
     in.steam_c = 500.0f;                    /* past the probe's rating */
     CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 
     safety_reset(&s);
-    in = healthy(1000);
+    check_healthy(&s, 1000);
+    in = healthy(1250);
     in.brew_c = NAN;
     CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 }
@@ -209,9 +219,13 @@ static void test_open_circuit_wins_over_implausible(void)
 
 static void test_implausible_wins_over_overtemp(void)
 {
-    /* 500 C is a broken sensor, not a boiler emergency. */
+    /* 500 C is a broken sensor, not a boiler emergency. Seeded, because the
+     * first call after a reset suppresses the implausible verdict — and it
+     * suppresses it by returning healthy rather than falling through, exactly
+     * so this ordering cannot be inverted on the first tick. */
     safety_state_t s; safety_reset(&s);
-    safety_input_t in = healthy(1000);
+    check_healthy(&s, 1000);
+    safety_input_t in = healthy(1250);
     in.brew_c = 500.0f;
     CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
 }
@@ -224,6 +238,58 @@ static void test_no_jump_fault_on_first_sample(void)
     in.brew_c = 95.0f;
     in.steam_c = 100.0f;
     CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+}
+
+static void test_first_sample_may_be_implausible(void)
+{
+    /* The reported bug: every power-on latched tc_implausible on a cold
+     * machine. The MAX6675 had not finished its first conversion, so the first
+     * sample reached safety.c as a clean 0.00 C — at SAFETY_IMPLAUSIBLE_MIN_C.
+     * That sample is discarded rather than judged, and the real reading a tick
+     * later must be healthy too: nothing recorded 0 as a baseline. */
+    safety_state_t s; safety_reset(&s);
+
+    safety_input_t in = healthy(1000);
+    in.brew_c = 0.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+
+    CHECK_FAULT(check_healthy(&s, 1250), NULL);
+}
+
+static void test_the_second_sample_still_faults(void)
+{
+    /* The interlock is delayed by one tick, not disabled. */
+    safety_state_t s; safety_reset(&s);
+    check_healthy(&s, 1000);
+
+    safety_input_t in = healthy(1250);
+    in.brew_c = 0.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
+}
+
+static void test_the_grace_is_one_tick_not_a_window(void)
+{
+    /* A probe that is genuinely dead reads 0 on every tick, not just the first.
+     * If anyone widens this into a time-based window later, this fails. */
+    safety_state_t s; safety_reset(&s);
+
+    safety_input_t in = healthy(1000);
+    in.brew_c = 0.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), NULL);
+
+    in = healthy(1250);
+    in.brew_c = 0.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "tc_implausible");
+}
+
+static void test_a_hot_boiler_still_faults_on_the_first_sample(void)
+{
+    /* Only the plausibility verdict is discarded. A boiler genuinely over the
+     * ceiling at power-on is a plausible reading and must latch immediately. */
+    safety_state_t s; safety_reset(&s);
+    safety_input_t in = healthy(1000);
+    in.brew_c = 150.0f;
+    CHECK_FAULT(safety_check(&s, &in, &LIM), "overtemp_brew");
 }
 
 static void test_reset_clears_baseline(void)
@@ -666,6 +732,10 @@ int main(void)
     test_open_circuit_wins_over_implausible();
     test_implausible_wins_over_overtemp();
     test_no_jump_fault_on_first_sample();
+    test_first_sample_may_be_implausible();
+    test_the_second_sample_still_faults();
+    test_the_grace_is_one_tick_not_a_window();
+    test_a_hot_boiler_still_faults_on_the_first_sample();
     test_reset_clears_baseline();
     test_fault_repeats_while_condition_persists();
     test_recovers_when_condition_goes_away();

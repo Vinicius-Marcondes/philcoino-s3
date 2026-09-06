@@ -640,6 +640,18 @@ static void ctrl_task(void *arg)
          * merely recovering from steam only falls, and clears the latch below. */
         if (first_tick) {
             first_tick = false;
+            /* The first reading, always, not only when it is interesting. The
+             * cold-boot tc_implausible fault was diagnosed blind because
+             * nothing recorded what the probes actually said on tick one — and
+             * safety.c now discards that sample, so a bad one leaves no trace
+             * at all unless it is logged here. max6675.c logs the raw word when
+             * framing fails; between the two, tick one is fully diagnosable. */
+            ESP_LOGI(TAG, "first reading: brew=%.2f steam=%.2f  "
+                          "(raw %.2f/%.2f, open %d/%d, read %s)",
+                     (double)brew_c, (double)steam_c,
+                     (double)brew_raw, (double)steam_raw,
+                     (int)brew_fault, (int)steam_fault,
+                     (rerr == ESP_OK) ? "ok" : esp_err_to_name(rerr));
             if (brew_c >= HOT_LATCH_CLEAR_C) {
                 hot_latch = true;
                 ESP_LOGW(TAG, "boot with a hot boiler (%.2f C) — relaxed ceiling "
