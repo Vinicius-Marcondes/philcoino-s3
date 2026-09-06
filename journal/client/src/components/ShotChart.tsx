@@ -24,7 +24,6 @@ import type { ShotSamples } from "shared";
 import {
   BAR_FULL_SCALE,
   SERIES,
-  SHOT_TOKENS,
   TEMP_PAD_ABOVE,
   TEMP_PAD_BELOW,
   token,
@@ -40,6 +39,14 @@ export interface ChartLayer {
   samples: ShotSamples;
   /** Seconds to subtract from t_s. Non-zero only when aligning on first drop. */
   offset: number;
+  /** CSS custom property naming this shot's colour, used when colorBy is
+   *  "shot". CARRIED RATHER THAN DERIVED FROM POSITION, and that is the whole
+   *  point: the caller hides shots by filtering this array, so an index into
+   *  SHOT_TOKENS here would shift every later shot's colour the moment one was
+   *  hidden — in the chart only, while the caller's own swatches, built from
+   *  the unfiltered list, stayed put. Two views of the same four shots
+   *  disagreeing about which is which, silently. */
+  colorToken: string;
 }
 
 export type ColorBy = "series" | "shot";
@@ -57,16 +64,13 @@ interface Props {
 interface Trace {
   spec: SeriesSpec;
   layer: ChartLayer;
-  layerIndex: number;
 }
 
 /** The one list. Both the series options and the data columns are built from
  *  it, which is what keeps trap 1 above from happening. */
 function traces(layers: readonly ChartLayer[], visible: readonly string[]): Trace[] {
   const specs = SERIES.filter((s) => visible.includes(s.key));
-  return layers.flatMap((layer, layerIndex) =>
-    specs.map((spec) => ({ spec, layer, layerIndex })),
-  );
+  return layers.flatMap((layer) => specs.map((spec) => ({ spec, layer })));
 }
 
 function columnFor(t: Trace): (number | null)[] {
@@ -182,14 +186,11 @@ export function ShotChart({ layers, visible, height, colorBy }: Props) {
       ],
       series: [
         { label: "t" },
-        ...list.map(({ spec, layer, layerIndex }): uPlot.Series => {
+        ...list.map(({ spec, layer }): uPlot.Series => {
           /* Compare colours by SHOT and distinguishes the channel by dash,
            * because on that screen the shot is what needs telling apart. A
            * single shot colours by series, as the machine's chart does. */
-          const stroke =
-            colorBy === "shot"
-              ? token(SHOT_TOKENS[layerIndex % SHOT_TOKENS.length]!)
-              : token(spec.token);
+          const stroke = colorBy === "shot" ? token(layer.colorToken) : token(spec.token);
           return {
             label: layers.length > 1 ? `${spec.label} · ${layer.label}` : spec.label,
             scale: spec.scale,

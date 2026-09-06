@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ShotSummary } from "shared";
 
 import { api, type CoffeeWithCount } from "../api/client.js";
-import { navigate } from "../router.js";
+import { linkProps, navigate } from "../router.js";
 import {
   Button,
   Card,
@@ -144,39 +144,68 @@ function ShotRow({
           minute: "2-digit",
         });
 
+  /* THE WHOLE ROW OPENS THE SHOT. It shipped with the duration cell as the only
+   * link — a w-16 span reading "18.8s", which looks like data because it is
+   * data, and the detail screen was effectively unreachable as a result.
+   *
+   * An anchor rather than an onClick on the <li>, so cmd-click and "open in new
+   * tab" keep working; linkProps() intercepts only a plain left click for
+   * exactly that reason. The checkbox stays OUTSIDE it — nesting an input in an
+   * anchor is invalid, and clicking it would navigate instead of selecting. */
   return (
-    <li className={cx("flex items-center gap-3 px-4 py-2.5 text-sm", picked && "bg-accent/5")}>
-      <input type="checkbox" checked={picked} onChange={onPick} className="shrink-0" />
-      <span className="tnum w-12 shrink-0 text-dim">{time}</span>
-      <Link to={`/shots/${shot.id}`} className="w-16 shrink-0 tnum">
-        <Num v={shot.duration_s} dp={1} unit="s" />
-      </Link>
-      <span className="w-16 shrink-0 tnum">
-        <Num v={shot.net_g} dp={1} unit="g" />
-      </span>
-      <span className="w-14 shrink-0 tnum text-dim">
-        {shot.ratio === null ? "—" : `1:${shot.ratio.toFixed(1)}`}
-      </span>
-      <span className="w-14 shrink-0 tnum text-dim">
-        <Num v={shot.peak_bar} dp={1} unit=" bar" />
-      </span>
-      <span className="hidden w-24 shrink-0 sm:block">
-        <EndBadge ended={shot.ended} />
-      </span>
-      <span className="w-20 shrink-0">
-        <Stars n={shot.rating} className="text-xs" />
-      </span>
-      <span className="min-w-0 flex-1 truncate text-dim">
-        {shot.notes ?? <span className="italic opacity-60">no notes</span>}
-      </span>
-      {shot.sim && (
-        <span className="shrink-0 rounded bg-warn/10 px-1.5 py-0.5 text-[11px] text-warn">
-          sim
+    <li
+      className={cx(
+        "group flex items-center gap-3 px-4 text-sm transition-colors",
+        picked ? "bg-accent/5" : "hover:bg-line/40",
+      )}
+    >
+      <input
+        type="checkbox"
+        checked={picked}
+        onChange={onPick}
+        onClick={(e) => e.stopPropagation()}
+        aria-label="select for compare"
+        className="shrink-0"
+      />
+      <a
+        {...linkProps(`/shots/${shot.id}`)}
+        className="flex min-w-0 flex-1 items-center gap-3 py-2.5"
+      >
+        <span className="tnum w-12 shrink-0 text-dim">{time}</span>
+        <span className="w-16 shrink-0 tnum">
+          <Num v={shot.duration_s} dp={1} unit="s" />
         </span>
-      )}
-      {shot.coffee !== null && (
-        <span className="hidden shrink-0 text-xs text-dim md:block">{shot.coffee.name}</span>
-      )}
+        <span className="w-16 shrink-0 tnum">
+          <Num v={shot.net_g} dp={1} unit="g" />
+        </span>
+        <span className="w-14 shrink-0 tnum text-dim">
+          {shot.ratio === null ? "—" : `1:${shot.ratio.toFixed(1)}`}
+        </span>
+        <span className="w-14 shrink-0 tnum text-dim">
+          <Num v={shot.peak_bar} dp={1} unit=" bar" />
+        </span>
+        <span className="hidden w-24 shrink-0 sm:block">
+          <EndBadge ended={shot.ended} />
+        </span>
+        <span className="w-20 shrink-0">
+          <Stars n={shot.rating} className="text-xs" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-dim">
+          {shot.notes ?? <span className="italic opacity-60">no notes</span>}
+        </span>
+        {shot.sim && (
+          <span className="shrink-0 rounded bg-warn/10 px-1.5 py-0.5 text-[11px] text-warn">
+            sim
+          </span>
+        )}
+        {shot.coffee !== null && (
+          <span className="hidden shrink-0 text-xs text-dim md:block">{shot.coffee.name}</span>
+        )}
+        {/* The affordance the duration cell never gave. */}
+        <span className="shrink-0 text-dim opacity-0 transition-opacity group-hover:opacity-100">
+          →
+        </span>
+      </a>
     </li>
   );
 }

@@ -4,7 +4,7 @@ import type { Coffee, ShotDetail, ShotSamples } from "shared";
 import { api, type CoffeeWithCount } from "../api/client.js";
 import { navigate } from "../router.js";
 import { ShotChart, type ChartLayer } from "../components/ShotChart.js";
-import { SERIES } from "../components/series.js";
+import { SERIES, SHOT_TOKENS } from "../components/series.js";
 import {
   Button,
   Card,
@@ -28,6 +28,10 @@ export function Shot({ id }: { id: string }) {
   useEffect(() => {
     setShot(null);
     setSamples(null);
+    /* Cleared too. Without this, navigating from a shot that failed to load to
+     * one that is fine leaves the old error on screen — and the error branch
+     * returns early, so the good shot never renders. */
+    setError(null);
     api.shots.get(id).then(setShot).catch((e: Error) => setError(e.message));
     api.shots.samples(id).then(setSamples).catch(() => undefined);
     void api.coffees.list().then((r) => setCoffees(r.coffees));
@@ -40,7 +44,18 @@ export function Shot({ id }: { id: string }) {
     () =>
       samples === null
         ? []
-        : [{ key: samples.id, label: "shot", samples, offset: 0 }],
+        : [
+            {
+              key: samples.id,
+              label: "shot",
+              samples,
+              offset: 0,
+              /* Unused here — this chart colours by SERIES, as the machine's
+               * does. Required rather than optional so the compare screen,
+               * where it decides which trace is which shot, cannot forget it. */
+              colorToken: SHOT_TOKENS[0],
+            },
+          ],
     [samples],
   );
 
