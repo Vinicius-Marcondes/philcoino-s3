@@ -376,6 +376,12 @@ be blocked by a sensor read.
 does not corrupt the reading — it returns a *stale repeated* one, which is worse, because it
 looks valid. A PID fed duplicated samples will see zero derivative and mistune itself.
 
+The same 220 ms applies from **power-up**, and the control task starts reading well before it
+has elapsed. Before the first conversion the part returns a framing-valid word whose temperature
+bits are all zero — `max6675_decode()` accepts it, because it only rejects `0x0000` and `0xFFFF`
+outright, and the open-circuit bit is clear. A clean, confident 0.00 °C is the result, which is
+why the first sample is discarded rather than judged; see [Safety interlocks](#safety-interlocks).
+
 Enable pull-ups on both data pins and only trust a value while CS is low.
 
 ### AC dimmer — PSM
@@ -532,7 +538,7 @@ offset can hide a real over-temperature.
 | Over-temperature, boiler hot | brew probe > **140 °C** — applies while steaming, while cooling down, and until a boiler that has been steaming comes back under 95 °C. Keyed to the BOILER, not the mode: a hot boiler is hot whichever mode is selected, and keying it to the mode latched a fault on every exit from steam. |
 | Over-temperature, steam probe | steam probe > **140 °C**, all modes |
 | Thermocouple open | MAX6675 bit 2 set |
-| Implausible reading | ≤ 0 °C, NaN, above 300 °C, or a > 50 °C jump between samples. The FTARB03-K probes are rated to 250 °C, so anything past 300 °C is a dead sensor, not a hot boiler. |
+| Implausible reading | ≤ 0 °C, NaN, above 300 °C, or a > 50 °C jump between samples. The FTARB03-K probes are rated to 250 °C, so anything past 300 °C is a dead sensor, not a hot boiler. **The first sample after power-on or a fault clear is discarded rather than judged** — the MAX6675 needs ~220 ms from power-up before its first conversion, and read before that it returns a framing-valid word whose temperature bits are all zero: a clean 0.00 °C, which is ≤ 0 and latched on every cold boot. One tick, 250 ms, and only this verdict; open circuit, both ceilings and the stale clock stay armed from tick one. The jump check needs a baseline and was already skipped on the first sample. |
 | Sensor stale | no valid reading for > 2 s |
 | Runaway | > 95 % duty for > 120 s with < 5 °C rise |
 | Steam left on | dwell in steam mode > `SAFETY_STEAM_IDLE_MS` (**15 min**) |
