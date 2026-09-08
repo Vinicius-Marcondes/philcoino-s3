@@ -34,17 +34,48 @@ export interface FilenameFacts {
   ended: string | null;
 }
 
-const PATTERN =
-  /^shot(-sim)?-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(?:-(\d+)s)?(?:-([\d.]+)g)?(?:-([a-z_]+))?\.csv$/i;
+/* The stamp, and NOTHING ELSE REQUIRED.
+ *
+ * This began as one anchored expression covering the stamp and all three
+ * trailing figures, and that was wrong in a way real data found within days:
+ *
+ *     shot-2026-09-08-0926-57s--296.5g-target.csv
+ *                              ^^ net weight of -296.5 g
+ *
+ * The scale had been knocked, the writer duly put a negative number in the
+ * name, and the weight group did not allow a minus — so the whole match failed
+ * and a file with `2026-09-08 09:26` written on its face was recorded as having
+ * no date at all. An all-or-nothing pattern makes the LOAD-BEARING part
+ * (the only clock this archive has) hostage to the decorative parts.
+ *
+ * So each piece is matched on its own and the date does not depend on any of
+ * them. The figures are cross-checks; the stamp is the fact.
+ */
+const STAMP = /^shot(-sim)?-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(?=[-.]|$)/;
+
+/* Each tolerates a leading minus, and each is optional. Anchored on the unit
+ * letter followed by a separator so `-19s-` cannot be found inside something
+ * else further along the name. */
+const DURATION = /-(-?\d+(?:\.\d+)?)s(?=[-.]|$)/;
+const WEIGHT = /-(-?\d+(?:\.\d+)?)g(?=[-.]|$)/;
+const ENDED = /-([a-z_]+)\.csv$/i;
+
+const numberFrom = (re: RegExp, s: string): number | null => {
+  const m = re.exec(s);
+  if (m?.[1] === undefined) return null;
+  const v = Number(m[1]);
+  return Number.isFinite(v) ? v : null;
+};
 
 export function parseShotFilename(name: string): FilenameFacts {
   const base = name.replace(/^.*[/\\]/, "");
-  const m = PATTERN.exec(base);
-  if (m === null) {
+  const stamp = STAMP.exec(base);
+
+  if (stamp === null) {
     return { pulledAt: null, sim: false, durationS: null, netG: null, ended: null };
   }
 
-  const [, sim, y, mo, d, hh, mm, secs, grams, ended] = m;
+  const [, sim, y, mo, d, hh, mm] = stamp;
 
   /* LOCAL time, matching the writer. shotFilename() builds the stamp from
    * new Date()'s local getters, so reading it back as UTC would shift every
@@ -60,11 +91,15 @@ export function parseShotFilename(name: string): FilenameFacts {
     0,
   );
 
+  /* Only the part after the stamp, so a digit in the date cannot be read as a
+   * duration by a pattern that happens to fit. */
+  const tail = base.slice(stamp[0].length);
+
   return {
     pulledAt: Number.isNaN(pulledAt.getTime()) ? null : pulledAt,
     sim: sim !== undefined,
-    durationS: secs === undefined ? null : Number(secs),
-    netG: grams === undefined ? null : Number(grams),
-    ended: ended ?? null,
+    durationS: numberFrom(DURATION, tail),
+    netG: numberFrom(WEIGHT, tail),
+    ended: ENDED.exec(tail)?.[1] ?? null,
   };
 }

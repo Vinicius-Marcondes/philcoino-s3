@@ -94,15 +94,23 @@ export function Shot({ id }: { id: string }) {
         </div>
       </header>
 
-      {shot.pulled_at_source !== "filename" && (
+      {/* Derived from the field, never from a stored sentence — which is why
+        * this clears the moment a date is saved. `warnings` below is written
+        * once at ingest and cannot. */}
+      {shot.pulled_at_source === "manual" ? (
+        /* A statement, not a caution: the operator set this and it is correct.
+         * It stays amber-free so a corrected shot does not keep looking like a
+         * problem that was never fixed. */
+        <div className="rounded-lg border border-line px-3 py-2 text-sm text-dim">
+          This date was set by hand — the file did not carry a usable one.
+        </div>
+      ) : shot.pulled_at_source !== "filename" ? (
         <div className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm text-warn">
           {shot.pulled_at_source === "mtime"
             ? "This date came from the file's modified time, not its name — it may be wrong."
-            : shot.pulled_at_source === "manual"
-              ? "This date was set by hand."
-              : "This shot has no date. Set one below."}
+            : "This shot has no date. Set one below."}
         </div>
-      )}
+      ) : null}
 
       {shot.warnings.map((w) => (
         <div

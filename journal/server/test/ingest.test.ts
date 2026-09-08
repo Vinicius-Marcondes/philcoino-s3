@@ -115,7 +115,56 @@ describe("ingest", () => {
     const [shot] = await db.select().from(shots).where(eq(shots.filename, "renamed.csv"));
     expect(shot!.pulledAtSource).toBe("mtime");
     expect(shot!.pulledAt!.getFullYear()).toBe(2020);
-    expect(shot!.warnings!.join(" ")).toContain("modified time");
+    /* The SOURCE says it came from an mtime. It is not also said in a stored
+     * sentence — see the two tests above. */
+    expect(shot!.warnings).toEqual([]);
+  });
+
+  test("an odd figure in the name does not cost the date", async () => {
+    /* REGRESSION, from real data. The scale was knocked mid-shot, so the writer
+     * put a negative net weight in the filename and the original all-or-nothing
+     * pattern rejected the whole name — filing a shot stamped 2026-09-08 09:26
+     * as having no date, and then telling the operator to set one by hand. */
+    const r = await ingestFile({
+      filename: "shot-2026-09-08-0926-57s--296.5g-target.csv",
+      text: read(FILES[0]!).replace("# philcoino", "# philcoino (knocked)"),
+    });
+    expect(r.outcome).toBe("imported");
+    const [shot] = await db.select().from(shots).where(eq(shots.id, r.id!));
+    expect(shot!.pulledAtSource).toBe("filename");
+    expect(shot!.pulledAt!.getFullYear()).toBe(2026);
+    expect(shot!.pulledAt!.getMonth()).toBe(8);
+    expect(shot!.pulledAt!.getDate()).toBe(8);
+    expect(shot!.pulledAt!.getHours()).toBe(9);
+    expect(shot!.pulledAt!.getMinutes()).toBe(26);
+  });
+
+  test("a date the operator must supply carries no stored warning about it", async () => {
+    /* `warnings` is written once at ingest and never revisited, so anything in
+     * it that an edit can resolve becomes a sentence that cannot be dismissed.
+     * The absence of a date is said by the FIELD — pulled_at null, source null
+     * — which the client reads live. */
+    const r = await ingestFile({
+      filename: "renamed-by-hand.csv",
+      text: read(FILES[1]!).replace("# philcoino", "# philcoino (renamed)"),
+    });
+    expect(r.outcome).toBe("imported");
+    const [shot] = await db.select().from(shots).where(eq(shots.id, r.id!));
+    expect(shot!.pulledAt).toBeNull();
+    expect(shot!.pulledAtSource).toBeNull();
+    expect(shot!.warnings).toEqual([]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  test("an mtime fallback carries no stored warning either", async () => {
+    const r = await ingestFile({
+      filename: "also-renamed.csv",
+      text: read(FILES[2]!).replace("# philcoino", "# philcoino (also)"),
+      mtime: new Date(2020, 0, 2, 3, 4),
+    });
+    const [shot] = await db.select().from(shots).where(eq(shots.id, r.id!));
+    expect(shot!.pulledAtSource).toBe("mtime");
+    expect(shot!.warnings).toEqual([]);
   });
 
   test("a file that is not a shot export is an error, not a crash", async () => {

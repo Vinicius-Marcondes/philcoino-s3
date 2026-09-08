@@ -87,14 +87,25 @@ export async function ingestFile(input: IngestInput): Promise<UploadResult> {
   if (pulledAt === null && input.mtime !== undefined) {
     pulledAt = input.mtime;
     pulledAtSource = "mtime";
-    warnings.push(
-      "the filename carries no timestamp, so the file's modified time was used. " +
-        "If this file was copied or renamed, that date is wrong — set it by hand.",
-    );
   }
-  if (pulledAt === null) {
-    warnings.push("no date could be determined for this shot. Set it by hand.");
-  }
+
+  /* NEITHER OF THOSE ADDS A WARNING, and that is the fix for a real bug rather
+   * than an omission.
+   *
+   * They used to. But `warnings` is written once at ingest and never touched
+   * again, while "this shot has no date" stops being true the moment the
+   * operator types one — so the shot screen showed a live banner derived from
+   * pulled_at_source that correctly said "set by hand", directly above a frozen
+   * sentence still insisting the date could not be determined. It could not be
+   * dismissed because nothing was wrong any more.
+   *
+   * The rule this leaves behind: `warnings` holds only facts about the FILE,
+   * which no later edit can change — a column this build does not know, a
+   * column the file predates, a sample count that disagrees with the preamble,
+   * a name whose figures contradict the contents. Anything that a field on the
+   * row already states, and that an edit can resolve, is DERIVED by the client
+   * from that field. `pulled_at` and `pulled_at_source` say everything those
+   * two sentences said, and they stay true. */
 
   /* A renamed file whose stamp survived but whose figures did not. The date is
    * the thing at risk, and it is the thing nothing else can check. */

@@ -92,6 +92,29 @@ tidied the reader back into a strict match.
   and sample row from the stored file, so the archive can be made consistent without asking the
   operator to re-upload anything. **Never delete `raw_csv` to save space** — it is the source of
   truth, and at ~12 KB a shot it is not the thing costing you disk.
+- **`warnings` holds only facts about the FILE, never anything an edit can
+  resolve.** It is written once at ingest and never revisited, so a sentence in
+  it that stops being true cannot be dismissed. This bit: "no date could be
+  determined, set it by hand" was stored *and* derivable, so setting the date
+  updated `pulled_at_source` and the live banner while the frozen sentence went
+  on insisting the shot had no date. Anything a row's own field already states —
+  the date, its source — is **derived by the client from that field**. What
+  belongs here is what no later edit changes: a column this build does not know,
+  a column the file predates, a sample count that disagrees with the preamble, a
+  filename whose figures contradict the contents.
+- **The filename's date does not depend on its figures.** `parseShotFilename`
+  matches the stamp, the duration, the weight and the ending *separately*. It
+  began as one anchored pattern, and real data broke it within days: a knocked
+  scale produced `shot-2026-09-08-0926-57s--296.5g-target.csv`, the weight group
+  did not allow a minus, the whole match failed, and a file with the date
+  written on its face was filed as having none. The stamp is the only clock this
+  archive has; it must never be hostage to a decorative figure.
+- **`bun run reingest` rebuilds every derived field from `raw_csv`**, and must
+  never touch a journal field or a **hand-set** `pulled_at`. The parser improves,
+  so a reingest can now find a date where it once found none — but if the
+  operator has already corrected one, the file is precisely what was wrong about
+  it, and overwriting would be this command undoing the fix it exists to
+  deliver. `--dry` says what would change.
 - **`sha256` is what makes bulk upload safe to repeat.** Drop the same folder in twice and the
   second run reports duplicates per file rather than doubling the archive. A duplicate is a
   successful answer to "did I already upload this?", not an error.

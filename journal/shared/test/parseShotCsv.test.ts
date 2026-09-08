@@ -146,3 +146,54 @@ describe("the 19 s shot, figure by figure", () => {
     expect(m.brew_c_sd).not.toBeNull();
   });
 });
+
+describe("the filename, when the figures are odd", () => {
+  /* REGRESSION, from real data on 2026-09-08. The scale was knocked during a
+   * shot, the writer put a negative net weight in the name, and the original
+   * all-or-nothing pattern rejected the whole thing — recording a file with
+   * "2026-09-08 09:26" written on its face as having no date at all. The date
+   * is the only clock this archive has; it must not be hostage to a figure. */
+  test("a negative net weight does not cost the date", () => {
+    const f = parseShotFilename("shot-2026-09-08-0926-57s--296.5g-target.csv");
+    expect(f.pulledAt).not.toBeNull();
+    expect(f.pulledAt!.getFullYear()).toBe(2026);
+    expect(f.pulledAt!.getMonth()).toBe(8);
+    expect(f.pulledAt!.getDate()).toBe(8);
+    expect(f.pulledAt!.getHours()).toBe(9);
+    expect(f.pulledAt!.getMinutes()).toBe(26);
+    expect(f.netG).toBe(-296.5);
+    expect(f.durationS).toBe(57);
+    expect(f.ended).toBe("target");
+  });
+
+  test("the stamp alone is enough", () => {
+    const f = parseShotFilename("shot-2026-09-08-0926.csv");
+    expect(f.pulledAt).not.toBeNull();
+    expect(f.durationS).toBeNull();
+    expect(f.netG).toBeNull();
+    expect(f.ended).toBeNull();
+  });
+
+  test("a missing figure does not take the others with it", () => {
+    const f = parseShotFilename("shot-2026-09-08-0926-57s-target.csv");
+    expect(f.pulledAt).not.toBeNull();
+    expect(f.durationS).toBe(57);
+    expect(f.netG).toBeNull();
+    expect(f.ended).toBe("target");
+  });
+
+  test("sim still reads, with odd figures", () => {
+    const f = parseShotFilename("shot-sim-2026-09-08-0926-57s--296.5g-stopped.csv");
+    expect(f.sim).toBe(true);
+    expect(f.pulledAt).not.toBeNull();
+    expect(f.netG).toBe(-296.5);
+    expect(f.ended).toBe("stopped");
+  });
+
+  test("a file with no stamp still has no date", () => {
+    /* The fallback to mtime depends on this staying strict. */
+    for (const n of ["my-best-shot-ever.csv", "shot-2026-9-8-0926.csv", "notes.csv"]) {
+      expect(parseShotFilename(n).pulledAt, n).toBeNull();
+    }
+  });
+});
