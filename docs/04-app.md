@@ -448,7 +448,7 @@ the chart drew, deduped on `elapsed_ms` and capped at the same 400:
 ```
 # philcoino shot graph export — a copy of one browser tab's buffer, not a machine record.
 # docs/04-app.md explains what is in it and why nothing is kept on the machine.
-# ended=target duration_s=38.40 delivered_g=36.02 net_g=36.21 samples=161 sim=0
+# ended=target duration_s=38.40 delivered_g=36.02 net_g=36.21 net_at=settled+3.0s samples=161 sim=0
 # config in force when the shot STARTED:
 # brew_setpoint_c=93.0 brew_offset_c=-2.50 pid=2.1/0.05/12/0.3
 # preinfusion_pct=30 preinfusion_s=8 preinfusion_bar=3.0 soak_s=4 soak_bar=0.0
@@ -468,10 +468,43 @@ Four things about it are decisions rather than defaults:
   edge, not read at export time. Settings is two taps away, and a target changed while looking at
   the finished curve must not rewrite what the preamble claims. When the config had not been
   fetched at all, the line says `config=unavailable` rather than printing defaults that never ran.
-- **`ended`, `delivered_g` and `net_g` in the preamble are read live**, not from the buffer. The
-  pump stopping is not the coffee stopping: `net_g` keeps climbing as the group drips, and the
-  settled figure is the one `stop_lead_g` is tuned against — the same reason `scripts/shot.ts`
-  waits for the drip before it reports.
+- **`net_g` is latched at the END OF THE SHOT, not read when the button is pressed** — and
+  `net_at` in the preamble says exactly when. This was a real bug, and an instructive one.
+
+  It used to be read live out of telemetry at export time, on reasoning that was correct as far
+  as it went: the pump stopping is not the coffee stopping, `net_g` keeps climbing as the group
+  drips, and the settled figure is the one `stop_lead_g` is tuned against — the same reason
+  `scripts/shot.ts` waits for the drip before it reports. **What it never said was how long
+  after.** In practice the operator lifts the cup off the scale and *then* presses save, so the
+  file recorded a scale with nothing on it: a shot that poured 30.2 g was filed as **−296.5 g**,
+  and downstream its brew ratio came out at 1:−19.
+
+  `store/chart.ts` now watches the drip land itself. It already receives every frame after the
+  ending — `record()` returns early down the dedupe path rather than unsubscribing — so this cost
+  no new subscription and no timer. It freezes a value **3 s after the ending**, or the instant
+  weight leaves the scale, whichever comes first:
+
+  | `net_at` | Meaning |
+  | --- | --- |
+  | `settled+3.0s` | Quiet for the last second. This is the cup. |
+  | `cup-removed+1.5s` | Weight left the scale. The value is the **peak before it did**. |
+  | `rising+3.0s` | Still draining at 3 s, so it reads slightly light — and says so. |
+  | `live` | Saved before the window closed; the old behaviour, and the value is whatever the scale read just then. |
+
+  **A file with no `net_at` at all predates this**, and its `net_g` cannot be trusted —
+  `journal/shared/src/metrics.ts` uses precisely that absence to decide whether to believe the
+  figure or fall back to `delivered_g`.
+
+  Two constants, both with reasons. The window is **3 s** rather than the 15 s `scripts/shot.ts`
+  uses: that script is a bench measurement with nobody standing over it, while this runs as
+  someone reaches for the cup, and a window they will outlast is worse than one that ends
+  slightly early. "Still rising" is judged on the **gain over the final second (0.2 g)**, not on
+  the difference between consecutive frames — that first version was frame-rate dependent and
+  gave opposite answers at 10 Hz and at 1 Hz for the same physical drip.
+
+- **`ended` and `delivered_g` are still read live**, and for `delivered_g` that is correct: the
+  *firmware* freezes it at the ending — `shot_update()` returns early once the shot is inactive —
+  so there is nothing for it to drift into.
 - **A null is an empty field, never a zero.** `pressure_bar` is null when the transducer is not
   reporting and 0 bar is a legitimate reading on an idle machine; writing 0 would invent a
   reading. That is the same distinction the chart draws as a gap and Live draws as `—`.

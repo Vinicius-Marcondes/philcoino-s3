@@ -345,6 +345,120 @@ let lastElapsedMs = -1;
  *  is exactly the case that must NOT arm. */
 let wasActive: boolean | null = null;
 
+/* ---------------------------------------------------------------- the net --
+ *
+ * WHAT LANDED IN THE CUP, decided at the end of the shot rather than whenever
+ * the button is pressed.
+ *
+ * The preamble used to read `shot.net_g` LIVE out of telemetry at export time,
+ * on the reasoning that net keeps climbing as the group drips and the settled
+ * figure is the one stop_lead_g is tuned against. That reasoning is right and
+ * the implementation was unbounded: nothing said how long after. In practice
+ * the operator lifts the cup and THEN saves, so the file recorded a scale with
+ * no cup on it — a real shot that poured 30.2 g was filed as -296.5 g, and its
+ * brew ratio came out at 1:-19.
+ *
+ * So the recorder watches the drip land itself. It already receives every frame
+ * after the shot ends — record() returns early down the dedupe path rather than
+ * unsubscribing — so this costs no new subscription and no timer.
+ */
+
+/** How long after the ending the drip is allowed to keep counting.
+ *
+ * Three seconds, chosen by the operator over the 15 s scripts/shot.ts waits.
+ * That script is a bench measurement with nobody standing over it; this runs
+ * while someone is reaching for the cup, and a window they will outlast is
+ * worse than one that ends slightly early. A puck still dripping at 3 s is
+ * reported as `rising` rather than silently truncated — see NetAt. */
+const NET_SETTLE_MS = 3000;
+
+/** A fall this far below the running peak is the cup leaving, not the drip.
+ *
+ * Drip only ever ADDS weight, so any meaningful fall is something being taken
+ * off the scale. Two grams is the same order as stop_lead_g's measured puck
+ * figure and far above the cell's noise; the real cases fall by 300. */
+const NET_DROP_G = 2.0;
+
+/** How much net may still gain over the last second and count as settled.
+ *
+ * MEASURED AGAINST FRAME RATE, not against the previous frame, and that is the
+ * point. The first version compared consecutive frames, which is meaningless
+ * because the answer depends entirely on how fast they arrive: at the real
+ * 10 Hz a puck draining at 0.5 g/s gains 0.05 g between frames and reads as
+ * settled, while the same puck sampled once a second reads as rising. A rate
+ * over a fixed interval says the same thing at any frame rate.
+ *
+ * 0.2 g in the final second is comfortably above the cell's noise and well
+ * below the ~2 g a puck drips in total, so it separates "still draining" from
+ * "quiet" without either verdict being an accident. */
+const NET_RISING_G = 0.2;
+const NET_RISING_WINDOW_MS = 1000;
+
+/** Where the recorded net came from, written into the preamble verbatim so a
+ *  reader — including journal/ — can tell a defended figure from a legacy one. */
+export type NetAt =
+  /** Quiet for the whole window. The drip finished and this is the cup. */
+  | "settled"
+  /** Weight left the scale. The value is the peak before it did. */
+  | "cup-removed"
+  /** Still climbing when the window closed. Reads slightly light, and says so
+   *  rather than pretending 3 s was enough. */
+  | "rising";
+
+export interface NetLatch {
+  g: number;
+  at: NetAt;
+  /** Seconds after the ending, from the MACHINE's clock. */
+  afterS: number;
+}
+
+let netLatch: NetLatch | null = null;
+/* Machine time of the ending frame. `t.t` is ms since boot and monotonic —
+ * app/AGENTS.md keeps the browser clock out of everything but a filename. */
+let endedAtMs: number | null = null;
+let netPeak = 0;
+/** Net as it stood one second before the window closes, so the final second's
+ *  gain can be measured. Null until that moment is reached. */
+let netAtLookback: number | null = null;
+
+/** The latched net, or null while a shot is running or before one has ended.
+ *  Null is also what a page opened mid-extraction has, which is correct: it
+ *  never saw the ending and has nothing to claim. */
+export const netAtEnd = (): NetLatch | null => netLatch;
+
+/** Fold one post-ending frame into the settle. Called only after the shot has
+ *  stopped, and only until a value is latched. */
+const settleNet = (t: Telemetry) => {
+  if (netLatch !== null || endedAtMs === null) return;
+  const net = t.shot.net_g;
+  const afterS = Math.max(0, (t.t - endedAtMs) / 1000);
+
+  if (net > netPeak) netPeak = net;
+
+  /* Checked before the window, so a cup lifted at 1.5 s latches the peak rather
+   * than waiting to record whatever the empty scale reads at 3 s. */
+  if (net < netPeak - NET_DROP_G) {
+    netLatch = { g: netPeak, at: "cup-removed", afterS };
+    notify();
+    return;
+  }
+
+  /* Snapshot the value one second out, on the first frame past that mark. */
+  const lookbackS = (NET_SETTLE_MS - NET_RISING_WINDOW_MS) / 1000;
+  if (netAtLookback === null && afterS >= lookbackS) netAtLookback = net;
+
+  if (afterS >= NET_SETTLE_MS / 1000) {
+    /* Still draining, or quiet? Judged on the gain over the final second — see
+     * NET_RISING_G for why it is a rate and not a frame-to-frame difference. A
+     * window that closed with no lookback frame at all (telemetry gapped) is
+     * reported as settled rather than inventing a verdict. */
+    const gained = netAtLookback === null ? 0 : net - netAtLookback;
+    netLatch = { g: net, at: gained > NET_RISING_G ? "rising" : "settled", afterS };
+    notify();
+    return;
+  }
+};
+
 const listeners = new Set<() => void>();
 
 const notify = () => {
@@ -409,6 +523,13 @@ const reset = () => {
   startConfig = useMachine.getState().config;
   flowEma = 0;
   lastElapsedMs = -1;
+  /* The previous shot's settle goes with its curve. Left behind, the next
+   * export would carry the last shot's net — which is the same class of
+   * mistake as the live read this replaces, just staler. */
+  netLatch = null;
+  endedAtMs = null;
+  netPeak = 0;
+  netAtLookback = null;
 };
 
 /* --------------------------------------------------------------- recorder */
@@ -428,9 +549,17 @@ const reset = () => {
  * outside.
  *
  * Guarded, so a run of already-stopped frames does not notify on every one. */
-const stopRecording = () => {
+const stopRecording = (t: Telemetry) => {
   if (!recording) return;
   recording = false;
+  /* Arm the settle window from the ending frame. All three stop paths come
+   * through here, which is why they were funnelled into one guarded function in
+   * the first place — a shot that ends down the dedupe path must start its
+   * window like any other, or its net is never latched and the export falls
+   * back to reading live. */
+  endedAtMs = t.t;
+  netPeak = t.shot.net_g;
+  netAtLookback = null;
   notify();
 };
 
@@ -455,7 +584,20 @@ const record = (t: Telemetry) => {
     reset();
     recording = true;
   }
-  if (!recording) return;
+
+  /* THE SETTLE RUNS ABOVE THE RECORDING GUARD, and it has to.
+   *
+   * Once stopRecording() has fired, `recording` is false and every later frame
+   * would exit on the next line — including the frames carrying the drip this
+   * is trying to measure. Putting the call below that return is the obvious
+   * placement and captures nothing at all.
+   *
+   * Harmless when no shot has ended: settleNet() is a no-op while endedAtMs is
+   * null, which covers a page opened mid-extraction and a chart switched off. */
+  if (!recording) {
+    settleNet(t);
+    return;
+  }
 
   /* Dedupe on the shot clock, and note it does two jobs.
    *
@@ -468,13 +610,13 @@ const record = (t: Telemetry) => {
    * undeduped frames would pile a stack of samples onto one x value and break
    * the cursor's binary search. */
   if (shot.elapsed_ms <= lastElapsedMs) {
-    if (!shot.active) stopRecording();
+    if (!shot.active) stopRecording(t);
     return;
   }
   lastElapsedMs = shot.elapsed_ms;
 
   if (x.length >= MAX_SAMPLES) {
-    if (!shot.active) stopRecording();
+    if (!shot.active) stopRecording(t);
     return;
   }
 
@@ -497,7 +639,7 @@ const record = (t: Telemetry) => {
    * finished curve then stays on screen until the next shot starts — the same
    * reasoning the firmware uses for freezing the three clocks. */
   if (!shot.active) {
-    stopRecording();
+    stopRecording(t);
     return;
   }
 

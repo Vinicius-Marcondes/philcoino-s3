@@ -131,6 +131,13 @@ What it means for edits here:
   the machine still stores nothing. Persisting a shot anywhere — NVS, `localStorage`, an endpoint
   — is the "no shot history" non-goal, and `docs/06-roadmap.md` requires the argument be made
   before it is crossed again.
+- **`net_g` in the export is LATCHED, not read live.** `store/chart.ts` freezes it 3 s after the
+  ending, or the moment weight leaves the scale, and `net_at` in the preamble says which. The old
+  code read `tel.shot.net_g` when the button was pressed — which is *after* the operator lifts the
+  cup, so a shot that poured 30.2 g was filed as −296.5 g. The settle runs **above** the
+  `if (!recording)` guard in `record()`, and that placement is the whole thing: below it, every
+  post-ending frame returns before the drip is ever seen. `delivered_g` is still read live and
+  should stay that way — the firmware freezes it at the ending.
 - **`src/shotCsv.ts` holds the only `new Date()` in `app/src`, and it names a file.** Every clock
   the UI displays comes from telemetry, because the firmware owns the shot clock. Do not read the
   browser's clock for anything that renders, and do not "tidy" this one away — a downloads folder

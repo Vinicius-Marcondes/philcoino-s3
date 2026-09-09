@@ -587,8 +587,8 @@ is purged when an eighteenth connects.
 | `shot.extraction_ms` | int | Extraction proper. `preinfusion_ms + extraction_ms == elapsed_ms` exactly — the second is derived by subtraction, not recomputed from config, so config PATCHed mid-shot cannot move a boundary already gone past. |
 | `shot.by` | string | Always `weight` |
 | `shot.target` | float | Grams asked for — **not** the early-stop point. That is `target - stop_lead_g`. |
-| `shot.delivered_g` | float | Grams since the shot's own zero. **Keeps updating after the shot ends**, on purpose: watching the drip land is how `stop_lead_g` gets tuned. Reads negative once the cup is lifted. |
-| `shot.net_g` | float | What the scale literally says, relative to the shot's zero. Equal to `delivered_g` on a clean shot; the **gap** between them is the size of whatever disturbed the cell. |
+| `shot.delivered_g` | float | Grams since the shot's own zero, accumulated tick by tick with each step clipped to what the pump could have poured. **FREEZES at the ending** — `shot_update()` returns early once the shot is inactive — so it is the weight at the cut. |
+| `shot.net_g` | float | What the scale literally says, relative to the shot's zero: one subtraction, recomputed every frame. Equal to `delivered_g` on a clean shot, and the **gap** between them is the size of whatever disturbed the cell. **Keeps moving after the shot ends**, on purpose — watching the drip land is how `stop_lead_g` gets tuned — and reads negative once the cup is lifted. |
 | `shot.disturbed` | bool | True once any tick had to be clipped as physically impossible. A shot that was knocked is worth knowing about even though it completed. |
 | `shot.temp_ok` | bool | False when the boiler was more than 3 °C off setpoint **at the moment the shot started**. Advisory only. |
 | `shot.last_end` | string | Why the last shot ended — see [Endings](#endings). `none` before the first shot. |

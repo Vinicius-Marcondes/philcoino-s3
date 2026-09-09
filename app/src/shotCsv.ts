@@ -12,7 +12,7 @@
  * and nothing imports it but the overlay in screens/Live.tsx.
  */
 
-import { chartSnapshot, logSnapshot, type LogSnapshot } from "./store/chart";
+import { chartSnapshot, logSnapshot, netAtEnd, type LogSnapshot } from "./store/chart";
 import { useMachine } from "./store/machine";
 import type { Config } from "./api/types";
 
@@ -88,11 +88,26 @@ function preamble(snap: LogSnapshot): string[] {
   const { x } = chartSnapshot();
   const duration = x[x.length - 1] ?? 0;
 
-  /* delivered_g and net_g are read LIVE where possible, not from the buffer.
-   * The pump stopping is not the coffee stopping: net_g keeps climbing as the
-   * group drips, and the settled figure is the one stop_lead_g is tuned
-   * against — the same reasoning scripts/shot.ts waits for the drip for. */
-  const net = tel?.shot.net_g ?? lastLogged(snap, "net_g");
+  /* net_g comes from the SETTLE LATCH, not from live telemetry, and that is a
+   * correction rather than a refinement.
+   *
+   * It used to read `tel.shot.net_g` at the moment this ran. The reasoning was
+   * sound — the pump stopping is not the coffee stopping, net keeps climbing as
+   * the group drips, and the settled figure is what stop_lead_g is tuned
+   * against — but it was UNBOUNDED. Nothing said how long after the ending, and
+   * the operator lifts the cup before pressing save, so the file recorded a
+   * scale with nothing on it. A shot that poured 30.2 g was filed as -296.5 g.
+   *
+   * store/chart.ts now watches the drip land and freezes a value 3 s after the
+   * ending, or the instant weight leaves the scale. `net_at` says which, so a
+   * reader can tell a defended figure from one of the old live ones — a file
+   * with no `net_at` is from before this and its net cannot be trusted.
+   *
+   * delivered_g is still read live, and that is correct: the FIRMWARE freezes
+   * it at the ending (shot_update() returns early once the shot is inactive),
+   * so there is nothing for it to drift into. */
+  const latch = netAtEnd();
+  const net = latch?.g ?? tel?.shot.net_g ?? lastLogged(snap, "net_g");
   const delivered = tel?.shot.delivered_g ?? lastLogged(snap, "delivered_g");
   const sim = tel?.sim ?? lastLogged(snap, "sim") === 1;
 
@@ -101,6 +116,14 @@ function preamble(snap: LogSnapshot): string[] {
     "docs/04-app.md explains what is in it and why nothing is kept on the machine.",
     `ended=${tel?.shot.last_end ?? "unknown"} duration_s=${cell(duration, 2)}` +
       ` delivered_g=${cell(delivered, 2)} net_g=${cell(net, 2)}` +
+      /* WHEN net_g was taken, and it is not decoration. `settled` and
+       * `cup-removed` are trustworthy; `rising` reads slightly light because
+       * the puck was still draining at 3 s; `live` means this file was saved
+       * before the window closed and net is whatever the scale said just then.
+       * A file with NO net_at at all predates the latch entirely — see the
+       * comment above, and journal/shared/src/metrics.ts, which uses exactly
+       * this to decide whether it may believe the figure. */
+      ` net_at=${latch === null ? "live" : `${latch.at}+${cell(latch.afterS, 1)}s`}` +
       ` samples=${x.length} sim=${sim ? 1 : 0}`,
   ];
 
@@ -171,7 +194,9 @@ export function shotFilename(): string {
     `-${pad(d.getHours())}${pad(d.getMinutes())}`;
 
   const seconds = Math.round(x[x.length - 1] ?? 0);
-  const net = tel?.shot.net_g ?? lastLogged(snap, "net_g");
+  /* The same latched figure as the preamble. A filename saying -296.5g and a
+   * preamble saying 30.2g would be worse than either alone. */
+  const net = netAtEnd()?.g ?? tel?.shot.net_g ?? lastLogged(snap, "net_g");
   const sim = tel?.sim ?? lastLogged(snap, "sim") === 1;
   const end = tel?.shot.last_end ?? "unknown";
 
