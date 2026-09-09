@@ -56,6 +56,17 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_1=y
 CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU1=y
 
+# --- Wi-Fi radio power ---
+# CEILING only. The operating point is set at runtime in net.c
+# (esp_wifi_set_max_tx_power) so it can be logged and read back; this caps what
+# that call is allowed to ask for, and applies from PHY init rather than from
+# the moment the app gets a look in.
+#
+# The board sits beside the router. 20 dBm is the IDF default and roughly 10x
+# the power this link needs, paid for in TX current spikes on a rail shared with
+# the control electronics. Kconfig range is 10-20 dBm; net.c asks for 10.
+CONFIG_ESP_PHY_MAX_WIFI_TX_POWER=10
+
 # --- HTTP server: WebSocket support is off by default ---
 CONFIG_HTTPD_WS_SUPPORT=y
 # Block rather than silently drop telemetry frames when the control socket is busy.

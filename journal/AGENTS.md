@@ -163,6 +163,21 @@ bun run check          # tsc --noEmit across all three workspaces
 docker compose up      # the real thing, locally
 ```
 
+## The tests run against their own database, and that is not optional
+
+`bunfig.toml` preloads `server/test/setup.ts`, which rewrites `DATABASE_URL` to `<name>_test`,
+creates that database if absent and migrates it — **before any module is evaluated**.
+
+**This exists because the tests destroyed a real archive.** `ingest.test.ts` wipes `shots` and
+`shot_samples` around every run, which is right for a test and catastrophic against the running
+app. It reached the database the way the server does, through `src/db.ts` reading `DATABASE_URL`,
+so `bun test` with an ordinary development environment set pointed that wipe at the operator's own
+shots and emptied them. Every run, silently, because a passing suite looks identical either way.
+
+A guard inside the test file would not have helped: `ingestFile()` writes through `src/db.ts`
+whatever handle the test itself holds, so the only place early enough is before the first import.
+**Do not "simplify" the preload away, and do not give a DB-touching test its own connection.**
+
 ## Unlike `app/`, this project has tests. Keep it that way.
 
 `app/` says typecheck is its only gate, and for a UI driven by hand against a live machine that is

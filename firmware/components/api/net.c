@@ -19,6 +19,10 @@
 #include "mdns.h"
 #include "sdkconfig.h"
 
+/* Wi-Fi transmit power, in 0.25 dBm units: 40 == 10 dBm. Range [8, 84].
+ * See the rationale where it is applied in net_start(). */
+#define WIFI_TX_POWER_QDBM 40
+
 static const char *TAG = "net";
 
 #define CONNECTED_BIT BIT0
@@ -97,6 +101,30 @@ esp_err_t net_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
+
+    /* Turn the radio down. The board sits beside the router, so the default
+     * 20 dBm is ~10x more power than the link needs, and every dB of it is paid
+     * for in TX current spikes on a rail shared with the control electronics,
+     * a few centimetres from an SSR and mains wiring.
+     *
+     * Units are 0.25 dBm, range [8, 84] == 2 to 20 dBm. Must come AFTER
+     * esp_wifi_start(); called before it, the driver has no PHY to configure
+     * and the value is silently discarded.
+     *
+     * The driver quantises to the levels the PHY actually supports, so the
+     * readback is logged rather than assumed — raise WIFI_TX_POWER_QDBM if the
+     * machine is ever moved away from the router. Not error-checked: a radio at
+     * the wrong power still works, and this must not stop the machine coming
+     * up. */
+    if (esp_wifi_set_max_tx_power(WIFI_TX_POWER_QDBM) == ESP_OK) {
+        int8_t got = 0;
+        if (esp_wifi_get_max_tx_power(&got) == ESP_OK) {
+            ESP_LOGI(TAG, "tx power set to %.2f dBm (asked %.2f)",
+                     got / 4.0, WIFI_TX_POWER_QDBM / 4.0);
+        }
+    } else {
+        ESP_LOGW(TAG, "could not set tx power — running at the default");
+    }
 
     return start_mdns();
 }

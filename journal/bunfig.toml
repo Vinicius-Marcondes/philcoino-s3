@@ -1,0 +1,5 @@
+# Preloaded before any test module is evaluated, which is the only point early
+# enough to matter: it redirects DATABASE_URL to a per-purpose test database.
+# server/test/setup.ts explains what went wrong without it.
+[test]
+preload = ["./server/test/setup.ts"]

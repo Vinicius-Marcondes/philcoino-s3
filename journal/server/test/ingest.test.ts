@@ -10,8 +10,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
 
-import { db } from "../src/db.js";
 import { shots, shotSamples } from "../src/schema.js";
+/* Safe only because bunfig.toml preloads server/test/setup.ts, which rewrites
+ * DATABASE_URL to a test database before this module is evaluated. Read that
+ * file before changing how any test reaches the database. */
+import { db } from "../src/db.js";
 import { ingestFile } from "../src/ingest.js";
 
 const DIR = join(import.meta.dir, "fixtures");

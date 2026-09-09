@@ -233,7 +233,32 @@ CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU1=y
 # websocket
 CONFIG_HTTPD_WS_SUPPORT=y           # defaults to n
 CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y  # don't silently drop telemetry on a burst
+
+# radio
+CONFIG_ESP_PHY_MAX_WIFI_TX_POWER=10 # ceiling; net.c sets the operating point
 ```
+
+### The radio runs at 10 dBm, not 20
+
+The board sits beside the router, so the IDF default of 20 dBm is about ten times the power the
+link needs — and every dB of it is paid for in transmit current spikes, on a rail shared with the
+control electronics a few centimetres from an SSR and mains wiring.
+
+Two settings, and they do different jobs:
+
+- `CONFIG_ESP_PHY_MAX_WIFI_TX_POWER=10` is a **ceiling**, applied from PHY init. Kconfig range is
+  10-20 dBm.
+- `esp_wifi_set_max_tx_power()` in `net_start()` is the **operating point**, in 0.25 dBm units
+  (range `[8, 84]` == 2-20 dBm). It must be called *after* `esp_wifi_start()`; before it, there is
+  no PHY to configure and the value is discarded silently.
+
+The driver quantises to the levels the PHY actually supports, so `net.c` logs the readback rather
+than assuming the request took. Raise `WIFI_TX_POWER_QDBM` if the machine is ever moved away from
+the router.
+
+**Not** paired with `esp_wifi_set_ps()`. Power-save parks the radio between beacons, and this
+machine pushes live telemetry over a WebSocket — that trades milliwatts for latency and dropped
+frames on the one thing the UI exists to show.
 
 Leave `CONFIG_ESPTOOLPY_OCT_FLASH` **unset** — the N16R8 is quad flash with octal PSRAM. Seeing
 `dio` in the generated image header on the S3 is expected even when QIO is selected; the S3
