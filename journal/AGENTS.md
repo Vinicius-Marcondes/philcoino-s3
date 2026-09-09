@@ -115,6 +115,15 @@ tidied the reader back into a strict match.
   operator has already corrected one, the file is precisely what was wrong about
   it, and overwriting would be this command undoing the fix it exists to
   deliver. `--dry` says what would change.
+- **The yield is `shotYield()`, never `net_g` straight.** A shot file carries two weights and
+  neither is the yield on its own: `delivered_g` is the weight at the cut, frozen by the firmware
+  and short by the drip; `net_g` is what the scale read, which carries the drip and is therefore
+  the true cup weight — right up until something comes off the scale. Which to believe turns on
+  `net_at`, the key the writer added when it started latching net at the end of the shot. Absent
+  (or `live`) means the figure was read whenever the operator pressed save, and five of the first
+  nine real shots are that: net of −296 g against 30 g actually poured, and a brew ratio of 1:−19.
+  **Anything showing a weight to a person goes through `shotYield()`**, and it is derived in
+  `serialise.ts` rather than stored, so improving the rule reaches every row without a migration.
 - **`sha256` is what makes bulk upload safe to repeat.** Drop the same folder in twice and the
   second run reports duplicates per file rather than doubling the archive. A duplicate is a
   successful answer to "did I already upload this?", not an error.

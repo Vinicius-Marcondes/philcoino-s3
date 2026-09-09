@@ -265,7 +265,7 @@ function LastShot({ d }: { d: DashboardResponse }) {
 
         <dl className="grid grid-cols-3 gap-2 border-t border-line pt-2 text-sm">
           <Small label="time" v={s.duration_s} dp={1} unit="s" />
-          <Small label="yield" v={s.net_g} dp={1} unit="g" />
+          <Small label="yield" v={s.yield_g} dp={1} unit="g" />
           <Small label="peak" v={s.peak_bar} dp={1} unit="bar" />
         </dl>
 
@@ -357,7 +357,7 @@ function Recent({ d }: { d: DashboardResponse }) {
               <Num v={s.duration_s} dp={1} unit="s" />
             </span>
             <span className="w-16 shrink-0 tnum">
-              <Num v={s.net_g} dp={1} unit="g" />
+              <Num v={s.yield_g} dp={1} unit="g" />
             </span>
             <span className="w-20 shrink-0">
               <Stars n={s.rating} className="text-xs" />

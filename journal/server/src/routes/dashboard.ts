@@ -184,7 +184,7 @@ dashboardRoutes.get("/", async (c) => {
     last_shot_pressure: lastPressure,
     consistency: [
       spread("shot time", "s", recent.map((s) => s.duration_s)),
-      spread("yield", "g", recent.map((s) => s.net_g)),
+      spread("yield", "g", recent.map((s) => s.yield_g)),
       spread("peak pressure", "bar", recent.map((s) => s.peak_bar)),
       spread("brew temp", "°C", recent.map((s) => s.brew_c_mean)),
     ],

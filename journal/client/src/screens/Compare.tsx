@@ -215,7 +215,10 @@ export function Compare({ ids }: { ids: string[] }) {
                   <td className="px-2 py-2 text-dim">{s.coffee?.name ?? "—"}</td>
                   <td className="px-2 py-2 tnum">{s.grind ?? "—"}</td>
                   <td className="px-2 py-2 tnum"><Num v={s.dose_g} dp={1} /></td>
-                  <td className="px-2 py-2 tnum"><Num v={s.net_g} dp={1} /></td>
+                  <td className="px-2 py-2 tnum">
+                    <Num v={s.yield_g} dp={1} />
+                    {s.scale_disturbed_after && <span className="text-warn">*</span>}
+                  </td>
                   <td className="px-2 py-2 tnum text-dim">
                     {s.ratio === null ? "—" : `1:${s.ratio.toFixed(1)}`}
                   </td>

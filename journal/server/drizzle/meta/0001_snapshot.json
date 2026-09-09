@@ -1,0 +1,572 @@
+{
+  "id": "bb0aa6f9-0922-4247-9089-8a328b41fd26",
+  "prevId": "017a4cc2-6b42-4b2e-a9b0-640217eefb4a",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.coffees": {
+      "name": "coffees",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "roaster": {
+          "name": "roaster",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "process": {
+          "name": "process",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "roast_date": {
+          "name": "roast_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opened_on": {
+          "name": "opened_on",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived": {
+          "name": "archived",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.shot_samples": {
+      "name": "shot_samples",
+      "schema": "",
+      "columns": {
+        "shot_id": {
+          "name": "shot_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "t_s": {
+          "name": "t_s",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phase": {
+          "name": "phase",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pressure_bar": {
+          "name": "pressure_bar",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pressure_target_bar": {
+          "name": "pressure_target_bar",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "brew_c": {
+          "name": "brew_c",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setpoint_c": {
+          "name": "setpoint_c",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "brew_raw_c": {
+          "name": "brew_raw_c",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "steam_c": {
+          "name": "steam_c",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "weight_g": {
+          "name": "weight_g",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivered_g": {
+          "name": "delivered_g",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "net_g": {
+          "name": "net_g",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "flow_gs": {
+          "name": "flow_gs",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "flow_gs_ema": {
+          "name": "flow_gs_ema",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pump_flow_mls": {
+          "name": "pump_flow_mls",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pump_pct": {
+          "name": "pump_pct",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "heater": {
+          "name": "heater",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pressure_mv": {
+          "name": "pressure_mv",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "disturbed": {
+          "name": "disturbed",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "t_ms": {
+          "name": "t_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extra": {
+          "name": "extra",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "shot_samples_shot_id_shots_id_fk": {
+          "name": "shot_samples_shot_id_shots_id_fk",
+          "tableFrom": "shot_samples",
+          "tableTo": "shots",
+          "columnsFrom": [
+            "shot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "shot_samples_shot_id_t_s_pk": {
+          "name": "shot_samples_shot_id_t_s_pk",
+          "columns": [
+            "shot_id",
+            "t_s"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.shots": {
+      "name": "shots",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "filename": {
+          "name": "filename",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "raw_csv": {
+          "name": "raw_csv",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pulled_at": {
+          "name": "pulled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pulled_at_source": {
+          "name": "pulled_at_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended": {
+          "name": "ended",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "net_at": {
+          "name": "net_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_s": {
+          "name": "duration_s",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivered_g": {
+          "name": "delivered_g",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "net_g": {
+          "name": "net_g",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sample_count": {
+          "name": "sample_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "truncated": {
+          "name": "truncated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "sim": {
+          "name": "sim",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "config": {
+          "name": "config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "preamble": {
+          "name": "preamble",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "header": {
+          "name": "header",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unknown_columns": {
+          "name": "unknown_columns",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "missing_columns": {
+          "name": "missing_columns",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "warnings": {
+          "name": "warnings",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "peak_bar": {
+          "name": "peak_bar",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "avg_extract_bar": {
+          "name": "avg_extract_bar",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "peak_flow_gs": {
+          "name": "peak_flow_gs",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "avg_extract_flow_gs": {
+          "name": "avg_extract_flow_gs",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_drop_s": {
+          "name": "first_drop_s",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "preinfusion_s": {
+          "name": "preinfusion_s",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extract_s": {
+          "name": "extract_s",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "brew_c_mean": {
+          "name": "brew_c_mean",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "brew_c_sd": {
+          "name": "brew_c_sd",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "coffee_id": {
+          "name": "coffee_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dose_g": {
+          "name": "dose_g",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "grind": {
+          "name": "grind",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "grind_note": {
+          "name": "grind_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rating": {
+          "name": "rating",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "acidity": {
+          "name": "acidity",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bitterness": {
+          "name": "bitterness",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "body": {
+          "name": "body",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tags": {
+          "name": "tags",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "journaled_at": {
+          "name": "journaled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "shots_pulled_at_idx": {
+          "name": "shots_pulled_at_idx",
+          "columns": [
+            {
+              "expression": "pulled_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "shots_coffee_idx": {
+          "name": "shots_coffee_idx",
+          "columns": [
+            {
+              "expression": "coffee_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "shots_coffee_id_coffees_id_fk": {
+          "name": "shots_coffee_id_coffees_id_fk",
+          "tableFrom": "shots",
+          "tableTo": "coffees",
+          "columnsFrom": [
+            "coffee_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "shots_sha256_unique": {
+          "name": "shots_sha256_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "sha256"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

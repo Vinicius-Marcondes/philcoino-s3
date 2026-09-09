@@ -61,6 +61,10 @@ export const shots = pgTable(
 
     // ---- from the preamble ----
     ended: text("ended"),
+    /* WHEN net_g was captured — see app/src/store/chart.ts. Null on a file
+     * written before the writer latched it, and that absence is what tells
+     * shotYield() the figure was read at save time and may be nonsense. */
+    netAt: text("net_at"),
     durationS: real("duration_s"),
     deliveredG: real("delivered_g"),
     netG: real("net_g"),

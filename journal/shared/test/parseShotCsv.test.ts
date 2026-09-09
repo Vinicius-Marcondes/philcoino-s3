@@ -86,6 +86,10 @@ describe("the 19 s shot, figure by figure", () => {
       net_g: 15.26,
       samples: 76,
       sim: false,
+      /* Null, and that is the point: every fixture predates the latch in
+       * app/src/store/chart.ts, so their net_g was read live at save time and
+       * shotYield() must not believe it blindly. */
+      net_at: null,
     });
   });
 

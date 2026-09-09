@@ -105,6 +105,7 @@ for (const row of rows) {
         pulledAt,
         pulledAtSource,
         ended: parsed.meta.ended,
+        netAt: parsed.meta.net_at,
         durationS: parsed.meta.duration_s,
         deliveredG: parsed.meta.delivered_g,
         netG: parsed.meta.net_g,

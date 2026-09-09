@@ -148,6 +148,30 @@ decays and coffee does not. `sustainedCrossing()` walks back from the end and re
 the final unbroken run above 0.5 g. Across the five real files that gives 5.25, 6.25, 6.75, 5.75
 and 11.5 s — the last being a shot with 9 s of preinfusion, so 2.5 s into its extraction.
 
+## Which weight is the yield
+
+A shot file carries two, and neither is the answer alone.
+
+| | |
+| --- | --- |
+| `delivered_g` | Accumulated tick by tick, each step clipped to what the pump could have poured, and **frozen at the ending** by the firmware. The weight at the cut — defensible, and short by the drip (~2 g through a puck). |
+| `net_g` | What the scale literally reads. It carries the drip, so it is the true cup weight — until something comes **off** the scale, when it is nonsense. |
+
+Which to believe turns on **`net_at`**, added to the preamble when `app/` started latching net at
+the end of the shot rather than reading it when `save CSV` is pressed. A file with no `net_at`
+(or `net_at=live`) had its net read at an arbitrary later moment — usually after the cup was
+lifted. Five of the operator's first nine shots are that, reading −296 g against 30 g poured, and
+one of them produced a brew ratio of **1:−19**.
+
+`shotYield()` in `shared/src/metrics.ts` decides: believe `net` when the writer latched it,
+otherwise believe it unless it sits more than 2 g **below** `delivered`, which can only mean weight
+left the scale — a clean shot only ever gains after the ending. The threshold comes from the drip
+figures measured in `docs/03-api.md`, 2.0 g through a puck and 4.04 g free-flow, both of which push
+net up.
+
+It is **derived in `serialise.ts`, not stored**, so the rule can improve without a migration, and
+`net_g` and `delivered_g` stay exactly as the file gave them.
+
 ## What is stored
 
 Three tables. Journal fields live **on the shots row**: the relation is one-to-one and every list

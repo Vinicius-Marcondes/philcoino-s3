@@ -5,6 +5,7 @@
  * do, and doing it deliberately beats letting JSON.stringify decide.
  */
 
+import { shotYield } from "shared";
 import type { Coffee, ShotDetail, ShotSummary } from "shared";
 import type { coffees, shots } from "./schema.js";
 
@@ -26,11 +27,18 @@ export function toCoffee(r: CoffeeRow): Coffee {
 }
 
 export function toSummary(r: ShotRow, coffee: CoffeeRow | null): ShotSummary {
+  /* THE YIELD IS DERIVED, not stored. net_g and delivered_g stay exactly as the
+   * file gave them; which of the two to believe is a decision, and decisions
+   * that can improve belong somewhere a fix reaches every row at once. */
+  const y = shotYield(r.deliveredG, r.netG, r.netAt);
+
   /* Brew ratio needs a dose, which only the operator can supply. Null until
-   * then rather than 0 — a ratio of zero is not a weak shot, it is no answer. */
+   * then rather than 0 — a ratio of zero is not a weak shot, it is no answer.
+   * Computed from the YIELD: against raw net_g this read 1:-19 on a shot whose
+   * cup had been lifted before the file was saved. */
   const ratio =
-    r.netG !== null && r.doseG !== null && r.doseG > 0
-      ? Math.round((r.netG / r.doseG) * 100) / 100
+    y.g !== null && r.doseG !== null && r.doseG > 0
+      ? Math.round((y.g / r.doseG) * 100) / 100
       : null;
 
   return {
@@ -67,6 +75,11 @@ export function toSummary(r: ShotRow, coffee: CoffeeRow | null): ShotSummary {
     notes: r.notes,
     tags: r.tags ?? [],
     journaled_at: r.journaledAt?.toISOString() ?? null,
+
+    yield_g: y.g,
+    yield_source: y.source,
+    scale_disturbed_after: y.disturbedAfter,
+    net_at: r.netAt,
 
     coffee: coffee === null ? null : toCoffee(coffee),
     ratio,

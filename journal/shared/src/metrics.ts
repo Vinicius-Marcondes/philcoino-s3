@@ -200,3 +200,65 @@ export function shotMetrics(samples: ColumnarSamples): ShotMetrics {
     brew_c_sd: round(sdOf(brew, mask, brewMean), 3),
   };
 }
+
+/* ------------------------------------------------------------- the yield -- */
+
+/** How much coffee ended up in the cup, and whether we can say so honestly.
+ *
+ * There are two figures in a shot file and neither is "the yield" on its own:
+ *
+ *   delivered_g  Accumulated tick by tick with each step clipped to what the
+ *                pump could have poured, and FROZEN at the ending by the
+ *                firmware. It is the weight at the cut — defensible, and short
+ *                by however much the group drips afterwards (~2 g through a
+ *                puck, per docs/03-api.md).
+ *
+ *   net_g        What the scale literally reads. It carries the drip, so it is
+ *                the true cup weight — right up until something comes OFF the
+ *                scale, at which point it is nonsense.
+ *
+ * Which one to believe turns entirely on WHEN net was captured, which is why
+ * `net_at` exists. Files written before app/src/store/chart.ts latched it read
+ * net at the instant the operator pressed save — usually after lifting the cup
+ * — and three of the first nine real shots are that: −296 g, −297 g, −299 g
+ * against 20–30 g actually poured.
+ */
+export interface ShotYield {
+  g: number | null;
+  /** Which figure was used, so a screen can explain itself. */
+  source: "net" | "delivered" | "none";
+  /** True when net was rejected as impossible. The shot is fine; the scale was
+   *  disturbed after it, and the yield shown is the weight at the cut. */
+  disturbedAfter: boolean;
+}
+
+/** Net below delivered by more than this can only mean weight LEFT the scale.
+ *
+ * A clean shot only ever gains after the ending — the measured drip figures in
+ * docs/03-api.md are 2.0 g through a puck and 4.04 g free-flow, and both push
+ * net UP. Two grams of slack costs nothing and the real cases miss by 300. */
+const IMPOSSIBLE_DROP_G = 2.0;
+
+export function shotYield(
+  delivered: number | null,
+  net: number | null,
+  netAt: string | null,
+): ShotYield {
+  /* The writer latched it, so it is already defended — settled, the peak before
+   * the cup was lifted, or a slightly light "rising". Believe it. The one
+   * exception is `live`, which is the OLD behaviour recorded honestly: the file
+   * says it was read at save time, so it gets the same treatment as a file that
+   * says nothing at all. */
+  const latched = netAt !== null && netAt !== "live";
+
+  if (net === null) {
+    return { g: delivered, source: delivered === null ? "none" : "delivered", disturbedAfter: false };
+  }
+  if (latched || delivered === null) {
+    return { g: net, source: "net", disturbedAfter: false };
+  }
+  if (delivered - net > IMPOSSIBLE_DROP_G) {
+    return { g: delivered, source: "delivered", disturbedAfter: true };
+  }
+  return { g: net, source: "net", disturbedAfter: false };
+}

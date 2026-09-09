@@ -58,8 +58,18 @@ export interface ShotSummary extends ShotMetrics, Journal {
   sample_count: number;
   truncated: boolean;
   sim: boolean;
+  /** What actually landed in the cup — see shotYield(). This is the number a
+   *  screen should show; net_g and delivered_g are the evidence for it. */
+  yield_g: number | null;
+  yield_source: "net" | "delivered" | "none";
+  /** The scale was disturbed AFTER the shot, so net was unusable and the weight
+   *  at the cut is being shown instead. The shot itself is fine. */
+  scale_disturbed_after: boolean;
+  /** When net_g was captured, or null on a file that predates the latch. */
+  net_at: string | null;
+
   coffee: Coffee | null;
-  /** Brew ratio, net_g / dose_g. Null until a dose is journalled. */
+  /** Brew ratio, yield_g / dose_g. Null until a dose is journalled. */
   ratio: number | null;
 }
 

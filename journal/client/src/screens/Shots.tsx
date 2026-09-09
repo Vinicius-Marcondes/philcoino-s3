@@ -176,7 +176,12 @@ function ShotRow({
           <Num v={shot.duration_s} dp={1} unit="s" />
         </span>
         <span className="w-16 shrink-0 tnum">
-          <Num v={shot.net_g} dp={1} unit="g" />
+          <Num v={shot.yield_g} dp={1} unit="g" />
+          {shot.scale_disturbed_after && (
+            <span className="ml-0.5 text-warn" title="The scale was disturbed after this shot — showing the weight at the cut.">
+              *
+            </span>
+          )}
         </span>
         <span className="w-14 shrink-0 tnum text-dim">
           {shot.ratio === null ? "—" : `1:${shot.ratio.toFixed(1)}`}

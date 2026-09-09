@@ -48,6 +48,11 @@ export interface ShotMeta {
   net_g: number | null;
   samples: number | null;
   sim: boolean;
+  /** WHEN `net_g` was taken — `settled+3.0s`, `cup-removed+1.5s`, `rising+3.0s`
+   *  or `live`. Null on a file written before the writer latched it at all, and
+   *  that absence is load-bearing: `shotYield()` uses it to decide whether the
+   *  figure may be believed. See app/src/store/chart.ts. */
+  net_at: string | null;
 }
 
 /** Columnar, because that is uPlot's own data shape and roughly a third the
@@ -138,7 +143,18 @@ function preambleFields(lines: readonly string[]): Map<string, string> {
   return out;
 }
 
-const META_KEYS = new Set(["ended", "duration_s", "delivered_g", "net_g", "samples", "sim"]);
+/* Keys that describe the SHOT rather than the settings that produced it. They
+ * are held out of the config map — a new one added to the writer's preamble and
+ * not added here lands in `config` and reads as a machine setting. */
+const META_KEYS = new Set([
+  "ended",
+  "duration_s",
+  "delivered_g",
+  "net_g",
+  "net_at",
+  "samples",
+  "sim",
+]);
 
 function metaNumber(fields: Map<string, string>, key: string): number | null {
   const raw = fields.get(key);
@@ -228,6 +244,7 @@ export function parseShotCsv(text: string): ParsedShot {
     net_g: metaNumber(fields, "net_g"),
     samples: metaNumber(fields, "samples"),
     sim: fields.get("sim") === "1",
+    net_at: fields.get("net_at") ?? null,
   };
 
   const configUnavailable = fields.get("config") === "unavailable";

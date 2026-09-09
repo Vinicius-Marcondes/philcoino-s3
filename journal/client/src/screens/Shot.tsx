@@ -112,6 +112,20 @@ export function Shot({ id }: { id: string }) {
         </div>
       ) : null}
 
+      {shot.scale_disturbed_after && (
+        <div className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm text-warn">
+          The scale read <strong>{shot.net_g?.toFixed(1)} g</strong> when this file was saved,
+          which is {shot.delivered_g === null || shot.net_g === null
+            ? "well"
+            : `${(shot.delivered_g - shot.net_g).toFixed(0)} g`}{" "}
+          below what the pump poured — the cup had left the scale. The yield above is the weight
+          at the cut instead.
+          {shot.net_at === null && (
+            <> This file predates the fix that captures the weight when the shot ends.</>
+          )}
+        </div>
+      )}
+
       {shot.warnings.map((w) => (
         <div
           key={w}
@@ -160,8 +174,12 @@ export function Shot({ id }: { id: string }) {
         <Card title="what happened">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 px-4 py-3 text-sm sm:grid-cols-3">
             <Figure label="duration" v={shot.duration_s} dp={2} unit="s" />
-            <Figure label="net" v={shot.net_g} dp={2} unit="g" />
-            <Figure label="delivered" v={shot.delivered_g} dp={2} unit="g" />
+            <Figure label="yield" v={shot.yield_g} dp={2} unit="g" />
+            {/* Both kept in view, because this is the screen where the
+              * difference should be legible: `delivered` is the weight at the
+              * cut, `net` is what the scale read. */}
+            <Figure label="at the cut" v={shot.delivered_g} dp={2} unit="g" />
+            <Figure label="scale said" v={shot.net_g} dp={2} unit="g" />
             <Figure label="peak pressure" v={shot.peak_bar} dp={2} unit="bar" />
             <Figure label="avg extract" v={shot.avg_extract_bar} dp={2} unit="bar" />
             <Figure label="peak flow" v={shot.peak_flow_gs} dp={2} unit="g/s" />
