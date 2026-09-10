@@ -606,7 +606,7 @@ nothing in the control path consumes it.
 | `overtemp_steam` | Top sensor above the hard ceiling |
 | `tc_open_brew` | Bottom thermocouple open circuit |
 | `tc_open_steam` | Top thermocouple open circuit |
-| `tc_implausible` | Reading ≤ 0 °C, above 300 °C (probe is rated to 250 °C), NaN, or a jump over 50 °C between samples |
+| `tc_implausible` | Reading ≤ 0 °C, above 300 °C (probe is rated to 250 °C), NaN, or a jump over 50 °C between samples. The **first sample after power-on or a fault clear cannot raise this** — the thermocouple amplifier may not have converted yet, and a not-yet-converted read decodes as a clean 0.00 °C. One 250 ms tick; every other interlock is armed immediately. |
 | `tc_stale` | No valid reading for over 2 s |
 | `runaway` | Full duty with no temperature rise |
 | `steam_forgotten` | Dwell in steam mode longer than `steam_timeout_s` — see [`GET /api/config`](#get-apiconfig). Timed on **time in steam mode**, not on idleness. |
