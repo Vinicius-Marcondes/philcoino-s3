@@ -34,7 +34,7 @@ esp_err_t phal_init(void)
     }
 
     /* The dimmer is M3, but its DIM pin should not be left floating until then.
-     * Nothing had ever configured GPIO10, so it sat in the S3's reset default —
+     * Nothing had ever configured GPIO41, so it sat in the S3's reset default —
      * input, no pull — feeding the dimmer's opto-coupler. That is the same
      * hazard as an unconfigured GPIO21 and costs nothing to close early.
      *

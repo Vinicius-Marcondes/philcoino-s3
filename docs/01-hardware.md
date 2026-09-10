@@ -70,7 +70,7 @@ Both peripheral boards here will happily run at 5 V and will then drive 5 V into
 | Board | Power it at | What happens at 5 V |
 | --- | --- | --- |
 | MAX6675 breakouts (×2) | **3.3 V** | SO output swings to 5 V into GPIO5 / GPIO8 — damages the pins |
-| Dimmer logic side | **3.3 V** | ZC output drives GPIO6 at 5 V — damages the pin |
+| Dimmer logic side | **3.3 V** | ZC output drives GPIO42 at 5 V — damages the pin |
 
 The MAX6675 is specified for 3.0–5.5 V and works correctly at 3.3 V, so there is no reason to
 use 5 V. The dimmer explicitly supports 3.3 V logic. **Check with a meter before connecting
@@ -95,33 +95,47 @@ PSRAM. Programmed and powered over native USB during development.
 
 ## Pin map
 
-| Module | Signal | GPIO | Direction | Notes |
-| --- | --- | --- | --- | --- |
-| Boiler MAX6675 (bottom / brew) | SCK | 4 | out | **shared clock** |
-| | SO | 5 | in | pull-up enabled |
-| | CS | 7 | out | active low |
-| Steam MAX6675 (top / element) | SCK | 4 | out | **shared clock** |
-| | SO | 8 | in | pull-up enabled |
-| | CS | 9 | out | active low |
-| RobotDyn dimmer | ZC | 6 | in | interrupt, 120 Hz at 60 Hz mains |
-| | DIM / PSM | 10 | out | **must default low at boot** |
-| HX711 | DT / DOUT | 11 | in | data ready when low |
-| | SCK / PD_SCK | 12 | out | >60 µs high powers the chip down |
-| Heater SSR (Fotek SSR-40DA) | command | 21 | out | active high, 3–32 V input so 3.3 V drives it directly, **must default low at boot** |
-| Pressure transducer | signal | 1 | in (ADC1_CH0) | **through a 2:1 divider — the sensor swings to 4.5 V** |
-| Native USB | D− / D+ | 19 / 20 | — | reserved, do not reconfigure |
+**The map is split by header.** Everything the machine *senses* — both MAX6675s and the pressure
+transducer — is on the VIN-side header (GND, VIN, 14, 13, 12, 11, 10, 9, 46, 3, 8, 18, 17, 16,
+15, 7, 6, 5, 4, RST, 3V3, 3V3); everything it *drives*, plus the scale, is on the other. That is
+a wiring convenience the operator asked for, not an electrical requirement — but it is the reason
+the thermocouples cluster at GPIO4–10 while the dimmer sits out at GPIO39–42, which otherwise
+reads as an accident. Do not move a signal across headers to close a gap.
+
+| Module | Signal | GPIO | Header | Direction | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Boiler MAX6675 (bottom / brew) | SCK | 4 | VIN side | out | **shared clock** |
+| | SO | 5 | VIN side | in | pull-up enabled |
+| | CS | 7 | VIN side | out | active low |
+| Steam MAX6675 (top / element) | SCK | 4 | VIN side | out | **shared clock** |
+| | SO | 8 | VIN side | in | pull-up enabled |
+| | CS | 9 | VIN side | out | active low |
+| Pressure transducer | signal | 10 | VIN side | in (ADC1_CH9) | **through a 2:1 divider — the sensor swings to 4.5 V** |
+| RobotDyn dimmer | ZC | 42 | other | in | interrupt, 120 Hz at 60 Hz mains |
+| | DIM / PSM | 41 | other | out | **must default low at boot** |
+| HX711 | DT / DOUT | 40 | other | in | data ready when low |
+| | SCK / PD_SCK | 39 | other | out | >60 µs high powers the chip down |
+| Heater SSR (Fotek SSR-40DA) | command | 21 | other | out | active high, 3–32 V input so 3.3 V drives it directly, **must default low at boot** |
+| Native USB | D− / D+ | 19 / 20 | other | — | reserved, do not reconfigure |
 
 ### Pin map validation
 
-Checked against the ESP32-S3 GPIO table in ESP-IDF v6.0.2:
+Checked against the ESP32-S3 GPIO table in ESP-IDF v6.0.2. Pins in use are **4–10, 21 and
+39–42**:
 
 - **No strapping pins are used.** The S3's strapping pins are GPIO0, 3, 45 and 46; none appear
   above.
-- GPIO19/20 are correctly the USB-JTAG pair and are reserved.
-- All pins used are in the GPIO0–21 range, well clear of GPIO26–37 which the octal PSRAM and
-  flash consume.
-- GPIO4–12 are all ADC1/ADC2-capable. Only the pressure transducer needs an ADC, and it takes
-  GPIO1 on **ADC1** — see below for why ADC2 was never an option.
+- GPIO19/20 are correctly the USB-JTAG pair and are reserved, and GPIO43/44 carry the UART0
+  console. Neither pair appears above.
+- Nothing lands in GPIO26–37, which the 16 MB flash and the **octal** PSRAM consume.
+- GPIO39–42 are the MTCK/MTDO/MTDI/MTMS pin-JTAG group. Safe to use: the S3 defaults to
+  USB-Serial-JTAG on GPIO19/20 and only routes JTAG to those pads if an eFuse is burnt. They
+  reset to input with no pull, the same state the DIM pin has always had.
+- **GPIO38 and GPIO48 are both avoided.** The DevKitC-1's addressable RGB LED is on GPIO48 on
+  board revision v1.0 and on GPIO38 on v1.1, so neither is safe unless you pin the revision —
+  and there is no reason to.
+- Only the pressure transducer needs an ADC, and it takes GPIO10 on **ADC1** — see below for
+  why ADC2 was never an option, and why GPIO10 rather than GPIO6.
 
 **The pin map is clean — no conflicts.** If the firmware ever reconfigures GPIO19/20, the board
 disappears from USB and recovery needs GPIO0 pulled low plus a reset.
@@ -276,7 +290,7 @@ destroys the pin.
 ```
 sensor OUT ──┬── R1 10k ──┬── R2 10k ── GND
              │            │
-          (0.5-4.5V)      ├── GPIO1  (ADC1_CH0)
+          (0.5-4.5V)      ├── GPIO10 (ADC1_CH9)
                           └── 100nF ── GND
 ```
 
@@ -378,9 +392,14 @@ Three things worth knowing:
 #### ADC1, never ADC2
 
 **ADC2 is arbitrated with the Wi-Fi driver on the ESP32-S3**, and Wi-Fi is up permanently here,
-so ADC2 reads fail intermittently. That rules out GPIO11–20 entirely. Of ADC1's GPIO1–10:
-GPIO4–10 are the thermocouples and dimmer, and GPIO3 is a strapping pin — leaving **GPIO1 and
-GPIO2**. GPIO1 was taken.
+so ADC2 reads fail intermittently. That rules out GPIO11–20 entirely, leaving ADC1's GPIO1–10.
+
+The transducer is a sensor, so it belongs on the VIN-side header, and on that header ADC1 offers
+only GPIO3–10: GPIO4, 5, 7, 8 and 9 are the thermocouples and GPIO3 is a strapping pin, so the
+choice is **GPIO6 or GPIO10**. GPIO10 wins. GPIO6 sits two pads from the bit-banged thermocouple
+clock on GPIO4, whereas GPIO10's neighbours are a quiet chip select and an unused pin. **GPIO1
+and GPIO2 are left free** on the other header — they are the only ADC1 pins still available, and
+a future analog input will need one.
 
 Calibration uses the curve-fitting scheme against the chip's eFuse. A part without those bits
 burnt falls back to a nominal slope and says so loudly at boot; a few percent of slope error is
@@ -458,7 +477,7 @@ SSR drives the heater and nothing else. They share no mains path and no control 
 
 | Actuator | Load | Control |
 | --- | --- | --- |
-| Triac dimmer, GPIO6 + GPIO10 | Pump, 48 W | PSM cycle-skipping, 50–90 % |
+| Triac dimmer, GPIO42 + GPIO41 | Pump, 48 W | PSM cycle-skipping, 50–90 % |
 | SSR, GPIO21 | Heater, 850 W | Slow PWM, 1 s window, 0–100 % |
 
 Driven **time-proportionally** — a 1 s window, on for `duty × 1 s`. The SSR is electrically an
