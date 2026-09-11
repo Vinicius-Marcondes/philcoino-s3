@@ -50,6 +50,19 @@ change all three, in the same commit. There is no codegen.
 format, not the wire format, and it is forbidden from importing anything under `src/` or calling
 the machine at all. See `journal/AGENTS.md`.
 
+## The bundle stamps itself
+
+`src/version.ts` exports `APP_VERSION`, injected by `vite.config.ts` as a compile-time constant in
+the same way as `__MACHINE_HOST__`. Two places read it: the About card in `screens/Settings.tsx`,
+and the shot CSV preamble.
+
+**That is not decoration.** The machine serves this bundle from its own flash, and
+`./pc deploy --web-only` updates it without touching the firmware — so a browser holding a cached
+bundle is running neither the code you flashed nor anything you can identify. The About card shows
+this build beside the firmware's, which is the only way to see that from inside the browser. A
+version ending in `-dev` was built by a bare vite and stamped by nobody. See
+`docs/08-releases.md`.
+
 ## `shotCsv.ts` now has a reader, in another project
 
 **`LOG_COLUMNS` is no longer written for this tab alone.** `journal/shared/src/columns.ts` reads

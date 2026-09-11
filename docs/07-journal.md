@@ -268,8 +268,16 @@ Both published ports are configurable (`APP_HOST_PORT`, `DB_HOST_PORT`) because 
 among the most contended ports on any machine running more than one stack, and docker only
 complains at `up`, after the image has built.
 
-**`journal/` is outside `./pc`.** Its own toolchain, its own compose file. Nothing here may ever
-end up in the SPIFFS image, and the machine's partition budget is not this project's concern.
+**`journal/` is outside the machine's build.** Its own toolchain, its own compose file. Nothing
+here may ever end up in the SPIFFS image, and the machine's partition budget is not this project's
+concern.
+
+`./pc journal <sub>` forwards to `bun` or `docker compose` inside this directory, which is a
+launcher and not a wiring-together: no import crosses, no config is shared, and
+`scripts/build-web.sh` never learns this project exists. The rule it replaced said "do not wire it
+into `pc`" — the version that survives is **`pc` may start it; nothing from here may enter the
+machine's build.** It is also versioned and released on its own cadence, with its own tag prefix;
+see [08-releases](08-releases.md).
 
 ## Unlike `app/`, this has tests
 

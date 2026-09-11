@@ -2,6 +2,17 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
+import pkg from "./package.json" with { type: "json" };
+
+/* What this bundle calls itself.
+ *
+ * scripts/build-web.sh computes the real one — `<version>+<sha>[-dirty]`, from
+ * app/package.json and git, shared with `pc` through scripts/version.sh. The
+ * fallback is for `./pc dev` and for anyone running vite by hand, and it is
+ * deliberately marked: a bundle nobody stamped must not be able to pass itself
+ * off as a release. */
+const APP_VERSION = process.env.PHILCOINO_APP_VER ?? `${pkg.version}-dev`;
+
 /* Where `./pc dev` reaches the machine. One knob for both the REST proxy below
  * and the socket in machine.ts, so they can never disagree.
  *
@@ -83,5 +94,6 @@ export default defineConfig(({ mode }) => ({
    * disappears from a production build along with the branch that uses it. */
   define: {
     __MACHINE_HOST__: JSON.stringify(MACHINE_HOST(mode)),
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
   },
 }));

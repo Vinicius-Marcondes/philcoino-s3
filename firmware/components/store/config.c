@@ -4,6 +4,28 @@
 #include "config.h"
 
 #include <math.h>
+#include <stddef.h>
+
+/* The NVS layout, pinned.
+ *
+ * config_store persists this struct as raw bytes and identifies a field ONLY by
+ * its byte offset, so appending is safe and inserting is not — an insertion
+ * shifts every field after it and the loader reads the old blob straight over
+ * the top. config_clamp() then forces the shifted bytes into legal ranges, so
+ * there is no crash and no error: the machine boots with someone else's
+ * calibration in pump_flow_at_zero and pressure_offset_bar.
+ *
+ * This pins the offset of the last field that existed before the soft-start
+ * fields were appended. Insert anything above it and the build stops. The
+ * number is not meaningful on its own — if a legitimate append ever moves it,
+ * something has been inserted rather than appended.
+ *
+ * sizeof() is deliberately NOT asserted: growing the struct is the supported
+ * migration, and pinning the total would fail on every honest append. */
+_Static_assert(offsetof(philcoino_config_t, steam_fill_max_s) == 120,
+               "philcoino_config_t layout changed above steam_fill_max_s — a "
+               "field was INSERTED rather than appended. See the banner in "
+               "config.h: stored calibration will be silently misread.");
 
 static float clampf(float v, float lo, float hi)
 {
@@ -161,6 +183,35 @@ void config_set_defaults(philcoino_config_t *cfg)
     cfg->preinfusion_bar = 0.0f;
     cfg->extract_bar     = 0.0f;
 
+    /* Soft start OFF by default, for the same reason the targets above are:
+     * a machine gaining this firmware must pull exactly the shots it pulled
+     * before until someone deliberately enables it. Zero restriction and zero
+     * ramp reproduce the old step behaviour bit for bit.
+     *
+     * The values worth starting from are NOT these — they are Gaggiuino's
+     * 3.0 ml/s restriction and a 5 s ramp on preinfusion, which
+     * docs/05-control.md records along with the shot that motivated them. The
+     * curve is LINEAR rather than upstream's EASE_OUT; config.h says why.
+     *
+     * ONE THING WILL LATCH THE PUMP OFF: pump_min_pct. It defaults to 50, and
+     * under closed loop anything below it rounds DOWN to off (machine.c,
+     * deviation 4) — but a 3 ml/s restriction permits only 28 % at 0 bar. The
+     * pump being off is why the pressure cannot rise, and the pressure not
+     * rising is why the cap stays at 28 %. It never starts.
+     *
+     * Not "bang-bang" — bang-bang would pump. extract_flow_mls then aborts the
+     * shot with no_progress after 15 s; preinfusion_flow_mls runs the phase
+     * silently with a dead pump, because the guard is suspended there. Lower
+     * pump_min_pct before enabling either, and see docs/05-control.md for the
+     * open question of whether that floor is real under PSM at all. */
+    cfg->preinfusion_flow_mls = 0.0f;
+    cfg->soak_flow_mls        = 0.0f;
+    cfg->extract_flow_mls     = 0.0f;
+
+    cfg->preinfusion_ramp_s = 0.0f;
+    cfg->extract_ramp_s     = 0.0f;
+    cfg->ramp_curve         = PHILCOINO_RAMP_CURVE_DEFAULT;
+
     /* Gaggiuino's ULKA figure, standing in until ours is measured. */
     cfg->pump_flow_at_zero = 0.2225f;
 
@@ -275,6 +326,26 @@ void config_clamp(philcoino_config_t *cfg)
     cfg->preinfusion_bar = clampf(cfg->preinfusion_bar, 0.0f, PHILCOINO_TARGET_BAR_MAX);
     cfg->extract_bar     = clampf(cfg->extract_bar,     0.0f, PHILCOINO_TARGET_BAR_MAX);
     cfg->soak_bar        = clampf(cfg->soak_bar,        0.0f, PHILCOINO_TARGET_BAR_MAX);
+
+    /* 0 stays 0 here too — unrestricted, not "restrict to nothing". Getting
+     * that backwards would stop the pump dead on a default config. */
+    cfg->preinfusion_flow_mls = clampf(cfg->preinfusion_flow_mls, 0.0f,
+                                       PHILCOINO_FLOW_RESTRICT_MAX_MLS);
+    cfg->soak_flow_mls        = clampf(cfg->soak_flow_mls, 0.0f,
+                                       PHILCOINO_FLOW_RESTRICT_MAX_MLS);
+    cfg->extract_flow_mls     = clampf(cfg->extract_flow_mls, 0.0f,
+                                       PHILCOINO_FLOW_RESTRICT_MAX_MLS);
+
+    cfg->preinfusion_ramp_s = clampf(cfg->preinfusion_ramp_s, 0.0f,
+                                     PHILCOINO_RAMP_S_MAX);
+    cfg->extract_ramp_s     = clampf(cfg->extract_ramp_s, 0.0f,
+                                     PHILCOINO_RAMP_S_MAX);
+    /* An out-of-range curve would reach ramp_shape()'s default arm and quietly
+     * become EASE_IN_OUT. Pin it to a real enumerator here instead, so what
+     * the API reports back is what the ramp will actually use. */
+    if (cfg->ramp_curve > PHILCOINO_RAMP_CURVE_MAX) {
+        cfg->ramp_curve = PHILCOINO_RAMP_CURVE_DEFAULT;
+    }
 
     cfg->pump_flow_at_zero = clampf(cfg->pump_flow_at_zero,
                                     PHILCOINO_FLOW_AT_ZERO_MIN,

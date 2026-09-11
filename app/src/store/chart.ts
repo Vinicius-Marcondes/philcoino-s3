@@ -33,6 +33,7 @@ import { useMachine } from "./machine";
 export type SeriesKey =
   | "heater"
   | "pump"
+  | "pump_applied"
   | "setpoint"
   | "temp"
   | "weight"
@@ -75,13 +76,27 @@ export const SERIES: readonly SeriesSpec[] = [
   },
   {
     key: "pump",
+    label: "pump cmd",
+    unit: "%",
+    scale: "pct",
+    token: "--pc-chart-pump",
+    dashed: true,
+    defaultOn: false,
+    /* The hint used to say this was what the loop asked for. It never was —
+     * under pressure control this sits flat at the phase's configured
+     * percentage while the loop modulates around it, which is how a shot that
+     * opened at full duty was filed as a flat 55 %. */
+    hint: "What the PHASE commanded — flat across a phase. Under pressure control this is not what the pump did; plot \u201cpump\u201d for that.",
+  },
+  {
+    key: "pump_applied",
     label: "pump",
     unit: "%",
     scale: "pct",
     token: "--pc-chart-pump",
     dashed: false,
     defaultOn: false,
-    hint: "What the pressure loop actually asked the pump for, after the minimum and the cap.",
+    hint: "What the pump ACTUALLY got — the peak since the last sample, after the control law, the minimum and cap, and the overpressure taper. This is the one that shows a soft start working.",
   },
   {
     key: "setpoint",
@@ -159,6 +174,7 @@ export const SERIES: readonly SeriesSpec[] = [
 const VALUE: Record<SeriesKey, (t: Telemetry, flowEma: number) => number | null> = {
   heater: (t) => t.heater * 100,
   pump: (t) => t.pump_pct,
+  pump_applied: (t) => t.pump_applied_pct,
   setpoint: (t) => t.setpoint_c,
   temp: (t) => t.brew_c,
   weight: (t) => t.weight_g,
@@ -242,7 +258,12 @@ export const LOG_COLUMNS: readonly LogColumn[] = [
 
   /* Modelled from stroke count and pressure. Not a gauge. */
   { header: "pump_flow_mls", value: (t) => t.pump_flow_mls, dp: 3 },
+  /* Two percentages, and they are different numbers whenever the pressure
+   * loop is running. pump_pct is what the PHASE commanded; pump_applied_pct
+   * is what the pump got. Added rather than redefined: changing what an
+   * existing column means is invisible to the journal reader. */
   { header: "pump_pct", value: (t) => t.pump_pct },
+  { header: "pump_applied_pct", value: (t) => t.pump_applied_pct },
   { header: "heater", value: (t) => t.heater, dp: 3 },
 
   /* Millivolts at the ADC pin. Always present, even when pressure_bar is null
@@ -303,6 +324,7 @@ const FLOW_EMA_ALPHA = 0.2;
 const emptyCols = (): Record<SeriesKey, (number | null)[]> => ({
   heater: [],
   pump: [],
+  pump_applied: [],
   setpoint: [],
   temp: [],
   weight: [],

@@ -529,7 +529,7 @@ diff = target - pressure
 hold = clicks_for_flow(current_flow, pressure) / max_clicks   # feed-forward
 max  = 1.0                                                    # or a flow restriction
 
-diff > 2      ->  min(max, 0.25 + 0.2 * diff)          # ramp: just push
+diff > 2      ->  min(max, 0.25 + 0.2 * diff)          # far out: just push
 diff > 0      ->  min(max, hold * 0.95 + 0.1 + 0.2*diff)  # hold flow, nudge up
 falling       ->  min(max, hold * 0.2)                 # over target: coast
 otherwise     ->  0
@@ -538,6 +538,65 @@ otherwise     ->  0
 `hold` is the whole idea: the stroke rate that would sustain the flow **already happening**.
 Every branch is a correction on top of it, so the loop never has to discover the operating
 point through accumulated error.
+
+### The flow restriction, and why the shot start used to slam
+
+`max` above is the per-phase flow restriction, and for a long time it was **hard-coded to 0** —
+reserved in the signature, never wired to anything, so `max` was always 1.0. That is a silent
+failure with a loud symptom.
+
+Read the first branch with that in mind. A shot opens at atmosphere against a 6.5 bar target, so
+`diff` is 6.2, so the law returns `0.25 + 0.2 × 6.2 = 1.49`, clamped to full pump. Against a group
+whose shower spring holds until ~5 bar there is nowhere for the water to go, so the line
+pressurises dead-ended at full duty and then dumps into a dry puck the instant the spring cracks.
+In `shot-2026-09-11-0842` that took **four 250 ms samples**: 0.32 → 0.37 → 0.50 → 0.80 → 6.46 bar.
+
+Gaggiuino sets the restriction to **3.0 ml/s** in both preinfusion and main extraction
+(`preinfusionPressureFlowTarget`, `tpProfilingFlowRestriction` — default profile 0 in
+`src/eeprom_data/default_profiles.h`). `preinfusion_flow_mls` / `soak_flow_mls` /
+`extract_flow_mls` are ours, 0 meaning unrestricted and 0 the default.
+
+**It is self-shaping, which is why one number covers the whole climb.** Flow per click falls as
+pressure rises, so the same restriction permits progressively more duty — at 3 ml/s and 60 Hz:
+
+| pressure | ml/click | duty cap |
+| --- | --- | --- |
+| 0 bar | 0.178 | 28 % |
+| 3 bar | 0.107 | 47 % |
+| 6 bar | 0.069 | 72 % |
+| 9 bar | 0.044 | 100 % |
+
+So the opening is quiet and the late shot is unconstrained, from one setting. `test_pump_pressure.c`
+pins the 0 bar and 6 bar figures; if that ordering ever inverts, a soft start becomes a hard
+ceiling late in the shot.
+
+**Be precise about what it restricts.** The flow it caps is *modelled* from the conducted-cycle
+count, and the model knows nothing about the shower spring. Below the spring nothing reaches the
+puck, so the quantity being limited is displaced volume and the restriction is really a
+**stroke-rate limit**. Above the spring it is a true flow limit. Both behaviours are wanted — the
+first is exactly what makes the onset gentle — but the field is not millilitres into the cup
+during preinfusion, and reading it that way will mislead anyone tuning it.
+
+**`pump_min_pct` at its default will not just defeat this — it will latch the pump OFF.** This is
+worse than it first looks, and worth spelling out because one PATCH reaches it.
+
+Deviation 4 below rounds anything under the minimum *down to off* under closed loop. A 3 ml/s
+restriction permits 28 % at 0 bar, which is under the default floor of 50, so the applied duty is
+zero. **The pump being off is why the pressure cannot rise, and the pressure not rising is why the
+cap stays at 28 %.** It is a latch, not a wobble:
+
+```
+tick 0: p=0.00 bar  law=28%  applied=0%
+tick 1: p=0.00 bar  law=28%  applied=0%      ... indefinitely
+```
+
+So the failure is not "bang-bang" — bang-bang would at least pump. With `extract_flow_mls` set and
+`pump_min_pct` at 50 the pump never starts at all, and the shot aborts with `no_progress` after
+`SHOT_PROGRESS_MS` (15 s). With `preinfusion_flow_mls` set it is quieter and worse: the no-progress
+guard is suspended for that phase, so the whole preinfusion runs silently with a dead pump.
+
+**Lower `pump_min_pct` before enabling either knob**, and see the note under deviation 4 about
+whether that 50 % floor is real under PSM at all — if it is not, this whole interaction goes away.
 
 ### The flow model
 
@@ -739,11 +798,43 @@ tidiness: `soak_s` clamps at 30 s against a 15 s `SHOT_PROGRESS_MS`, and the cup
 all while the pump is off — so without the exemption a long soak aborts its own shot with
 `no_progress` before a drop ever reaches the puck. There is a host test named after exactly that.
 
-**No ramp between the soak and extraction.** Gaggiuino inserts one with
-`insertRampPhaseIfNeeded()`, interpolating the target over `preinfusionRamp` seconds. Skipped
-here: the control law's proportional term already ramps rather than stepping, so a ramp phase
-would be a second, slower ramp bolted onto one that works. Revisit if a real shot shows the step
-channelling.
+**The target ramps into a phase — and it did not always.** This used to read *"no ramp between
+the soak and extraction"*, on the argument that the control law's proportional term already ramps
+rather than stepping, so a ramp phase would be a second, slower ramp bolted onto one that works.
+It left an explicit revisit condition: *if a real shot shows the step channelling*.
+
+A real shot did, and the argument was wrong in a specific way worth keeping. **The proportional
+term is a ramp only while the error is small.** `pump_pct_for_pressure()` has a branch for
+`diff > 2.0` that returns `0.25 + 0.2 * diff` — saturating at 3.75 bar of error — and a shot
+opening at atmosphere against a 6.5 bar target starts 6.2 bar out. Every tick of the opening takes
+that branch. In `shot-2026-09-11-0842` the pressure went 0.80 → 6.46 bar inside one 250 ms sample.
+
+So the ramp is on the TARGET, which keeps the error in the tracking branch where the feed-forward
+term does the work. See `machine/pressure_ramp.{c,h}` — Gaggiuino's `mapRange()` and
+`TransitionCurve`, ported, with their easing exponent. `preinfusion_ramp_s` and `extract_ramp_s`
+default to 0, which is the old step behaviour exactly.
+
+Two things about it are ours rather than upstream's:
+
+**Each ramp starts from the live group pressure**, not from zero — upstream's
+`Transition.start < 0` sentinel, resolved from `stateAtStart.pressure`. This is what keeps the
+soak→extraction ramp continuous: by then the group has decayed to somewhere near the preinfusion
+pressure, and ramping from 0 would command a drop before the climb. The anchor is captured on the
+tick the phase is first seen and held in a `ctrl_task` local, for the same reason `shot.c` latches
+`extract_started_ms` — config can be PATCHed mid-shot, and a ramp whose origin moves under it is a
+setpoint that jumps.
+
+**The default curve is LINEAR, where Gaggiuino uses EASE_OUT.** Theirs ramps into *extraction*,
+from an already-pressurised soak, across about 3 bar. The ramp that matters here is into
+*preinfusion*, from atmosphere, across more than 6 — and over that distance EASE_OUT front-loads
+the climb, which is the precise part of the shot this exists to calm down. Over a 5 s ramp of that
+span, EASE_OUT has the setpoint 2 bar out by t=1.0 s where LINEAR takes until 1.6 s and EASE_IN
+2.6 s. `test_pressure_ramp.c` pins the ordering so a retuned easing exponent cannot invert it
+silently.
+
+**Only upward boundaries ramp.** The soak is a dwell, and ramping into a target of 0 is a slow
+spin-down of a pump that should simply stop. A ramp that would start *above* its target begins at
+the target instead — walking a setpoint slowly downward is not what a soft start means.
 
 ### Timing
 

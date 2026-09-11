@@ -67,6 +67,11 @@ export interface ShotSummary extends ShotMetrics, Journal {
   scale_disturbed_after: boolean;
   /** When net_g was captured, or null on a file that predates the latch. */
   net_at: string | null;
+  /** The UI build and the firmware that produced the shot, as recorded in the
+   *  file's preamble. Null on files written before either was stamped, and
+   *  firmware_version is also null when the UI could not reach /api/ota. */
+  app_version: string | null;
+  firmware_version: string | null;
 
   coffee: Coffee | null;
   /** Brew ratio, yield_g / dose_g. Null until a dose is journalled. */

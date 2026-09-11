@@ -47,6 +47,10 @@ char *json_telemetry(const machine_snapshot_t *s)
     cJSON_AddNumberToObject(root, "setpoint_c",  round_to(s->setpoint_c, 2));
     cJSON_AddNumberToObject(root, "heater",     round_to(s->heater_duty, 3));
     cJSON_AddNumberToObject(root, "pump_pct",   (double)s->pump_pct);
+    /* PEAK duty the pump actually got since the last tick. Different from
+     * pump_pct whenever the pressure loop is running — see machine.h. */
+    cJSON_AddNumberToObject(root, "pump_applied_pct",
+                            (double)s->pump_applied_pct);
     cJSON_AddNumberToObject(root, "weight_g",   round_to(s->weight_g, 2));
     cJSON_AddNumberToObject(root, "flow_gs",    round_to(s->flow_gs, 2));
     /* null rather than 0 when the sensor is not reporting. Zero bar is a
@@ -171,6 +175,17 @@ char *json_config(const philcoino_config_t *c)
     cJSON_AddNumberToObject(root, "pump_flow_at_zero", round_to(c->pump_flow_at_zero, 4));
     cJSON_AddNumberToObject(root, "soak_s",            round_to(c->soak_s, 2));
     cJSON_AddNumberToObject(root, "soak_bar",          round_to(c->soak_bar, 2));
+    cJSON_AddNumberToObject(root, "preinfusion_flow_mls",
+                            round_to(c->preinfusion_flow_mls, 2));
+    cJSON_AddNumberToObject(root, "soak_flow_mls",
+                            round_to(c->soak_flow_mls, 2));
+    cJSON_AddNumberToObject(root, "extract_flow_mls",
+                            round_to(c->extract_flow_mls, 2));
+    cJSON_AddNumberToObject(root, "preinfusion_ramp_s",
+                            round_to(c->preinfusion_ramp_s, 2));
+    cJSON_AddNumberToObject(root, "extract_ramp_s",
+                            round_to(c->extract_ramp_s, 2));
+    cJSON_AddNumberToObject(root, "ramp_curve",        (double)c->ramp_curve);
     cJSON_AddNumberToObject(root, "steam_fill_pct",    (double)c->steam_fill_pct);
     cJSON_AddNumberToObject(root, "steam_fill_on_bar", round_to(c->steam_fill_on_bar, 2));
     cJSON_AddNumberToObject(root, "steam_fill_dose_s", round_to(c->steam_fill_dose_s, 2));
@@ -251,6 +266,12 @@ esp_err_t json_apply_config_patch(const char *body, philcoino_config_t *cfg)
     patch_f(root,  "pump_flow_at_zero",      &cfg->pump_flow_at_zero);
     patch_f(root,  "soak_s",                 &cfg->soak_s);
     patch_f(root,  "soak_bar",               &cfg->soak_bar);
+    patch_f(root,  "preinfusion_flow_mls",   &cfg->preinfusion_flow_mls);
+    patch_f(root,  "soak_flow_mls",          &cfg->soak_flow_mls);
+    patch_f(root,  "extract_flow_mls",       &cfg->extract_flow_mls);
+    patch_f(root,  "preinfusion_ramp_s",     &cfg->preinfusion_ramp_s);
+    patch_f(root,  "extract_ramp_s",         &cfg->extract_ramp_s);
+    patch_u8(root, "ramp_curve",             &cfg->ramp_curve);
     patch_u8(root, "steam_fill_pct",         &cfg->steam_fill_pct);
     patch_f(root,  "steam_fill_on_bar",      &cfg->steam_fill_on_bar);
     patch_f(root,  "steam_fill_dose_s",      &cfg->steam_fill_dose_s);

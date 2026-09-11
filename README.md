@@ -56,6 +56,9 @@ like anything else.
 | [`04-app.md`](docs/04-app.md) | The web client — screens, connection handling, how it is built |
 | [`05-control.md`](docs/05-control.md) | PID, the swappable controller interface, temperature curves |
 | [`06-roadmap.md`](docs/06-roadmap.md) | Milestones |
+| [`07-journal.md`](docs/07-journal.md) | The shot journal — a separate stack that never talks to the machine |
+| [`08-releases.md`](docs/08-releases.md) | Versions, git tags and how a release is cut |
+| [`09-git.md`](docs/09-git.md) | Branches, commit messages, pull requests |
 
 ## Building
 
@@ -145,6 +148,34 @@ cmake -B build && cmake --build build && ctest --test-dir build --output-on-fail
 
 Native, no hardware, no ESP-IDF. Covers the config clamping rules and the boiler model.
 
+### Releases
+
+Three things ship separately and each carries its own version and tag prefix — `firmware-vX.Y.Z`,
+`app-vX.Y.Z`, `journal-vX.Y.Z`.
+
+```sh
+./pc release firmware 1.1.0    # bump, commit, tag. does NOT push
+./pc release all patch         # all three at once — one commit, three tags
+```
+
+Every build stamps itself with `<version>+<commit>`, plus `-dirty` when the tree had uncommitted
+changes. Read it back from Settings → About in the UI, from `GET /api/ota`, or off the boot log.
+[`docs/08-releases.md`](docs/08-releases.md) has the rest.
+
+`/release` in Claude Code drives the whole flow — what changed, what to bump, the
+gates — and stops before pushing.
+
+### Contributing
+
+```sh
+git config commit.template .gitmessage    # once per clone
+```
+
+`commit.template` is local config and does not travel with the repository, so a fresh
+clone needs that line. [`docs/09-git.md`](docs/09-git.md) has the branch and commit
+conventions — in particular what belongs in a commit body, which is the one convention
+here that is not obvious from the log.
+
 ### On-device checks
 
 ```sh
@@ -168,6 +199,11 @@ The pressure-controlled pump (M8) is **ported from
 reimplementation. Gaggiuino is licensed **CC BY-NC 4.0**: attribution required, non-commercial
 use only. The ported files are `firmware/components/machine/pump_pressure.{c,h}` and they
 carry the same notice.
+
+The pressure setpoint ramps are ported from the same project — their `mapRange()` and
+`TransitionCurve` in `lib/Common/utils.{h,cpp}`, and `Phase::getTarget()` in
+`lib/Common/profiling_phases.cpp`. `firmware/components/machine/pressure_ramp.{c,h}` carry the
+notice and record where the default curve deliberately differs from theirs.
 
 The steam water fill (M12) is ported from the same project — their **DreamSteam**, in
 `src/functional/just_do_coffee.cpp`. `firmware/components/machine/steam_fill.{c,h}` carry the

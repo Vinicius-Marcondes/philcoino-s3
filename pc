@@ -17,6 +17,10 @@ set -eo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$root"
 
+# Version numbers for all three components. Sourced, so `pc` and build-web.sh
+# cannot drift apart on what a version string looks like.
+. "$root/scripts/version.sh"
+
 # ---- output -----------------------------------------------------------------
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -59,7 +63,44 @@ resolve_port() {
   info "port: $PORT"
 }
 
-idf() { "$root/scripts/with-idf.sh" idf.py "$@"; }
+# Every idf.py call in this file goes through here, which is what makes it the
+# one place a version has to be injected: build, flash, ota and size all route
+# through it. with-idf.sh re-exports the activate environment without clobbering
+# what we set here, so PROJECT_VER survives its exec.
+#
+# The environment alone is NOT enough — firmware/CMakeLists.txt has to copy it
+# into the CMake variable, because the project.cmake this build includes never
+# reads the environment. The comment there has the details; it cost a build that
+# stamped the wrong number and looked fine.
+idf() {
+  local ver; ver="$(pc_version firmware)"
+  ensure_project_ver "$ver"
+  PROJECT_VER="$ver" "$root/scripts/with-idf.sh" idf.py "$@"
+}
+
+# Force a reconfigure when the version has moved since the build directory was
+# configured.
+#
+# PROJECT_VER is read at CONFIGURE time, and cmake does not re-run configure
+# because an environment variable changed — it has no way to know one did. So
+# after a commit, or after `pc release`, ninja would happily relink an image
+# still stamped with the previous sha and nothing would look wrong. The whole
+# point of the stamp is that it cannot lie, so this costs a few seconds on the
+# first build after a commit and nothing at all otherwise.
+#
+# A fresh build directory needs nothing: its first configure sees the env.
+ver_synced=0
+ensure_project_ver() {
+  local want="$1" have desc="$root/firmware/build/project_description.json"
+  [ "$ver_synced" = 1 ] && return 0
+  ver_synced=1
+  [ -f "$desc" ] || return 0
+  have="$(sed -n 's/.*"project_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$desc" | head -1)"
+  [ "$have" = "$want" ] && return 0
+  info "version moved: ${have:-none} -> $want (reconfiguring)"
+  PROJECT_VER="$want" "$root/scripts/with-idf.sh" idf.py reconfigure >/dev/null \
+    || die "could not reconfigure for version $want"
+}
 
 # ---- host -------------------------------------------------------------------
 
@@ -376,6 +417,210 @@ cmd_idf() {
   fi
 }
 
+# ---- the journal ------------------------------------------------------------
+
+# A LAUNCHER, and deliberately nothing more.
+#
+# journal/AGENTS.md keeps that project out of the machine's build, and the
+# reason it gives is the part that matters: nothing there may reach the SPIFFS
+# image, and its dependency list must never become the machine's problem. Every
+# word of that still holds. This function exec's bun or docker compose with
+# cwd=journal and adds no coupling of any kind — scripts/build-web.sh does not
+# know about it, the firmware build does not know about it, and no code crosses
+# in either direction.
+#
+# What it buys is one entry point for a repo that ships three things. What it
+# must never become is a reimplementation of journal/package.json's scripts:
+# one line per verb, forwarding, and new verbs get added there, not here.
+cmd_journal() {
+  local sub="${1:-}"
+  [ -n "$sub" ] || die "journal needs a subcommand  (./pc help)"
+  shift
+
+  local dir="$root/journal"
+  [ -d "$dir" ] || die "journal/ is not present"
+
+  case "$sub" in
+    # docker compose. The version reaches the image as a build arg — see the
+    # ARG in journal/Dockerfile; nothing inside a container can ask git.
+    up)    step "journal up";   ( cd "$dir" && JOURNAL_VERSION="$(pc_version journal)" docker compose up -d "$@" ) ;;
+    down)  step "journal down"; ( cd "$dir" && docker compose down "$@" ) ;;
+    logs)  ( cd "$dir" && docker compose logs -f "$@" ) ;;
+    build) step "journal image"; ( cd "$dir" && JOURNAL_VERSION="$(pc_version journal)" docker compose build "$@" ) ;;
+
+    # bun, straight through to the scripts journal/package.json already defines.
+    dev|test|check|reingest|db:generate|db:migrate)
+      ( cd "$dir" && bun run "$sub" "$@" ) ;;
+
+    version) ( cd "$dir" && echo "$(pc_version journal)" ) ;;
+
+    *) die "Unknown journal subcommand: $sub  (./pc help)" ;;
+  esac
+}
+
+# ---- releases ---------------------------------------------------------------
+
+# Bump versions, commit them, tag them. Nothing is pushed and nothing is
+# published.
+#
+#   ./pc release firmware 1.1.0
+#   ./pc release all patch
+#   ./pc release firmware 1.1.0 app 1.2.0 journal 0.2.0
+#
+# Three components, three independent versions, three tag prefixes — so a change
+# to the journal does not pretend the firmware moved. docs/08-releases.md argues
+# for that and carries the compatibility table it costs.
+#
+# Releasing several at once produces ONE commit and one tag per component, which
+# is the honest shape: the version files moved together, and three commits that
+# each touch one line would only pretend otherwise. Everything is validated
+# before anything is written, so a typo in the third pair cannot leave the first
+# two committed.
+#
+# The refusals are the point of the command. A tag is cheap to delete before a
+# push and expensive after, and a release built from a dirty tree corresponds to
+# no commit at all — which makes it worse than no release.
+cmd_release() {
+  [ "$#" -gt 0 ] || die "release needs a component and a version, e.g. ./pc release app 1.1.0
+    components: firmware, app, journal, or all
+    version:    X.Y.Z, or one of major, minor, patch"
+
+  # ---- parse, expanding `all` into the three ----
+  local pairs=() c spec
+  while [ "$#" -gt 0 ]; do
+    c="$1"; spec="${2:-}"
+    [ -n "$spec" ] \
+      || die "release: '$c' needs a version (X.Y.Z) or a bump level (major, minor, patch)"
+    shift 2
+    case "$c" in
+      all)                  pairs+=("firmware $spec" "app $spec" "journal $spec") ;;
+      firmware|app|journal) pairs+=("$c $spec") ;;
+      *) die "Unknown component: $c  (firmware, app, journal or all)" ;;
+    esac
+  done
+
+  # ---- resolve every version before touching anything ----
+  local comps=() vers=() olds=() tags=() pair cur v seen
+  for pair in "${pairs[@]}"; do
+    set -- $pair
+    c="$1"; spec="$2"
+
+    for seen in "${comps[@]}"; do
+      [ "$seen" = "$c" ] && die "release: $c named twice"
+    done
+
+    cur="$(pc_version_base "$c")"
+    valid_semver "$cur" \
+      || die "$(version_file "$c") holds '$cur', which is not X.Y.Z — fix it by hand first"
+
+    case "$spec" in
+      major|minor|patch) v="$(bump_semver "$cur" "$spec")" ;;
+      *) valid_semver "$spec" \
+           || die "Version must be X.Y.Z or major/minor/patch — got '$spec'"
+         v="$spec" ;;
+    esac
+
+    comps+=("$c"); vers+=("$v"); olds+=("$cur"); tags+=("$c-v$v")
+  done
+
+  # ---- the refusals ----
+  git rev-parse --git-dir >/dev/null 2>&1 || die "not a git checkout"
+  [ -z "$(git status --porcelain)" ] \
+    || die "working tree is dirty — commit or stash first, a release must name a commit"
+
+  local i
+  for i in "${!tags[@]}"; do
+    git rev-parse -q --verify "refs/tags/${tags[$i]}" >/dev/null \
+      && die "tag ${tags[$i]} already exists"
+    [ "${olds[$i]}" = "${vers[$i]}" ] \
+      && die "${comps[$i]} is already ${vers[$i]} — nothing to release"
+  done
+
+  local branch; branch="$(git rev-parse --abbrev-ref HEAD)"
+  [ "$branch" = "main" ] || warn "releasing from '$branch', not main"
+
+  # ---- what is about to happen, before it happens ----
+  step "releasing"
+  for i in "${!comps[@]}"; do
+    info "$(printf '%-9s %s -> %-8s %s' \
+      "${comps[$i]}" "${olds[$i]}" "${vers[$i]}" "${tags[$i]}")"
+  done
+
+  # ---- write ----
+  local files=() subjects=""
+  for i in "${!comps[@]}"; do
+    case "${comps[$i]}" in
+      firmware) printf '%s\n' "${vers[$i]}" > "$root/firmware/version.txt" ;;
+      app)      bump_json "$root/app/package.json" "${vers[$i]}" ;;
+      journal)  bump_json "$root/journal/package.json" "${vers[$i]}" ;;
+    esac
+    files+=("$(version_file "${comps[$i]}")")
+    subjects="${subjects:+$subjects, }${comps[$i]} v${vers[$i]}"
+  done
+
+  git add -- "${files[@]}"
+  git commit -q -m "chore(release): $subjects"
+  for i in "${!tags[@]}"; do
+    git tag -a "${tags[$i]}" -m "${comps[$i]} v${vers[$i]}"
+  done
+
+  # ---- what to do next, printed rather than done ----
+  printf '\n'
+  info "committed, and tagged: ${tags[*]}"
+  printf '\n'
+  info "not pushed. when it looks right:"
+  printf '    git push --follow-tags\n'
+  for i in "${!tags[@]}"; do
+    printf '    gh release create %s --generate-notes --title "%s v%s"\n' \
+      "${tags[$i]}" "${comps[$i]}" "${vers[$i]}"
+  done
+  printf '\n'
+  info "to undo before pushing:  git tag -d ${tags[*]} && git reset --hard HEAD~1"
+}
+
+# X.Y.Z, nothing else. The +sha suffix is derived at build time, never typed.
+valid_semver() {
+  case "$1" in
+    ""|*[!0-9.]*|*..*|.*|*.) return 1 ;;
+  esac
+  [ "$(printf '%s' "$1" | tr -cd . | wc -c | tr -d ' ')" = "2" ]
+}
+
+# Next version at the given level. Exists mostly for `release all`: the three
+# components are deliberately NOT on the same number, so one literal version
+# cannot serve them and "bump each from wherever it is" is the only thing that
+# means anything across all three.
+bump_semver() {
+  local major minor patch
+  IFS=. read -r major minor patch <<<"$1"
+  case "$2" in
+    major) printf '%s.0.0\n' "$((major + 1))" ;;
+    minor) printf '%s.%s.0\n' "$major" "$((minor + 1))" ;;
+    patch) printf '%s.%s.%s\n' "$major" "$minor" "$((patch + 1))" ;;
+  esac
+}
+
+version_file() {
+  case "$1" in
+    firmware) echo "firmware/version.txt" ;;
+    app)      echo "app/package.json" ;;
+    journal)  echo "journal/package.json" ;;
+  esac
+}
+
+# Rewrite the "version" field in place. sed rather than a JSON parser on
+# purpose: this must not depend on node, jq or bun being in the path, and the
+# field is always a plain string on its own line. The read-back is the check.
+bump_json() {
+  local file="$1" version="$2" tmp
+  tmp="$(mktemp)"
+  sed 's/^\([[:space:]]*"version"[[:space:]]*:[[:space:]]*\)"[^"]*"/\1"'"$version"'"/' \
+    "$file" > "$tmp"
+  mv "$tmp" "$file"
+  [ "$(pc_version_json "$file")" = "$version" ] \
+    || die "failed to set version in $file — is there a \"version\" field?"
+}
+
 cmd_help() {
   cat <<HELP
 ${b}philcoino${off} — build, flash and run the machine
@@ -415,6 +660,29 @@ ${b}checks${off}
   test           host tests (ctest)
   check          app typecheck under strict
 
+${b}the journal${off}
+  journal <sub>  the shot journal — a SEPARATE stack, not part of the machine
+                 up | down | logs | build      docker compose
+                 dev | test | check | reingest | db:generate | db:migrate
+                 version
+                 This only launches it. Nothing from journal/ reaches the
+                 machine's build; see journal/AGENTS.md.
+
+${b}releases${off}
+  release <component> <version> [<component> <version> ...]
+                 component  firmware | app | journal | all
+                 version    X.Y.Z, or one of major, minor, patch
+                 bumps the version file(s), makes ONE commit, tags each
+                 does NOT push and does NOT publish; it prints what to run
+
+                 ./pc release app 1.1.0
+                 ./pc release all patch
+                 ./pc release firmware 1.1.0 journal 0.2.0
+
+                 The three are versioned independently and are NOT on the same
+                 number, so 'all' with a bump level is the useful form — 'all'
+                 with a literal version would flatten that on purpose.
+
 ${b}maintenance${off}
   menuconfig     idf.py menuconfig
   idf <args...>  run any idf.py command in the IDF env
@@ -432,6 +700,11 @@ ${b}notes${off}
   changing app/src, use 'deploy' or 'build', not 'firmware' alone.
 
   Flash over the board's UART BRIDGE port; the native USB port cannot auto-reset.
+
+  Every build stamps itself. The UI shows both versions under Settings > About,
+  the firmware logs its own on boot and serves it at /api/ota, and every shot
+  CSV records the pair that produced it. A version ending in '-dirty' was built
+  from a tree with uncommitted changes and names no commit. docs/08-releases.md.
 
   'ota' needs the machine IDLE — not brewing, steaming, cooling down or faulted.
   A board flashed before OTA existed has no ota_0/ota_1 slots, so it needs one
@@ -473,7 +746,7 @@ while [ "$#" -gt 0 ]; do
           # Passthrough commands own everything after them, verbatim — otherwise
           # `./pc idf --version` would have its flag eaten by this parser.
           case "$cmd" in
-            idf|smoke) shift; args+=("$@"); break ;;
+            idf|smoke|journal) shift; args+=("$@"); break ;;
           esac
         else
           args+=("$1")
@@ -499,6 +772,8 @@ case "${cmd:-help}" in
   size)                cmd_size ;;
   menuconfig|config)   cmd_menuconfig ;;
   idf)                 cmd_idf "${args[@]}" ;;
+  journal|j)           cmd_journal "${args[@]}" ;;
+  release)             cmd_release "${args[@]}" ;;
   erase-web)           cmd_erase_web ;;
   clean)               cmd_clean ;;
   help)                cmd_help ;;

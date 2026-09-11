@@ -1,0 +1,28 @@
+
+# <type>(<scope>): <subject>
+#
+# type    feat fix docs refactor test perf chore
+# scope   control app journal firmware store safety ota pump pressure
+#         steam shot config net web bench tooling        (lowercase, optional)
+# subject a sentence, lowercase, no full stop, <= 72 chars.
+#         say what was TRUE, not what you did — the diff says what you did.
+#           fix(control): the ramp disarmed the very loop it was meant to soften
+#
+# ---- body: wrap at 80. prose, not bullets. this is the part that matters. ----
+#
+# What was observed — real numbers from a real run, name the shot or the file.
+# Why the obvious reading was wrong.
+# What the fix does, and where it came from (upstream, datasheet, measurement).
+# What you deliberately did NOT do, and what would change that.
+#
+# A one-liner is fine when there is genuinely no reasoning to record. For a
+# behaviour change there always is. See docs/09-git.md, and read 7dd3c7b.
+#
+# ---- before you commit ----
+#
+# Wire format changed?  docs/03-api.md + api/json.c + app/src/api/types.ts, together.
+# Shot CSV column?      adding is safe; RENAMING or changing units touches
+#                       app/src/shotCsv.ts AND journal/shared/, together.
+# Behaviour changed?    change the doc in docs/ in this same commit.
+#
+# Breaking? add `!` after the scope and a BREAKING CHANGE: paragraph below.

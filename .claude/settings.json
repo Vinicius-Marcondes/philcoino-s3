@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./pc test)",
+      "Bash(./pc check)",
+      "Bash(./pc tsc)",
+      "Bash(./pc size)",
+      "Bash(./pc help)",
+      "Bash(./pc web)",
+      "Bash(./pc firmware)",
+      "Bash(./pc build)",
+      "Bash(./pc journal test)",
+      "Bash(./pc journal check)",
+      "Bash(./pc journal version)",
+      "Bash(make test)",
+      "Bash(make check)",
+      "Bash(git tag -l:*)",
+      "Bash(git describe:*)",
+      "Bash(git show:*)",
+      "Bash(bun test:*)",
+      "Bash(bun run check:*)"
+    ],
+    "ask": [
+      "Bash(./pc deploy:*)",
+      "Bash(./pc flash:*)",
+      "Bash(./pc ota:*)",
+      "Bash(./pc erase-web:*)",
+      "Bash(./pc monitor:*)",
+      "Bash(./pc mon:*)",
+      "Bash(./pc smoke:*)",
+      "Bash(./pc release:*)",
+      "Bash(./pc journal up:*)",
+      "Bash(./pc journal down:*)",
+      "Bash(git tag -a:*)",
+      "Bash(git tag -d:*)",
+      "Bash(git push:*)",
+      "Bash(gh release:*)",
+      "Bash(./scripts/smoke-test.sh:*)"
+    ]
+  }
+}

@@ -8,7 +8,13 @@
 import { create } from "zustand";
 
 import { api, ApiFailure, wsUrl } from "../api/client";
-import type { Config, PumpCalResult, SelectableMode, Telemetry } from "../api/types";
+import type {
+  Config,
+  OtaStatus,
+  PumpCalResult,
+  SelectableMode,
+  Telemetry,
+} from "../api/types";
 
 export type Connection = "connecting" | "open" | "retrying" | "offline";
 
@@ -77,6 +83,10 @@ interface MachineState {
   connection: Connection;
   telemetry: Telemetry | null;
   config: Config | null;
+  /** What is flashed on the machine, fetched once per connect. Null until it
+   *  arrives, and on a machine too old to answer /api/ota — both read as "not
+   *  known", which is what the About card and the shot CSV both show. */
+  ota: OtaStatus | null;
   /** Last command failure, for a transient banner. Commands are the only thing
    *  that can fail in a way the user needs to read. */
   lastError: string | null;
@@ -180,6 +190,7 @@ export const useMachine = create<MachineState>((set, get) => {
     connection: "offline",
     telemetry: null,
     config: null,
+    ota: null,
     lastError: null,
 
     setHost: (host) => {
@@ -190,7 +201,7 @@ export const useMachine = create<MachineState>((set, get) => {
         /* Out of quota, or storage blocked outright. The host still applies for
          * this session, which is more useful than refusing the change. */
       }
-      set({ host: trimmed, telemetry: null, config: null });
+      set({ host: trimmed, telemetry: null, config: null, ota: null });
       attempt = 0;
       get().connect();
     },
@@ -210,6 +221,15 @@ export const useMachine = create<MachineState>((set, get) => {
         .then((t) => set((s) => ({ telemetry: s.telemetry ?? t })))
         .catch(() => undefined);
       get().refreshConfig().catch(() => undefined);   /* quiet: see above */
+
+      /* And what is flashed. Quiet like the config fetch, and for a stronger
+       * reason: a machine running firmware older than /api/ota is not broken,
+       * it just cannot say what it is. The About card shows a dash and the
+       * shot CSV writes an empty field. */
+      api
+        .ota(host)
+        .then((o) => set({ ota: o }))
+        .catch(() => undefined);
 
       const ws = new WebSocket(wsUrl(socketHost(host)));
       socket = ws;

@@ -9,6 +9,7 @@
 
 #include "api.h"
 #include "config_store.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -20,7 +21,14 @@ static const char *TAG = "main";
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "philcoino-s3 starting");
+    /* What is actually running, first line out of the boot. The serial console
+     * is the one place this can be read without a working network, which is
+     * exactly the situation you are in when a flash has gone wrong. `version`
+     * comes from firmware/version.txt via PROJECT_VER — see scripts/version.sh
+     * and docs/08-releases.md for what its parts mean. */
+    const esp_app_desc_t *desc = esp_app_get_description();
+    ESP_LOGI(TAG, "philcoino-s3 %s starting (built %s %s, idf %s)",
+             desc->version, desc->date, desc->time, desc->idf_ver);
 #if CONFIG_PHILCOINO_SIM
     ESP_LOGW(TAG, "SIMULATOR BUILD — no peripherals are driven");
 #endif

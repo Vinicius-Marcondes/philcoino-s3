@@ -15,6 +15,13 @@
       "when": 1788958982350,
       "tag": "0001_white_microchip",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1789140603121,
+      "tag": "0002_red_crusher_hogan",
+      "breakpoints": true
     }
   ]
 }

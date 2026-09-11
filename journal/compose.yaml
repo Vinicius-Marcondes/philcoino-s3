@@ -35,6 +35,11 @@ services:
   app:
     build:
       context: .
+      args:
+        # Supplied by `pc journal build|up`, which derives it from
+        # journal/package.json and git. A bare `docker compose up` gets the
+        # Dockerfile's "unknown" default, which is the honest answer.
+        JOURNAL_VERSION: ${JOURNAL_VERSION:-}
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-journal}:${POSTGRES_PASSWORD:-journal}@db:5432/${POSTGRES_DB:-journal}

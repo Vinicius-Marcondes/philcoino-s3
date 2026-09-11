@@ -23,6 +23,8 @@ if you change behaviour, change the doc in the same commit.
 ./pc dev                 # web UI with hot reload, no flashing
 ./pc test                # host tests      ./pc check   # app typecheck
 ./pc idf <args...>       # any raw idf.py command inside the IDF env
+./pc journal <sub>       # the journal stack — dev, test, up, down, …
+./pc release <c> <ver>   # bump, commit and tag — 'all' and bump levels too
 ```
 
 Do not hand-roll `source .../activate_idf...sh` in a script. It guards itself on `${0##*/}` and
@@ -80,6 +82,14 @@ a column is safe and needs no coordination. **Renaming a column, or changing its
 a rename reads as one column vanishing and another appearing, a unit change reads as nothing at
 all, and neither is detectable from the reading side. That edit touches both, in the same commit.
 
+**Three components, three versions, three tag prefixes.** `firmware/version.txt`,
+`app/package.json` and `journal/package.json`, tagged `firmware-vX.Y.Z`, `app-vX.Y.Z` and
+`journal-vX.Y.Z`. `./pc release <component> <version> [...]` is the only thing that should
+edit those files — it takes several components at once (`all patch`, or explicit pairs) and makes
+one commit with a tag per component. Every build stamps itself, and the shot CSV records the pair that produced it — so
+**adding a CSV column is a minor version, renaming one or changing its units is a major**, which
+is the same distinction the CSV rule above draws. `docs/08-releases.md` is the contract.
+
 **`sdkconfig.defaults` only applies to symbols not already in `sdkconfig`.** A misspelled symbol
 is ignored outright, and a symbol the generated `sdkconfig` already sets explicitly will *not*
 pick up a new default. After editing, always confirm:
@@ -114,6 +124,20 @@ zero-cross ISR is `IRAM_ATTR` with `ESP_INTR_FLAG_IRAM` for exactly this reason.
 reads flash at runtime — NVS writes, serving web assets — is safe only because of that; do not
 weaken it. See `docs/02-firmware.md`.
 
+**The firmware version comes from the environment only because `CMakeLists.txt` copies it there.**
+ESP-IDF documents `PROJECT_VER` as environment-first, but that describes `tools/cmakev2/`.
+`firmware/CMakeLists.txt` includes `tools/cmake/project.cmake`, which tests
+`if(NOT DEFINED PROJECT_VER)` against the **CMake variable** and never reads the environment — so
+without the explicit copy, `firmware/version.txt` wins and an exported `PROJECT_VER` is ignored
+with no warning. Worse, `PROJECT_VER` is read at *configure* time and cmake cannot notice an
+environment variable changing, so after a commit ninja relinks an image still stamped with the
+previous sha. `pc` compares against `firmware/build/project_description.json` and reconfigures when
+they differ. Both halves are silent when broken: the build succeeds and the number is merely wrong.
+Check with:
+```sh
+grep project_version firmware/build/project_description.json
+```
+
 **`-Werror=comment` is on.** Writing `/*` inside a C comment fails the build. Refer to the
 wildcard route in prose, not as a literal.
 
@@ -128,16 +152,38 @@ firmware/       ESP-IDF v6.0.2, C. components/{api,machine,store,philcoino_hal}
 app/            the web client — React + Vite + Tailwind. See app/AGENTS.md
 journal/        the shot journal — a SEPARATE stack, not part of the machine.
                 Bun/Hono + Postgres + React in Docker. See journal/AGENTS.md
-scripts/        build-web.sh, with-idf.sh, smoke-test.sh, bench harnesses
+scripts/        build-web.sh, with-idf.sh, version.sh, smoke-test.sh, bench harnesses
 ```
 
-**`journal/` is outside `./pc` and outside the machine.** Its own toolchain, its own compose file,
-its own dependency list; nothing in it may ever end up in the SPIFFS image. It reads the CSVs
+**`journal/` is outside the machine.** Its own toolchain, its own compose file, its own dependency
+list; nothing in it may ever end up in the SPIFFS image. `./pc journal <sub>` forwards to its
+`bun` and `docker compose` commands as a convenience — a launcher, not a wiring-together, and
+`scripts/build-web.sh` must never learn it exists. It reads the CSVs
 `app/` writes and **never talks to the machine** — no import from `app/src`, no call to the REST
 API or the WebSocket. `docs/07-journal.md` makes the argument for why that keeps the "no shot
 history" non-goal intact; `journal/AGENTS.md` carries the rules. If you are working on the
 firmware or the client, that directory is not your concern and changing it is not part of your
 change.
+
+## Git
+
+`docs/09-git.md` is the full set. The short version:
+
+- Branches `<type>/<kebab-description>` off `main` — `feat/pressure-soft-start`.
+- Commits are Conventional, lowercase scope, and the subject is **a sentence with no
+  full stop** saying what was true: `fix(control): the ramp disarmed the very loop it
+  was meant to soften`.
+- **The body is the point.** Wrap at 80, prose not bullets, and record what was
+  measured, why the obvious reading was wrong, and what you deliberately did not do.
+  Read `7dd3c7b` before writing your first one. A one-liner is for a change that
+  genuinely carries no reasoning; a behaviour change is never one.
+- `git config commit.template .gitmessage` once per clone — `commit.template` is local
+  config and does not travel with the repo.
+- **There is no CI.** `.github/` holds a PR template and must not grow `workflows/`.
+  Run `./pc test`, `./pc check`, `./pc journal test` and `./pc build` yourself.
+
+`.claude/skills/release/` drives `./pc release`; `.claude/README.md` says why the
+hardware-touching `./pc` commands sit behind a permission prompt.
 
 ## Conventions
 

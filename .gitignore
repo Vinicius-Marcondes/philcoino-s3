@@ -34,3 +34,8 @@ node_modules/
 # always has a directory to point at on a fresh clone.
 firmware/web/*
 !firmware/web/.gitkeep
+
+# Claude Code: the committed config is .claude/settings.json and .claude/skills/.
+# settings.local.json is per-person overrides and must never commit.
+.claude/settings.local.json
+**/.claude/settings.local.json

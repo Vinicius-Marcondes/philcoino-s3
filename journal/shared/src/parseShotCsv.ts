@@ -53,6 +53,14 @@ export interface ShotMeta {
    *  that absence is load-bearing: `shotYield()` uses it to decide whether the
    *  figure may be believed. See app/src/store/chart.ts. */
   net_at: string | null;
+  /** The UI build that wrote the file, e.g. `1.0.0+750b273`. Null on a file
+   *  written before the writer stamped itself. */
+  app_version: string | null;
+  /** The firmware the machine was running, as the UI read it from /api/ota at
+   *  export time. Null both on an old writer and on a writer that could not
+   *  reach the endpoint — the two are indistinguishable from here, and neither
+   *  is an error. */
+  firmware_version: string | null;
 }
 
 /** Columnar, because that is uPlot's own data shape and roughly a third the
@@ -154,7 +162,14 @@ const META_KEYS = new Set([
   "net_at",
   "samples",
   "sim",
+  "app_version",
+  "firmware_version",
 ]);
+
+function metaString(fields: Map<string, string>, key: string): string | null {
+  const raw = fields.get(key);
+  return raw === undefined || raw === "" ? null : raw;
+}
 
 function metaNumber(fields: Map<string, string>, key: string): number | null {
   const raw = fields.get(key);
@@ -245,6 +260,11 @@ export function parseShotCsv(text: string): ParsedShot {
     samples: metaNumber(fields, "samples"),
     sim: fields.get("sim") === "1",
     net_at: fields.get("net_at") ?? null,
+    /* The writer emits `firmware_version=` with nothing after it when /api/ota
+     * did not answer, so an empty string means the same thing as an absent key
+     * and must not reach a column as "". */
+    app_version: metaString(fields, "app_version"),
+    firmware_version: metaString(fields, "firmware_version"),
   };
 
   const configUnavailable = fields.get("config") === "unavailable";

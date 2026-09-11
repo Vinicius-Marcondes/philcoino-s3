@@ -243,6 +243,53 @@ static void test_flow_restriction_caps_the_output(void)
     CHECK_EQF(capped, pump_clicks_for_flow(&m, 2.0f, 0.0f) / 60.0f, 1e-4f);
 }
 
+static void test_restriction_is_the_shot_start_soft_start(void)
+{
+    /* The operating points the soft start actually relies on, pinned.
+     *
+     * Unrestricted, a shot opening at atmosphere against 6.5 bar takes the
+     * control law's saturating branch — 0.25 + 0.2*6.2 = 1.49, clamped to full
+     * pump. That is the slam, and it is what this machine did before the
+     * restriction was wired up. */
+    const pump_model_t m = ours();
+    const pump_sensor_t cold = sensor(0.0f, 0.0f, 0.0f);
+    CHECK_EQF(pump_pct_for_pressure(&m, 6.5f, 0.0f, &cold), 1.0f, 1e-6f);
+
+    /* Restricted to Gaggiuino's 3 ml/s it opens around a quarter duty instead.
+     * No magic in the figure: it is 3 ml/s divided by the flow a stroke moves
+     * at 0 bar, over 60 strokes a second. */
+    const float open_pct = pump_pct_for_pressure(&m, 6.5f, 3.0f, &cold);
+    CHECK(open_pct > 0.20f && open_pct < 0.35f);
+
+    /* And it does NOT stay there. Flow-per-click falls as pressure builds, so
+     * the same restriction permits progressively more duty — the cap shapes
+     * itself over the climb, which is why one number covers the whole of it.
+     * This is the property that makes a single restriction usable; if it ever
+     * inverts, the soft start becomes a hard ceiling late in the shot.
+     *
+     * Measured with a target far enough above each pressure to keep the law in
+     * its saturating branch, so what is being compared is the CAP and not the
+     * branch. Ask this at 6 bar against a 6.5 bar target and the tracking
+     * branch answers 0.2, which is below the cap and says nothing about it. */
+    const pump_sensor_t warm = sensor(6.0f, 0.0f, 0.0f);
+    const float cold_cap = pump_pct_for_pressure(&m, 10.0f, 3.0f, &cold);
+    const float warm_cap = pump_pct_for_pressure(&m, 10.0f, 3.0f, &warm);
+    CHECK(warm_cap > cold_cap);
+    CHECK_EQF(cold_cap, 0.282f, 0.005f);
+    CHECK_EQF(warm_cap, 0.723f, 0.005f);
+}
+
+static void test_restriction_of_zero_is_unrestricted(void)
+{
+    /* The config sentinel, checked at the boundary it crosses. Reading 0 as
+     * "restrict to no flow" would stop the pump dead on a default config. */
+    const pump_model_t  m = ours();
+    const pump_sensor_t s = sensor(1.0f, 0.0f, 0.5f);
+    CHECK_EQF(pump_pct_for_pressure(&m, 9.0f, 0.0f, &s),
+              pump_pct_for_pressure(&m, 9.0f, -1.0f, &s), 1e-6f);
+    CHECK_EQF(pump_pct_for_pressure(&m, 9.0f, 0.0f, &s), 1.0f, 1e-6f);
+}
+
 /* ---- the filter ---------------------------------------------------------------- */
 
 static void test_kalman_starts_at_the_first_sample(void)
@@ -369,6 +416,8 @@ int main(void)
     test_fit_of_an_exact_model_is_a_no_op();
     test_fit_without_strokes_is_nan();
     test_flow_restriction_caps_the_output();
+    test_restriction_is_the_shot_start_soft_start();
+    test_restriction_of_zero_is_unrestricted();
     test_kalman_starts_at_the_first_sample();
     test_kalman_converges_on_a_steady_signal();
     test_kalman_damps_a_single_spike();

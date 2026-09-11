@@ -15,6 +15,7 @@
 import { chartSnapshot, logSnapshot, netAtEnd, type LogSnapshot } from "./store/chart";
 import { useMachine } from "./store/machine";
 import type { Config } from "./api/types";
+import { APP_VERSION } from "./version";
 
 /** One CSV field.
  *
@@ -67,6 +68,13 @@ const configLines = (c: Config): string[] => [
   `preinfusion_pct=${c.preinfusion_pct} preinfusion_s=${c.preinfusion_s}` +
     ` preinfusion_bar=${c.preinfusion_bar.toFixed(1)}` +
     ` soak_s=${c.soak_s} soak_bar=${c.soak_bar.toFixed(1)}`,
+  /* The soft start. Without these, two files with the same targets and wildly
+   * different opening slopes look like the same shot pulled twice. */
+  `preinfusion_ramp_s=${c.preinfusion_ramp_s.toFixed(1)}` +
+    ` extract_ramp_s=${c.extract_ramp_s.toFixed(1)} ramp_curve=${c.ramp_curve}` +
+    ` preinfusion_flow_mls=${c.preinfusion_flow_mls.toFixed(1)}` +
+    ` soak_flow_mls=${c.soak_flow_mls.toFixed(1)}` +
+    ` extract_flow_mls=${c.extract_flow_mls.toFixed(1)}`,
   `extract_pct=${c.extract_pct} extract_bar=${c.extract_bar.toFixed(1)}` +
     ` pump_min_pct=${c.pump_min_pct} pump_cap_pct=${c.pump_cap_pct}` +
     ` pump_flow_at_zero=${c.pump_flow_at_zero}`,
@@ -85,6 +93,7 @@ const configLines = (c: Config): string[] => [
  */
 function preamble(snap: LogSnapshot): string[] {
   const tel = useMachine.getState().telemetry;
+  const ota = useMachine.getState().ota;
   const { x } = chartSnapshot();
   const duration = x[x.length - 1] ?? 0;
 
@@ -125,6 +134,21 @@ function preamble(snap: LogSnapshot): string[] {
        * this to decide whether it may believe the figure. */
       ` net_at=${latch === null ? "live" : `${latch.at}+${cell(latch.afterS, 1)}s`}` +
       ` samples=${x.length} sim=${sim ? 1 : 0}`,
+    /* WHICH BUILDS produced this file, on their own line so the meta line above
+     * stays readable.
+     *
+     * Not provenance for its own sake. The shot CSV is a contract between two
+     * projects that build separately, and the UI and the firmware are
+     * themselves flashed separately and drift apart. When a column changes
+     * meaning — or a control law does — these two strings are the only thing in
+     * the file that says which side of the change it came from; every other
+     * figure here looks identical either way.
+     *
+     * firmware_version is EMPTY when /api/ota has not answered, which on
+     * firmware older than that endpoint is permanent. Both keys must stay in
+     * META_KEYS in journal/shared/src/parseShotCsv.ts: a key added here and not
+     * there lands in the config map and reads as a machine setting. */
+    `app_version=${APP_VERSION} firmware_version=${cell(ota?.version ?? null)}`,
   ];
 
   /* Stated rather than implied. A file cut off at the cap is a short file for a

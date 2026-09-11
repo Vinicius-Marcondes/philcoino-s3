@@ -15,6 +15,7 @@ import { login, logout, requireSession } from "./auth.js";
 import { shotRoutes, compareRoute } from "./routes/shots.js";
 import { coffeeRoutes } from "./routes/coffees.js";
 import { dashboardRoutes } from "./routes/dashboard.js";
+import { JOURNAL_VERSION } from "./version.js";
 
 const app = new Hono();
 app.use("*", logger());
@@ -22,7 +23,10 @@ app.use("*", logger());
 const api = new Hono();
 
 /* Open: the two that cannot require a session. */
-api.get("/health", (c) => c.json({ ok: true }));
+/* The version rides on /health because /health is the one route that answers
+ * without a session — "what is deployed here" must be answerable before you can
+ * log in, which is exactly when you are asking it. */
+api.get("/health", (c) => c.json({ ok: true, version: JOURNAL_VERSION }));
 
 api.post("/session", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { password?: unknown };

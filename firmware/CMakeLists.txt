@@ -2,6 +2,22 @@ cmake_minimum_required(VERSION 3.16)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
+# The version, from the environment when `pc` set it, else firmware/version.txt.
+#
+# This is NOT the redundant belt-and-braces it looks like. The precedence list in
+# ESP-IDF's own docs — environment variable first, then version.txt — describes
+# tools/cmakev2/project.cmake. Line 3 above includes tools/cmake/project.cmake,
+# the one still in use, and that one tests `if(NOT DEFINED PROJECT_VER)` against
+# the CMake variable only: it never reads the environment, so version.txt wins
+# and an exported PROJECT_VER is silently ignored. Measured, not assumed — the
+# first build with this in place stamped 1.0.0 instead of 1.0.0+<sha>.
+#
+# With the line below, `pc` supplies <version>+<sha>[-dirty] and a bare
+# `idf.py build` still gets the plain number out of version.txt.
+if(DEFINED ENV{PROJECT_VER})
+    set(PROJECT_VER "$ENV{PROJECT_VER}")
+endif()
+
 project(philcoino)
 
 # Web UI -> the `web` SPIFFS partition. Source is firmware/web/, produced by

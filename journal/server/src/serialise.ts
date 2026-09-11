@@ -80,6 +80,8 @@ export function toSummary(r: ShotRow, coffee: CoffeeRow | null): ShotSummary {
     yield_source: y.source,
     scale_disturbed_after: y.disturbedAfter,
     net_at: r.netAt,
+    app_version: r.appVersion,
+    firmware_version: r.firmwareVersion,
 
     coffee: coffee === null ? null : toCoffee(coffee),
     ratio,

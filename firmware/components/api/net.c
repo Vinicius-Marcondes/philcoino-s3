@@ -10,6 +10,7 @@
 
 #include <string.h>
 
+#include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -61,8 +62,15 @@ static esp_err_t start_mdns(void)
     ESP_ERROR_CHECK(mdns_hostname_set(CONFIG_PHILCOINO_HOSTNAME));
     ESP_ERROR_CHECK(mdns_instance_name_set("Philcoino Espresso"));
 
+    /* `fw` has been in docs/03-api.md's mDNS section since it was written and
+     * was never actually published — harmless while every build reported a bare
+     * git hash, worth closing now that a version means something. A browser
+     * does not read this; a bench script deciding whether a machine on the
+     * network is worth talking to does. */
+    const esp_app_desc_t *desc = esp_app_get_description();
     mdns_txt_item_t txt[] = {
         {"dev", "philcoino-s3"},
+        {"fw", desc->version},
     };
     ESP_ERROR_CHECK(mdns_service_add(NULL, "_http", "_tcp", 80,
                                      txt, sizeof(txt) / sizeof(txt[0])));

@@ -95,6 +95,14 @@ target_include_directories(test_pump_pressure PRIVATE ${MACHINE_DIR}/include)
 target_link_libraries(test_pump_pressure PRIVATE m)
 add_test(NAME pump_pressure COMMAND test_pump_pressure)
 
+add_executable(test_pressure_ramp
+    test_pressure_ramp.c
+    ${MACHINE_DIR}/pressure_ramp.c
+)
+target_include_directories(test_pressure_ramp PRIVATE ${MACHINE_DIR}/include)
+target_link_libraries(test_pressure_ramp PRIVATE m)
+add_test(NAME pressure_ramp COMMAND test_pressure_ramp)
+
 add_executable(test_pressure
     test_pressure.c
     ${HAL_DIR}/pressure_decode.c
