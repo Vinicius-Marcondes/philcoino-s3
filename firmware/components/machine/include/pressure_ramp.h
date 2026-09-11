@@ -74,4 +74,32 @@ float ramp_shape(float pct, pressure_curve_t curve);
 float ramp_target(float start, float end, float elapsed_s, float duration_s,
                   pressure_curve_t curve);
 
+/* The smallest setpoint that still counts as "armed".
+ *
+ * machine.c treats a target of 0 as the OPEN-LOOP sentinel, so a pressure
+ * setpoint may never land on or below it while a phase actually has a target.
+ * Far below anything the group can resolve, so it costs nothing physically. */
+#define RAMP_MIN_BAR 0.05f
+
+/* ramp_target() for a PRESSURE setpoint, with the two clamps its callers kept
+ * getting wrong folded in. Prefer this over ramp_target() anywhere the result
+ * is handed to the pump.
+ *
+ * `anchor` is the pressure the phase started at, and may legitimately be zero
+ * or NEGATIVE: pressure_offset_bar defaults to -1.0 and pressure_decode.h
+ * returns negative readings as-is. Two things follow, and both were live bugs:
+ *
+ *  1. An anchor ABOVE the target would ramp downward. Start at the target.
+ *  2. An anchor at or below zero produces a setpoint at or below zero, which
+ *     machine.c's `target_bar > 0.0f` reads as open loop — so the loop
+ *     disengages and the pump reverts to the phase's full percentage for the
+ *     first ticks of the ramp. That is the precise behaviour the soft start
+ *     exists to remove, and it fired on a machine with stock calibration.
+ *
+ * Guarantees: the result is > 0 whenever `end` > 0, and always within
+ * [min(max(anchor, RAMP_MIN_BAR), end), end].
+ */
+float ramp_setpoint(float anchor, float end, float elapsed_s, float duration_s,
+                    pressure_curve_t curve);
+
 #endif /* PHILCOINO_PRESSURE_RAMP_H */

@@ -47,8 +47,8 @@ char *json_telemetry(const machine_snapshot_t *s)
     cJSON_AddNumberToObject(root, "setpoint_c",  round_to(s->setpoint_c, 2));
     cJSON_AddNumberToObject(root, "heater",     round_to(s->heater_duty, 3));
     cJSON_AddNumberToObject(root, "pump_pct",   (double)s->pump_pct);
-    /* What the pump ACTUALLY got. Different from pump_pct whenever the
-     * pressure loop is running — see machine.h. */
+    /* PEAK duty the pump actually got since the last tick. Different from
+     * pump_pct whenever the pressure loop is running — see machine.h. */
     cJSON_AddNumberToObject(root, "pump_applied_pct",
                             (double)s->pump_applied_pct);
     cJSON_AddNumberToObject(root, "weight_g",   round_to(s->weight_g, 2));

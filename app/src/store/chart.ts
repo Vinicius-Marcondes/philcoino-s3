@@ -96,7 +96,7 @@ export const SERIES: readonly SeriesSpec[] = [
     token: "--pc-chart-pump",
     dashed: false,
     defaultOn: false,
-    hint: "What the pump ACTUALLY got, after the control law, the minimum and cap, and the overpressure taper. This is the one that shows a soft start working.",
+    hint: "What the pump ACTUALLY got — the peak since the last sample, after the control law, the minimum and cap, and the overpressure taper. This is the one that shows a soft start working.",
   },
   {
     key: "setpoint",

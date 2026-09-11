@@ -633,7 +633,7 @@ export function Settings() {
           <h2 className="text-[17px] font-semibold">Pump</h2>
           <Field
             label="Minimum"
-            hint="Below this the ULKA buzzes without moving water. Under pressure control anything under it rounds down to OFF, so a high minimum quietly defeats a ramp or a flow limit — both of those live at 10-30 %. Keep it low if you use either."
+            hint="Below this the ULKA buzzes without moving water. Under pressure control anything under it rounds down to OFF — and a flow limit asks for about 28 % at rest, so with this at 50 the pump never starts and the shot aborts. Set it to 0 before using a flow limit or a ramp."
             value={cfg?.pump_min_pct}
             onCommit={commit("pump_min_pct")}
             suffix="%"

@@ -82,8 +82,13 @@ typedef struct {
      * manual command asked for. Under open loop this is also what the pump
      * gets. */
     uint8_t        pump_pct;
-    /* What the pump ACTUALLY got, straight out of pump_task after the closed
-     * loop, the min/cap window and the overpressure taper.
+    /* What the pump ACTUALLY got: the PEAK duty pump_task applied since the
+     * last telemetry tick, after the closed loop, the min/cap window and the
+     * overpressure taper.
+     *
+     * Peak rather than instantaneous because pump_task runs at 100 Hz and this
+     * is published at 4 — a point sample shows one tick in 25 and can miss the
+     * opening entirely, which is the one thing it exists to show.
      *
      * The two are unrelated under pressure control — pump_pct sits at the
      * phase's configured percentage while the loop modulates freely around it.

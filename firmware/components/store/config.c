@@ -193,11 +193,16 @@ void config_set_defaults(philcoino_config_t *cfg)
      * docs/05-control.md records along with the shot that motivated them. The
      * curve is LINEAR rather than upstream's EASE_OUT; config.h says why.
      *
-     * ONE THING WILL DEFEAT A RAMP SILENTLY: pump_min_pct. It defaults to 50,
-     * and under closed loop anything below it rounds DOWN to off (machine.c,
-     * deviation 4) — but a gentle ramp lives at 10-30 %. On a machine with the
-     * default floor the whole feature collapses back to bang-bang. Lower
-     * pump_min_pct before tuning a ramp, and see docs/05-control.md for the
+     * ONE THING WILL LATCH THE PUMP OFF: pump_min_pct. It defaults to 50, and
+     * under closed loop anything below it rounds DOWN to off (machine.c,
+     * deviation 4) — but a 3 ml/s restriction permits only 28 % at 0 bar. The
+     * pump being off is why the pressure cannot rise, and the pressure not
+     * rising is why the cap stays at 28 %. It never starts.
+     *
+     * Not "bang-bang" — bang-bang would pump. extract_flow_mls then aborts the
+     * shot with no_progress after 15 s; preinfusion_flow_mls runs the phase
+     * silently with a dead pump, because the guard is suspended there. Lower
+     * pump_min_pct before enabling either, and see docs/05-control.md for the
      * open question of whether that floor is real under PSM at all. */
     cfg->preinfusion_flow_mls = 0.0f;
     cfg->soak_flow_mls        = 0.0f;

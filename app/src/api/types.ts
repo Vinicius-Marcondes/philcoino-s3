@@ -131,10 +131,14 @@ export interface Telemetry {
    *  pump got; under pressure control it is not — it sits at the phase's
    *  configured percentage while the loop modulates freely around it. */
   pump_pct: number;
-  /** What the pump ACTUALLY got, after the control law, the min/cap window and
-   *  the overpressure taper. This is the one to plot: reading `pump_pct` and
-   *  believing it describes the pump is what made a full-duty shot start look
-   *  like a flat 55 % on the graph. */
+  /** What the pump ACTUALLY got: the PEAK duty applied since the last
+   *  telemetry tick, after the control law, the min/cap window and the
+   *  overpressure taper.
+   *
+   *  Peak, not instantaneous — the pump loop runs at 100 Hz and this arrives at
+   *  4, so a point sample would alias. This is the one to plot: reading
+   *  `pump_pct` and believing it describes the pump is what made a full-duty
+   *  shot start look like a flat 55 % on the graph. */
   pump_applied_pct: number;
 
   weight_g: number;

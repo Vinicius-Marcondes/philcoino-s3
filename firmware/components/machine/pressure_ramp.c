@@ -63,3 +63,21 @@ float ramp_target(float start, float end, float elapsed_s, float duration_s,
     const float pct = (elapsed_s > 0.0f) ? (elapsed_s / duration_s) : 0.0f;
     return start + (end - start) * ramp_shape(pct, curve);
 }
+
+float ramp_setpoint(float anchor, float end, float elapsed_s, float duration_s,
+                    pressure_curve_t curve)
+{
+    /* No target means off, and off must stay exactly 0 — flooring here would
+     * arm the loop against a phase that asked for open loop. */
+    if (!(end > 0.0f)) {
+        return 0.0f;
+    }
+
+    /* NaN loses both comparisons and falls through to the floor, which is the
+     * safe end of the range. */
+    float from = anchor;
+    if (!(from > RAMP_MIN_BAR)) { from = RAMP_MIN_BAR; }
+    if (from > end)             { from = end; }
+
+    return ramp_target(from, end, elapsed_s, duration_s, curve);
+}

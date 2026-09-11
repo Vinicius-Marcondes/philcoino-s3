@@ -84,9 +84,11 @@ static void test_every_curve_is_monotonic(void)
 
 static void test_ease_out_is_the_fast_one_early(void)
 {
-    /* Why EASE_OUT is the recommended default: most of the climb happens
-     * early, so the puck is loaded promptly and the last approach is gentle —
-     * the opposite of EASE_IN, which dawdles and then rushes the target. */
+    /* The shape of each curve, stated as an ordering. EASE_OUT front-loads the
+     * climb and EASE_IN defers it; LINEAR sits between. This is the property
+     * the default-curve choice turns on — see
+     * test_ease_out_front_loads_and_ease_in_does_not() below, and note the
+     * default is LINEAR, not EASE_OUT. */
     CHECK(ramp_shape(0.25f, RAMP_EASE_OUT) > ramp_shape(0.25f, RAMP_LINEAR));
     CHECK(ramp_shape(0.25f, RAMP_EASE_IN)  < ramp_shape(0.25f, RAMP_LINEAR));
 }
@@ -224,6 +226,77 @@ static void test_ease_out_front_loads_and_ease_in_does_not(void)
     CHECK(li > ei);
 }
 
+/* ---- ramp_setpoint: the pump-facing wrapper ------------------------------ */
+
+static void test_setpoint_is_never_the_open_loop_sentinel(void)
+{
+    /* THE REGRESSION. machine.c arms the pressure loop on `target_bar > 0`, so
+     * a setpoint of 0 or less does not mean "0 bar" — it means OPEN LOOP, and
+     * the pump reverts to the phase's full configured percentage. A ramp is
+     * anchored to the group pressure at phase start, and that reading is
+     * routinely non-positive: pressure_offset_bar defaults to -1.0 and
+     * pressure_decode.h passes negative readings through untouched.
+     *
+     * So for three ticks of a 5 s ramp the machine ran the pump flat out —
+     * precisely the behaviour the soft start exists to remove, and invisible
+     * because it looks like the loop simply had not engaged yet.
+     *
+     * Note what the older test_ramp_never_leaves_the_interval() asserts:
+     * `v >= start`. A negative start satisfies that happily, which is why it
+     * caught nothing. */
+    const float anchors[] = { -2.0f, -1.0f, -0.3f, -0.03f, 0.0f, 0.01f };
+    for (size_t a = 0; a < sizeof(anchors) / sizeof(anchors[0]); a++) {
+        for (size_t i = 0; i < N_CURVES; i++) {
+            for (float t = 0.0f; t <= 6.0f; t += 0.05f) {
+                const float sp =
+                    ramp_setpoint(anchors[a], 6.5f, t, 5.0f, k_curves[i]);
+                CHECK(sp > 0.0f);
+                CHECK(sp <= 6.5f + 1e-5f);
+            }
+        }
+    }
+}
+
+static void test_setpoint_keeps_off_meaning_off(void)
+{
+    /* The floor must NOT arm a phase that asked for open loop. soak_bar is 0
+     * by default, and flooring it to RAMP_MIN_BAR would start driving the pump
+     * through a dwell the operator asked to be silent. */
+    for (size_t i = 0; i < N_CURVES; i++) {
+        CHECK_EQF(ramp_setpoint(3.0f, 0.0f, 1.0f, 5.0f, k_curves[i]), 0.0f, 0.0f);
+        CHECK_EQF(ramp_setpoint(0.0f, 0.0f, 0.0f, 5.0f, k_curves[i]), 0.0f, 0.0f);
+    }
+}
+
+static void test_setpoint_does_not_ramp_downward(void)
+{
+    /* An anchor above the target — a soak holding 6.5 bar into a 6.0 bar
+     * extraction — must start AT the target, not walk down to it. */
+    CHECK_EQF(ramp_setpoint(6.5f, 6.0f, 0.0f, 5.0f, RAMP_LINEAR), 6.0f, 1e-6f);
+    CHECK_EQF(ramp_setpoint(6.5f, 6.0f, 2.5f, 5.0f, RAMP_LINEAR), 6.0f, 1e-6f);
+}
+
+static void test_setpoint_survives_a_nan_anchor(void)
+{
+    /* NaN loses every comparison, so it must fall to the floor rather than
+     * through it — a NaN setpoint disarms the control law silently. */
+    for (size_t i = 0; i < N_CURVES; i++) {
+        const float sp = ramp_setpoint(NAN, 6.5f, 0.0f, 5.0f, k_curves[i]);
+        CHECK(!isnan(sp));
+        CHECK(sp > 0.0f);
+    }
+}
+
+static void test_setpoint_still_ramps(void)
+{
+    /* The floor must not flatten the ramp for an ordinary anchor. */
+    const float a = ramp_setpoint(0.3f, 6.5f, 1.0f, 5.0f, RAMP_LINEAR);
+    const float b = ramp_setpoint(0.3f, 6.5f, 3.0f, 5.0f, RAMP_LINEAR);
+    CHECK(a < b);
+    CHECK(b < 6.5f);
+    CHECK_EQF(ramp_setpoint(0.3f, 6.5f, 5.0f, 5.0f, RAMP_LINEAR), 6.5f, 1e-5f);
+}
+
 int main(void)
 {
     test_shape_matches_gaggiuino();
@@ -240,6 +313,11 @@ int main(void)
     test_past_the_end_holds_the_target();
     test_negative_elapsed_is_the_start();
     test_ramp_never_leaves_the_interval();
+    test_setpoint_is_never_the_open_loop_sentinel();
+    test_setpoint_keeps_off_meaning_off();
+    test_setpoint_does_not_ramp_downward();
+    test_setpoint_survives_a_nan_anchor();
+    test_setpoint_still_ramps();
     test_a_shot_opens_in_the_tracking_branch();
     test_ease_out_front_loads_and_ease_in_does_not();
 

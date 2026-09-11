@@ -577,11 +577,26 @@ puck, so the quantity being limited is displaced volume and the restriction is r
 first is exactly what makes the onset gentle — but the field is not millilitres into the cup
 during preinfusion, and reading it that way will mislead anyone tuning it.
 
-**`pump_min_pct` will defeat this if it is left at the default.** Deviation 4 below rounds
-anything under the minimum *down to off* under closed loop, and both the restriction and the ramp
-operate at 10–30 %. At `pump_min_pct` 50 the whole soft start collapses back to bang-bang across
-the floor. Lower it before tuning either, and see the note under deviation 4 about whether that
-floor is real under PSM at all.
+**`pump_min_pct` at its default will not just defeat this — it will latch the pump OFF.** This is
+worse than it first looks, and worth spelling out because one PATCH reaches it.
+
+Deviation 4 below rounds anything under the minimum *down to off* under closed loop. A 3 ml/s
+restriction permits 28 % at 0 bar, which is under the default floor of 50, so the applied duty is
+zero. **The pump being off is why the pressure cannot rise, and the pressure not rising is why the
+cap stays at 28 %.** It is a latch, not a wobble:
+
+```
+tick 0: p=0.00 bar  law=28%  applied=0%
+tick 1: p=0.00 bar  law=28%  applied=0%      ... indefinitely
+```
+
+So the failure is not "bang-bang" — bang-bang would at least pump. With `extract_flow_mls` set and
+`pump_min_pct` at 50 the pump never starts at all, and the shot aborts with `no_progress` after
+`SHOT_PROGRESS_MS` (15 s). With `preinfusion_flow_mls` set it is quieter and worse: the no-progress
+guard is suspended for that phase, so the whole preinfusion runs silently with a dead pump.
+
+**Lower `pump_min_pct` before enabling either knob**, and see the note under deviation 4 about
+whether that 50 % floor is real under PSM at all — if it is not, this whole interaction goes away.
 
 ### The flow model
 

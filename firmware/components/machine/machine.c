@@ -639,7 +639,11 @@ static void ctrl_task(void *arg)
         const int   pressure_mv  = s_pressure_mv;
         const float pressure_bar = s_pressure_bar;
         const float pump_flow    = s_pump_flow_mls;
+        /* Drained, not just read: this is a peak-hold accumulated by pump_task
+         * since the last drain, so leaving it would latch the highest duty of
+         * the whole shot on screen forever. */
         const uint8_t applied_pct = s_pump_applied_pct;
+        s_pump_applied_pct        = 0;
         portEXIT_CRITICAL(&s_lock);
 
         /* The relaxed ceiling follows the BOILER, not the mode — a hot boiler
@@ -755,9 +759,20 @@ static void ctrl_task(void *arg)
                         target_bar = s_cfg.soak_bar;
                         flow_mls   = s_cfg.soak_flow_mls;
                         break;
-                    default:
+                    case SHOT_EXTRACTING:
                         target_bar = s_cfg.extract_bar;
                         flow_mls   = s_cfg.extract_flow_mls;
+                        break;
+                    default:
+                        /* SHOT_DONE, reachable because shot_update() can end
+                         * the shot inside this very call. It used to fall
+                         * through the extraction arm, which armed the pressure
+                         * loop toward extract_bar for one tick AFTER the shot
+                         * stopped — pump_pct is forced to 0 just below, but
+                         * closed loop ignores it entirely. Harmless in
+                         * practice, since the pressure is at or above target by
+                         * then and the law coasts, but the loop has no business
+                         * being armed at all on that tick. */
                         break;
                 }
 
@@ -797,18 +812,17 @@ static void ctrl_task(void *arg)
                             ? shot_preinfusion_ms(&shot, now_ms)
                             : shot_extraction_ms(&shot, now_ms);
 
-                    /* Never ramp DOWN to the target. Starting above it — a
-                     * soak that held 6.5 bar into a 6.0 bar extraction — would
-                     * otherwise walk the setpoint slowly downward, which is
-                     * neither what a soft start means nor something the puck
-                     * cares about. Begin at the target instead. */
-                    const float from = (ramp_start_bar < target_bar)
-                                           ? ramp_start_bar : target_bar;
-
-                    target_bar = ramp_target(from, target_bar,
-                                             (float)in_phase_ms / 1000.0f,
-                                             ramp_s,
-                                             (pressure_curve_t)s_cfg.ramp_curve);
+                    /* ramp_setpoint(), not ramp_target(): it owns both clamps
+                     * this call site needs. It will not ramp DOWNWARD from an
+                     * anchor above the target, and — the one that bit — it
+                     * never returns a setpoint at or below 0, which the
+                     * closed_loop test below reads as the open-loop sentinel.
+                     * A stock machine reaches a non-positive anchor easily:
+                     * pressure_offset_bar defaults to -1.0. */
+                    target_bar = ramp_setpoint(ramp_start_bar, target_bar,
+                                               (float)in_phase_ms / 1000.0f,
+                                               ramp_s,
+                                               (pressure_curve_t)s_cfg.ramp_curve);
                 }
             }
         } else {
@@ -1306,7 +1320,17 @@ static void pump_task(void *arg)
         s_pressure_mv      = mv;
         s_pressure_bar     = sensor.pressure_bar;
         s_pump_flow_mls    = sensor.flow_mls;
-        s_pump_applied_pct = pct;
+        /* PEAK since ctrl_task last looked, not the instantaneous value.
+         *
+         * pump_task runs at 100 Hz and ctrl_task samples at 4, so a point
+         * sample shows one tick in 25 — and docs/05-control.md ("Why a
+         * separate task") makes exactly this argument about why a 4 Hz sample
+         * of a 60 Hz-rippled signal aliases. The whole reason this field
+         * exists is to make a full-duty opening visible; a point sample can
+         * miss the opening entirely and report the coast that followed. */
+        if (pct > s_pump_applied_pct) {
+            s_pump_applied_pct = pct;
+        }
         portEXIT_CRITICAL(&s_lock);
 
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(PUMP_TICK_MS));
