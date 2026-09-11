@@ -113,3 +113,5 @@ Deciding what to build next: [06-roadmap](06-roadmap.md).
 
 Cutting a release, or working out which build a machine is running:
 [08-releases](08-releases.md).
+
+Branching, commit messages and pull requests: [09-git](09-git.md).

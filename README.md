@@ -58,6 +58,7 @@ like anything else.
 | [`06-roadmap.md`](docs/06-roadmap.md) | Milestones |
 | [`07-journal.md`](docs/07-journal.md) | The shot journal — a separate stack that never talks to the machine |
 | [`08-releases.md`](docs/08-releases.md) | Versions, git tags and how a release is cut |
+| [`09-git.md`](docs/09-git.md) | Branches, commit messages, pull requests |
 
 ## Building
 
@@ -160,6 +161,20 @@ Three things ship separately and each carries its own version and tag prefix —
 Every build stamps itself with `<version>+<commit>`, plus `-dirty` when the tree had uncommitted
 changes. Read it back from Settings → About in the UI, from `GET /api/ota`, or off the boot log.
 [`docs/08-releases.md`](docs/08-releases.md) has the rest.
+
+`/release` in Claude Code drives the whole flow — what changed, what to bump, the
+gates — and stops before pushing.
+
+### Contributing
+
+```sh
+git config commit.template .gitmessage    # once per clone
+```
+
+`commit.template` is local config and does not travel with the repository, so a fresh
+clone needs that line. [`docs/09-git.md`](docs/09-git.md) has the branch and commit
+conventions — in particular what belongs in a commit body, which is the one convention
+here that is not obvious from the log.
 
 ### On-device checks
 

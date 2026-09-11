@@ -140,8 +140,15 @@ git tag -d firmware-v1.1.0 && git reset --hard HEAD~1
 The command prints that line with every tag it just made, so undoing a three-component release is
 still one paste.
 
+`/release` drives all of this — it works out which components changed since their last
+tag, proposes a bump for each, runs the gates, cuts the release and stops before
+pushing. See `.claude/skills/release/SKILL.md`. This document stays authoritative; the
+skill follows it.
+
 There is no CI. Nothing in this repo builds on a push, and a tag triggers nothing — releases are
 cut from the machine that does the flashing, which is the same machine that can verify them.
+`.github/` exists for a pull-request template and **must not** grow a `workflows/`
+directory.
 
 ## When to bump what
 
@@ -209,3 +216,4 @@ back to `journal/package.json` plus `-dev`.
 
 - [03-api](03-api.md) — `GET /api/ota` and the mDNS records
 - [07-journal](07-journal.md) — why the journal is a separate stack with its own cadence
+- [09-git](09-git.md) — branches, commit messages and pull requests

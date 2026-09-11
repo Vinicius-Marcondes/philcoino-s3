@@ -165,6 +165,26 @@ history" non-goal intact; `journal/AGENTS.md` carries the rules. If you are work
 firmware or the client, that directory is not your concern and changing it is not part of your
 change.
 
+## Git
+
+`docs/09-git.md` is the full set. The short version:
+
+- Branches `<type>/<kebab-description>` off `main` — `feat/pressure-soft-start`.
+- Commits are Conventional, lowercase scope, and the subject is **a sentence with no
+  full stop** saying what was true: `fix(control): the ramp disarmed the very loop it
+  was meant to soften`.
+- **The body is the point.** Wrap at 80, prose not bullets, and record what was
+  measured, why the obvious reading was wrong, and what you deliberately did not do.
+  Read `7dd3c7b` before writing your first one. A one-liner is for a change that
+  genuinely carries no reasoning; a behaviour change is never one.
+- `git config commit.template .gitmessage` once per clone — `commit.template` is local
+  config and does not travel with the repo.
+- **There is no CI.** `.github/` holds a PR template and must not grow `workflows/`.
+  Run `./pc test`, `./pc check`, `./pc journal test` and `./pc build` yourself.
+
+`.claude/skills/release/` drives `./pc release`; `.claude/README.md` says why the
+hardware-touching `./pc` commands sit behind a permission prompt.
+
 ## Conventions
 
 Comments explain **why**, at length where the reason is non-obvious, and record what was measured
