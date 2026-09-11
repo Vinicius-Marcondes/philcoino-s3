@@ -4,6 +4,28 @@
 #include "config.h"
 
 #include <math.h>
+#include <stddef.h>
+
+/* The NVS layout, pinned.
+ *
+ * config_store persists this struct as raw bytes and identifies a field ONLY by
+ * its byte offset, so appending is safe and inserting is not — an insertion
+ * shifts every field after it and the loader reads the old blob straight over
+ * the top. config_clamp() then forces the shifted bytes into legal ranges, so
+ * there is no crash and no error: the machine boots with someone else's
+ * calibration in pump_flow_at_zero and pressure_offset_bar.
+ *
+ * This pins the offset of the last field that existed before the soft-start
+ * fields were appended. Insert anything above it and the build stops. The
+ * number is not meaningful on its own — if a legitimate append ever moves it,
+ * something has been inserted rather than appended.
+ *
+ * sizeof() is deliberately NOT asserted: growing the struct is the supported
+ * migration, and pinning the total would fail on every honest append. */
+_Static_assert(offsetof(philcoino_config_t, steam_fill_max_s) == 120,
+               "philcoino_config_t layout changed above steam_fill_max_s — a "
+               "field was INSERTED rather than appended. See the banner in "
+               "config.h: stored calibration will be silently misread.");
 
 static float clampf(float v, float lo, float hi)
 {

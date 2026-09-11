@@ -173,48 +173,6 @@ typedef struct {
     float   preinfusion_bar;
     float   extract_bar;
 
-    /* Flow restriction per phase — Gaggiuino's preinfusionPressureFlowTarget
-     * and tpProfilingFlowRestriction, both 3.0 in their default profile 0.
-     *
-     * ZERO MEANS UNRESTRICTED, the same sentinel idiom as the targets above.
-     *
-     * This is the knob that stops the pump slamming. Without it the control
-     * law's "far below target" branch returns 0.25 + 0.2*diff, which saturates
-     * at 3.75 bar of error — so a shot starting at atmosphere against a 6.5 bar
-     * target opens at FULL duty into a line that cannot flow yet.
-     *
-     * NOTE WHAT IT ACTUALLY LIMITS. The flow it caps is MODELLED from the
-     * stroke count, and the model knows nothing about this machine's 5-bar
-     * shower spring. Below that spring nothing reaches the puck, so the number
-     * being restricted is displaced volume and the restriction is a STROKE-RATE
-     * limit. Above the spring it is a real flow limit. Both are wanted — the
-     * first is precisely what makes the onset gentle — but do not read this
-     * field as millilitres into the cup during preinfusion.
-     *
-     * It is self-shaping, which is why one number covers the whole climb:
-     * flow-per-click falls with pressure, so a 3 ml/s restriction permits
-     * ~28 % duty at 0 bar and ~70 % at 6 bar. */
-    float   preinfusion_flow_mls;
-    float   soak_flow_mls;
-    float   extract_flow_mls;
-
-    /* Pressure ramps at the two phase boundaries, in seconds. 0 = step
-     * straight to the target, which is what the machine did before this
-     * existed and remains the default.
-     *
-     * docs/05-control.md used to argue a ramp was redundant because the
-     * control law's proportional term already ramps. A real shot disproved it:
-     * with the target stepping from 0 to 6.5 bar the loop sees 6.2 bar of
-     * error, takes the saturating branch, and the "ramp" is a quarter of a
-     * second long. Ramping the TARGET keeps the error inside the tracking
-     * branch instead, where the feed-forward term does the work.
-     *
-     * One curve for both boundaries, not two. Upstream uses the same shape at
-     * each and a second knob would only be another thing to get wrong. */
-    float   preinfusion_ramp_s;
-    float   extract_ramp_s;
-    uint8_t ramp_curve;            /* pressure_curve_t; see pressure_ramp.h */
-
     /* Millilitres the pump delivers per stroke at zero pressure. PER-PUMP, and
      * the one number the flow model cannot work without.
      *
@@ -268,6 +226,54 @@ typedef struct {
     float   steam_fill_on_bar;   /* inject below this SETTLED pressure       */
     float   steam_fill_dose_s;   /* pump-on time per dose                    */
     float   steam_fill_max_s;    /* cumulative dose budget per steam session */
+
+    /* ---- soft start (M8 follow-up). Appended, and it matters: these went in
+     * above pump_flow_at_zero first, which shifted eight stored fields by
+     * 24 bytes. Nothing failed — config_clamp() forced the shifted bytes into
+     * legal ranges, so the machine would have booted with a plausible, wrong
+     * calibration. The static assert in config.c now catches that. ---------- */
+
+    /* Flow restriction per phase — Gaggiuino's preinfusionPressureFlowTarget
+     * and tpProfilingFlowRestriction, both 3.0 in their default profile 0.
+     *
+     * ZERO MEANS UNRESTRICTED, the same sentinel idiom as the targets above.
+     *
+     * This is the knob that stops the pump slamming. Without it the control
+     * law's "far below target" branch returns 0.25 + 0.2*diff, which saturates
+     * at 3.75 bar of error — so a shot starting at atmosphere against a 6.5 bar
+     * target opens at FULL duty into a line that cannot flow yet.
+     *
+     * NOTE WHAT IT ACTUALLY LIMITS. The flow it caps is MODELLED from the
+     * stroke count, and the model knows nothing about this machine's 5-bar
+     * shower spring. Below that spring nothing reaches the puck, so the number
+     * being restricted is displaced volume and the restriction is a STROKE-RATE
+     * limit. Above the spring it is a real flow limit. Both are wanted — the
+     * first is precisely what makes the onset gentle — but do not read this
+     * field as millilitres into the cup during preinfusion.
+     *
+     * It is self-shaping, which is why one number covers the whole climb:
+     * flow-per-click falls with pressure, so a 3 ml/s restriction permits
+     * ~28 % duty at 0 bar and ~70 % at 6 bar. */
+    float   preinfusion_flow_mls;
+    float   soak_flow_mls;
+    float   extract_flow_mls;
+
+    /* Pressure ramps at the two phase boundaries, in seconds. 0 = step
+     * straight to the target, which is what the machine did before this
+     * existed and remains the default.
+     *
+     * docs/05-control.md used to argue a ramp was redundant because the
+     * control law's proportional term already ramps. A real shot disproved it:
+     * with the target stepping from 0 to 6.5 bar the loop sees 6.2 bar of
+     * error, takes the saturating branch, and the "ramp" is a quarter of a
+     * second long. Ramping the TARGET keeps the error inside the tracking
+     * branch instead, where the feed-forward term does the work.
+     *
+     * One curve for both boundaries, not two. Upstream uses the same shape at
+     * each and a second knob would only be another thing to get wrong. */
+    float   preinfusion_ramp_s;
+    float   extract_ramp_s;
+    uint8_t ramp_curve;            /* pressure_curve_t; see pressure_ramp.h */
 } philcoino_config_t;
 
 /* Factory defaults.
