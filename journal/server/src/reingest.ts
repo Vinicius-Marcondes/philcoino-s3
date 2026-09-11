@@ -106,6 +106,12 @@ for (const row of rows) {
         pulledAtSource,
         ended: parsed.meta.ended,
         netAt: parsed.meta.net_at,
+        /* Re-derived like everything else here. A file uploaded before the
+         * writer stamped itself has no versions to find and stays null — this
+         * cannot invent them, it just stops them being missed on files that do
+         * carry them and were ingested before the columns existed. */
+        appVersion: parsed.meta.app_version,
+        firmwareVersion: parsed.meta.firmware_version,
         durationS: parsed.meta.duration_s,
         deliveredG: parsed.meta.delivered_g,
         netG: parsed.meta.net_g,

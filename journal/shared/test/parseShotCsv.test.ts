@@ -90,6 +90,11 @@ describe("the 19 s shot, figure by figure", () => {
        * app/src/store/chart.ts, so their net_g was read live at save time and
        * shotYield() must not believe it blindly. */
       net_at: null,
+      /* Null for the same reason: the fixtures predate the writer stamping
+       * itself. A file that cannot say which build produced it is the state
+       * this whole field exists to end, not an error. */
+      app_version: null,
+      firmware_version: null,
     });
   });
 
@@ -199,5 +204,63 @@ describe("the filename, when the figures are odd", () => {
     for (const n of ["my-best-shot-ever.csv", "shot-2026-9-8-0926.csv", "notes.csv"]) {
       expect(parseShotFilename(n).pulledAt, n).toBeNull();
     }
+  });
+});
+
+describe("the version stamp", () => {
+  /* A real fixture with the writer's version line spliced into its preamble,
+   * exactly as app/src/shotCsv.ts emits it. Synthesised rather than a new
+   * fixture on purpose: no machine has yet written one of these, and a fixture
+   * that claims otherwise would be a lie in a directory whose whole value is
+   * that its files are genuine. */
+  const withVersions = (line: string) => {
+    const text = read(KNOWN);
+    const nl = text.indexOf("\n");
+    return text.slice(0, nl + 1) + `# ${line}\n` + text.slice(nl + 1);
+  };
+
+  test("both versions are read off the preamble", () => {
+    const shot = parseShotCsv(
+      withVersions("app_version=1.2.0+abc1234 firmware_version=1.0.0+750b273"),
+    );
+    expect(shot.meta.app_version).toBe("1.2.0+abc1234");
+    expect(shot.meta.firmware_version).toBe("1.0.0+750b273");
+  });
+
+  /* THE REGRESSION THIS FILE EXISTS FOR. preambleFields() flattens every
+   * key=value token in the block into one map, and anything not held out by
+   * META_KEYS falls through into `config` — where a build number would sit
+   * among the espresso settings and read as one. Adding a key to the writer
+   * without adding it there is silent both ways: nothing throws, and the value
+   * is still present, just filed as a machine setting. */
+  test("neither lands in config", () => {
+    const shot = parseShotCsv(
+      withVersions("app_version=1.2.0+abc1234 firmware_version=1.0.0+750b273"),
+    );
+    expect(shot.config).not.toBeNull();
+    expect(shot.config).not.toHaveProperty("app_version");
+    expect(shot.config).not.toHaveProperty("firmware_version");
+    /* And the real settings are still there, so the filter is not simply
+     * eating the whole map. */
+    expect(shot.config).toHaveProperty("brew_setpoint_c");
+  });
+
+  /* The writer emits `firmware_version=` with an empty value when /api/ota did
+   * not answer. That must read as "not known", the same as the key being
+   * absent — not as the empty string, which would reach a text column and make
+   * "unknown" and "known to be blank" indistinguishable in the journal. */
+  test("an empty firmware_version reads as null, not as an empty string", () => {
+    const shot = parseShotCsv(withVersions("app_version=1.2.0+abc1234 firmware_version="));
+    expect(shot.meta.app_version).toBe("1.2.0+abc1234");
+    expect(shot.meta.firmware_version).toBeNull();
+  });
+
+  /* Old files carry neither token. This is the leniency the format already
+   * relies on for net_at, restated for the thing most likely to be added next. */
+  test("a file with no version line is not an error", () => {
+    const shot = parseShotCsv(read(KNOWN));
+    expect(shot.meta.app_version).toBeNull();
+    expect(shot.meta.firmware_version).toBeNull();
+    expect(shot.warnings).toEqual([]);
   });
 });

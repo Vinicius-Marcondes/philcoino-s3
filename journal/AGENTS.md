@@ -157,12 +157,22 @@ because uPlot strokes a canvas and a canvas cannot be given a class.
 If you change a colour, change it in both files or accept that a curve looks different depending
 on which page you are on — which defeats the point of comparing them.
 
-## This project is outside `./pc`
+## This project is outside the machine's build
 
-It has its own toolchain and its own compose file. **Do not wire it into `pc`, the `Makefile`, or
-`scripts/build-web.sh`.** Nothing here may ever end up in the SPIFFS image; the machine's
-partition budget and content-type table are not this project's concern, and this project's
-dependency list must never become the machine's problem.
+It has its own toolchain and its own compose file. **Nothing here may ever end up in the SPIFFS
+image; the machine's partition budget and content-type table are not this project's concern, and
+this project's dependency list must never become the machine's problem.** That is the rule, and
+`scripts/build-web.sh` is the line to check it against: if a change to this project would touch
+that file or the firmware build, it is wrong.
+
+**`pc` may LAUNCH these commands, and that is the only concession.** `./pc journal <sub>` exec's
+`bun` or `docker compose` with `cwd=journal/` and adds nothing else — no import in either
+direction, no shared config, nothing entering the machine's image. It exists because the repo
+ships three things and one entry point is worth having. It must stay a forwarder: **new commands
+are added to `package.json` below, never reimplemented in `pc`.**
+
+The narrower rule that replaced "do not wire it into `pc`": **`pc` may start it; nothing from here
+may enter the machine's build.**
 
 ```sh
 bun install
@@ -170,6 +180,10 @@ bun run dev            # client on :5173, server on :3000
 bun test               # the parser and the metrics — run it
 bun run check          # tsc --noEmit across all three workspaces
 docker compose up      # the real thing, locally
+
+./pc journal dev       # the same things, from the repo root
+./pc journal test
+./pc journal up
 ```
 
 ## The tests run against their own database, and that is not optional

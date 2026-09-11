@@ -6,6 +6,7 @@ import { cx } from "../cx";
 import { formatDecimal, parseDecimal } from "../format";
 import { SERIES, useChartPrefs } from "../store/chart";
 import { DEFAULT_HOST, useMachine } from "../store/machine";
+import { APP_VERSION } from "../version";
 
 type Key = keyof Config;
 
@@ -234,6 +235,47 @@ const RAMP_CURVES = [
   { value: 2, label: "ease out" },
   { value: 0, label: "s-curve" },
 ];
+
+/** One row of the About card: a label and a figure that may not be known yet. */
+const Row = ({ label, value }: { label: string; value: string | null }) => (
+  <div className="flex items-baseline gap-2.5">
+    <span className="min-w-0 flex-1 text-[15px]">{label}</span>
+    <span className="shrink-0 text-[13px] tabular-nums text-dim">{value ?? "\u2014"}</span>
+  </div>
+);
+
+/** What is actually running, on both halves.
+ *
+ * The two version lines are separate on purpose, because the two halves are
+ * flashed separately: `./pc deploy --web-only` moves the UI and leaves the
+ * firmware alone, and a browser holding a cached bundle moves NEITHER while
+ * looking like it did. A UI build that disagrees with what you just deployed is
+ * the silent failure this card exists to make visible.
+ *
+ * Everything but the first line comes from /api/ota and reads as a dash until
+ * it lands — or permanently, on firmware too old to answer. See
+ * docs/08-releases.md for what the parts of a version string mean; the short
+ * answer is that `-dirty` was built from a tree with uncommitted changes and
+ * corresponds to no commit at all.
+ */
+const About = memo(function About() {
+  const ota = useMachine((x) => x.ota);
+
+  return (
+    <Card>
+      <h2 className="text-[17px] font-semibold">About</h2>
+      <p className="text-xs/[17px] text-dim">
+        The UI and the firmware are flashed separately and can drift apart. If these disagree
+        with what you last deployed, reload the page with the cache disabled.
+      </p>
+      <Row label="UI build" value={APP_VERSION} />
+      <Row label="Firmware" value={ota?.version ?? null} />
+      <Row label="Built" value={ota?.built ?? null} />
+      <Row label="ESP-IDF" value={ota?.idf ?? null} />
+      <Row label="Running slot" value={ota?.running ?? null} />
+    </Card>
+  );
+});
 
 export function Settings() {
   const cfg = useMachine((x) => x.config);
@@ -754,6 +796,8 @@ export function Settings() {
           <Field label="ki" value={cfg?.pid_steam_ki} onCommit={commit("pid_steam_ki")} />
           <Field label="kd" value={cfg?.pid_steam_kd} onCommit={commit("pid_steam_kd")} />
         </Card>
+
+        <About />
 
         <Button label="Reload from machine" onClick={() => void refresh(true)} />
       </Body>

@@ -19,6 +19,11 @@ const TABS = [
 
 type Auth = "checking" | "in" | "out";
 
+/* Injected by vite.config.ts. Declared here rather than in a .d.ts so the
+ * constant and its declaration stay in each other's sight. */
+declare const __JOURNAL_VERSION__: string;
+const JOURNAL_VERSION = __JOURNAL_VERSION__;
+
 export function App() {
   const [auth, setAuth] = useState<Auth>("checking");
 
@@ -133,9 +138,16 @@ function Shell({ onOut }: { onOut: () => void }) {
               </a>
             );
           })}
+          {/* Which build you are looking at. In the header rather than tucked
+              into a settings page because the question it answers — "did my
+              deploy actually land?" — is asked from whatever page happens to be
+              open. See docs/08-releases.md. */}
+          <span className="ml-auto text-xs tabular-nums text-dim" title="journal build">
+            {JOURNAL_VERSION}
+          </span>
           <button
             onClick={() => void api.session.logout().then(onOut)}
-            className="ml-auto text-xs text-dim hover:text-text"
+            className="ml-3 text-xs text-dim hover:text-text"
           >
             sign out
           </button>

@@ -142,6 +142,8 @@ export async function ingestFile(input: IngestInput): Promise<UploadResult> {
         pulledAtSource,
         ended: parsed.meta.ended,
         netAt: parsed.meta.net_at,
+        appVersion: parsed.meta.app_version,
+        firmwareVersion: parsed.meta.firmware_version,
         durationS: parsed.meta.duration_s,
         deliveredG: parsed.meta.delivered_g,
         netG: parsed.meta.net_g,

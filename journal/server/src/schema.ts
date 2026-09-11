@@ -71,6 +71,13 @@ export const shots = pgTable(
     sampleCount: integer("sample_count").notNull(),
     truncated: boolean("truncated").notNull().default(false),
     sim: boolean("sim").notNull().default(false),
+    /* Which builds produced the shot. Columns rather than a corner of `config`
+     * because they are not settings — they say which implementation of the
+     * control law and of this very file format the numbers came out of, which
+     * is what makes two shots months apart safe to compare. Null on files
+     * written before the writer stamped itself. */
+    appVersion: text("app_version"),
+    firmwareVersion: text("firmware_version"),
     /* The config in force when the shot STARTED, captured by the writer on the
      * start edge rather than read at export time. Kept as jsonb rather than
      * columns: this build must not have an opinion about which config fields

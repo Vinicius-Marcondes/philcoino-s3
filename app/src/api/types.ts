@@ -341,6 +341,39 @@ export interface CooldownResponse {
   note?: string;
 }
 
+/** `GET /api/ota` — what is actually on this machine.
+ *
+ * Two halves that are flashed separately and therefore drift: the app image and
+ * the `web` SPIFFS partition. `./pc deploy --web-only` moves one and not the
+ * other, which is exactly the case this endpoint exists to make visible.
+ *
+ * Serialised by firmware/components/api/ota.c, not by json.c — so this type is
+ * one of TWO copies to keep in step (with docs/03-api.md), not the usual three.
+ */
+export interface OtaStatus {
+  /** Partition label the running image booted from — `ota_0` or `ota_1`. */
+  running: string;
+  /** Where the next upload would land. */
+  next: string;
+  /** OTA image state: `valid`, `pending_verify`, `aborted`, … */
+  state: string;
+  /** Always `philcoino`; the uploader refuses an image whose name differs. */
+  project: string;
+  /** `1.0.0+750b273`, or a bare git hash on a build that predates
+   *  firmware/version.txt. See docs/08-releases.md. */
+  version: string;
+  /** The ESP-IDF that built it, e.g. `v6.0.2`. */
+  idf: string;
+  /** Compile date and time, space-separated, from `esp_app_desc_t`. */
+  built: string;
+  slot_bytes: number;
+  web_bytes: number;
+  web_used: number;
+  /** False when the `web` partition holds no index.html — a firmware-only
+   *  flash on a fresh board. web_ui.c answers 503 in that state. */
+  web_ok: boolean;
+}
+
 export interface ApiError {
   error: string;
 }

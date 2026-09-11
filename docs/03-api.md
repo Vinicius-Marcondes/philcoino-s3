@@ -407,7 +407,7 @@ not cosmetic — see each below.
   "next": "ota_1",
   "state": "valid",
   "project": "philcoino",
-  "version": "478d88b",
+  "version": "1.0.0+750b273",
   "idf": "v6.0.2",
   "built": "Aug 22 2026 16:56:41",
   "slot_bytes": 3145728,
@@ -416,6 +416,15 @@ not cosmetic — see each below.
   "web_ok": true
 }
 ```
+
+`version` is the firmware's own version, from `firmware/version.txt`, with the commit it was
+built from appended — and `-dirty` after that when the tree had uncommitted changes, meaning the
+image corresponds to no commit at all. Builds from before this scheme report a bare git hash like
+`478d88b`. See [08-releases](08-releases.md).
+
+This is also the only endpoint that answers **what is on this machine**, which is why the client
+fetches it once on connect and shows it under Settings → About beside its own build. It is not
+polled: nothing here changes without a reboot.
 
 `state` is the running image's rollback status: `valid` once confirmed, `pending_verify` in the
 window between boot and confirmation, and `unknown` for an image flashed over serial, which has
@@ -636,7 +645,7 @@ The device advertises:
 
 - hostname `philcoino-s3` → resolvable as `philcoino-s3.local`
 - service `_http._tcp` on port 80
-- TXT records: `fw` (firmware version), `dev` (`philcoino-s3`)
+- TXT records: `fw` (firmware version, same string as `/api/ota`), `dev` (`philcoino-s3`)
 
 The client needs no discovery code and does not use this: the machine serves the page, so the
 browser already knows the host it loaded from. mDNS is for getting there in the first place —
@@ -657,5 +666,11 @@ Instead:
 - `firmware/components/api/json.c` — carries a comment pointing here
 - `app/src/api/types.ts` — carries a comment pointing here
 - This document is authoritative when they disagree
+
+**`GET /api/ota` is the exception, and it is two copies rather than three.** It is serialised in
+`firmware/components/api/ota.c` — not `json.c` — because it reports partition and image state that
+nothing else touches. Its TypeScript side is `OtaStatus` in `app/src/api/types.ts`. Changing it
+means editing `ota.c`, `types.ts` and this document; `json.c` is not involved and its absence from
+such a commit is not an oversight.
 
 If the contract grows past roughly twenty fields, revisit that decision.

@@ -12,6 +12,10 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="$here/firmware/web"
 
+# This script is run directly as often as it is run from `pc`, so it derives
+# its own version rather than relying on one being exported for it.
+. "$here/scripts/version.sh"
+
 # Must match the `web` partition size in firmware/partitions.csv. SPIFFS also
 # needs room for its own metadata, so the usable figure is a little under this.
 PARTITION_BYTES=$((2 * 1024 * 1024))
@@ -22,7 +26,11 @@ echo "==> building web bundle"
 # empty the directory itself, but it refuses to when outDir is outside its root.
 rm -rf "$out"
 mkdir -p "$out"
-( cd "$here/app" && bunx vite build --outDir "$out" --emptyOutDir )
+# The bundle is stamped with its own version at compile time — see the
+# `define` block in app/vite.config.ts. Without this the UI cannot say what
+# it is, and a stale browser cache against new firmware stays invisible.
+( cd "$here/app" && PHILCOINO_APP_VER="$(pc_version app)" \
+    bunx vite build --outDir "$out" --emptyOutDir )
 
 # Sourcemaps are off in vite.config.ts, but a config change would quietly add
 # megabytes of something no device can use.

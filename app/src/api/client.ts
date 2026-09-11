@@ -7,6 +7,7 @@ import type {
   ApiError,
   Config,
   CooldownResponse,
+  OtaStatus,
   PumpCalResult,
   SelectableMode,
   ShotStartResponse,
@@ -86,6 +87,11 @@ const post = <T>(host: string, path: string, body?: unknown, timeout?: number) =
 export const api = {
   state: (host: string) => request<Telemetry>(host, "/api/state"),
   config: (host: string) => request<Config>(host, "/api/config"),
+
+  /** What is flashed on the machine. Fetched once on connect, not polled: it
+   *  cannot change without a reboot, and the reconnect that follows refetches
+   *  it anyway. */
+  ota: (host: string) => request<OtaStatus>(host, "/api/ota"),
 
   /** Returns the config as actually stored — values are CLAMPED rather than
    *  rejected, so the response may differ from what was sent. Show what came

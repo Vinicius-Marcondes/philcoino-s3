@@ -56,6 +56,8 @@ like anything else.
 | [`04-app.md`](docs/04-app.md) | The web client — screens, connection handling, how it is built |
 | [`05-control.md`](docs/05-control.md) | PID, the swappable controller interface, temperature curves |
 | [`06-roadmap.md`](docs/06-roadmap.md) | Milestones |
+| [`07-journal.md`](docs/07-journal.md) | The shot journal — a separate stack that never talks to the machine |
+| [`08-releases.md`](docs/08-releases.md) | Versions, git tags and how a release is cut |
 
 ## Building
 
@@ -144,6 +146,20 @@ cmake -B build && cmake --build build && ctest --test-dir build --output-on-fail
 ```
 
 Native, no hardware, no ESP-IDF. Covers the config clamping rules and the boiler model.
+
+### Releases
+
+Three things ship separately and each carries its own version and tag prefix — `firmware-vX.Y.Z`,
+`app-vX.Y.Z`, `journal-vX.Y.Z`.
+
+```sh
+./pc release firmware 1.1.0    # bump, commit, tag. does NOT push
+./pc release all patch         # all three at once — one commit, three tags
+```
+
+Every build stamps itself with `<version>+<commit>`, plus `-dirty` when the tree had uncommitted
+changes. Read it back from Settings → About in the UI, from `GET /api/ota`, or off the boot log.
+[`docs/08-releases.md`](docs/08-releases.md) has the rest.
 
 ### On-device checks
 
