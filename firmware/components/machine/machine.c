@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "phal.h"
 #include "pressure_decode.h"
+#include "pressure_ramp.h"
 #include "pump_pressure.h"
 #include "hx711.h"
 #include "safety.h"
@@ -21,6 +22,14 @@
 #include "steam_fill.h"
 #include "temp_controller.h"
 #include "temp_pid.h"   /* pid_headroom_limit() — the pressure taper reuses it */
+
+/* config.h duplicates the curve enum as plain numbers, because store may not
+ * include a machine header. This is the seam where both are visible, so it is
+ * where they get checked. */
+_Static_assert(PHILCOINO_RAMP_CURVE_MAX == RAMP_CURVE_MAX,
+               "config.h curve ceiling has drifted from pressure_ramp.h");
+_Static_assert(PHILCOINO_RAMP_CURVE_DEFAULT == RAMP_LINEAR,
+               "config.h curve default has drifted from pressure_ramp.h");
 
 static const char *TAG = "machine";
 
@@ -140,6 +149,7 @@ typedef struct {
     uint8_t min_pct;
     uint8_t cap_pct;
     float   target_bar;     /* 0 == open loop, the off sentinel               */
+    float   flow_mls;       /* 0 == unrestricted; caps the loop's stroke rate  */
     float   offset_mv;
     float   scale_mv_bar;
     float   offset_bar;     /* applied after pressure conversion and filtering */
@@ -560,6 +570,12 @@ static void ctrl_task(void *arg)
      * apply_command() for an operator stop. Only this edge detector reports
      * them, so none can be missed and none reported twice. */
     shot_end_t     shot_reported = SHOT_END_NONE;
+
+    /* Where the current phase's pressure ramp starts from, and the phase it was
+     * captured for. Held here rather than in shot_state_t: it is a control-loop
+     * detail, and shot.c is the pure logic the host tests pin. */
+    shot_phase_t   ramp_phase     = SHOT_IDLE;
+    float          ramp_start_bar = 0.0f;
     /* Latched: survives the condition clearing, so it must persist across
      * iterations rather than being recomputed each pass. Cleared only by
      * MACHINE_CMD_CLEAR_FAULT. */
@@ -623,6 +639,7 @@ static void ctrl_task(void *arg)
         const int   pressure_mv  = s_pressure_mv;
         const float pressure_bar = s_pressure_bar;
         const float pump_flow    = s_pump_flow_mls;
+        const uint8_t applied_pct = s_pump_applied_pct;
         portEXIT_CRITICAL(&s_lock);
 
         /* The relaxed ceiling follows the BOILER, not the mode — a hot boiler
@@ -718,6 +735,7 @@ static void ctrl_task(void *arg)
          * returned from shot_update(), so the shot module needs no change at
          * all to gain pressure profiling. */
         float target_bar = 0.0f;
+        float flow_mls   = 0.0f;
         if (shot_active(&shot)) {
             if (mode == MACHINE_MODE_FAULT) {
                 shot_abort(&shot, SHOT_END_FAULT, now_ms);
@@ -729,11 +747,74 @@ static void ctrl_task(void *arg)
                  * switched off. No new mechanism, just the existing one asked a
                  * third question. */
                 switch (shot.phase) {
-                    case SHOT_PREINFUSION: target_bar = s_cfg.preinfusion_bar; break;
-                    case SHOT_SOAKING:     target_bar = s_cfg.soak_bar;        break;
-                    default:               target_bar = s_cfg.extract_bar;     break;
+                    case SHOT_PREINFUSION:
+                        target_bar = s_cfg.preinfusion_bar;
+                        flow_mls   = s_cfg.preinfusion_flow_mls;
+                        break;
+                    case SHOT_SOAKING:
+                        target_bar = s_cfg.soak_bar;
+                        flow_mls   = s_cfg.soak_flow_mls;
+                        break;
+                    default:
+                        target_bar = s_cfg.extract_bar;
+                        flow_mls   = s_cfg.extract_flow_mls;
+                        break;
+                }
+
+                /* ---- ramp the target into the phase ----------------------
+                 *
+                 * Only the two boundaries that step UPWARD get one. The soak
+                 * is a dwell, and ramping into a target of 0 is a slow spin-
+                 * down of a pump that should simply stop.
+                 *
+                 * Each ramp starts from the pressure that was actually in the
+                 * group when the phase began, not from zero — that is
+                 * upstream's Transition.start < 0 sentinel, resolved from
+                 * stateAtStart.pressure. It is what makes the soak-to-
+                 * extraction ramp continuous: by then the group has decayed to
+                 * somewhere near the preinfusion pressure, and ramping from 0
+                 * would command a drop before the climb.
+                 *
+                 * The two anchors are captured on the tick the phase is first
+                 * seen and held in ctrl_task locals rather than recomputed,
+                 * for the same reason shot.c latches extract_started_ms: config
+                 * can be PATCHed mid-shot, and a ramp whose origin moves under
+                 * it is a setpoint that jumps. */
+                const bool ramping_in = (shot.phase == SHOT_PREINFUSION)
+                                        || (shot.phase == SHOT_EXTRACTING);
+                if (shot.phase != ramp_phase) {
+                    ramp_phase   = shot.phase;
+                    ramp_start_bar = pressure_ok ? pressure_bar : 0.0f;
+                }
+                if (ramping_in && target_bar > 0.0f) {
+                    const float ramp_s = (shot.phase == SHOT_PREINFUSION)
+                                             ? s_cfg.preinfusion_ramp_s
+                                             : s_cfg.extract_ramp_s;
+                    /* Time in THIS phase. Both accessors already stop at the
+                     * ending and are latched against mid-shot config edits. */
+                    const uint32_t in_phase_ms =
+                        (shot.phase == SHOT_PREINFUSION)
+                            ? shot_preinfusion_ms(&shot, now_ms)
+                            : shot_extraction_ms(&shot, now_ms);
+
+                    /* Never ramp DOWN to the target. Starting above it — a
+                     * soak that held 6.5 bar into a 6.0 bar extraction — would
+                     * otherwise walk the setpoint slowly downward, which is
+                     * neither what a soft start means nor something the puck
+                     * cares about. Begin at the target instead. */
+                    const float from = (ramp_start_bar < target_bar)
+                                           ? ramp_start_bar : target_bar;
+
+                    target_bar = ramp_target(from, target_bar,
+                                             (float)in_phase_ms / 1000.0f,
+                                             ramp_s,
+                                             (pressure_curve_t)s_cfg.ramp_curve);
                 }
             }
+        } else {
+            /* Nothing running: forget the anchor so the next shot captures a
+             * fresh one rather than ramping from the last shot's group. */
+            ramp_phase = SHOT_IDLE;
         }
 
         /* Every ending is reported here, whatever ended it. apply_command()
@@ -855,6 +936,7 @@ static void ctrl_task(void *arg)
              * the pump toward it on the next tick, since closed loop ignores
              * cmd.pct entirely. */
             target_bar = 0.0f;
+            flow_mls   = 0.0f;
             /* Actively re-assert OFF on every pass rather than trusting the
              * duty to propagate. A fault handler that sets a flag and hopes
              * leaves the element in whatever state the last PID output put it
@@ -876,6 +958,7 @@ static void ctrl_task(void *arg)
         s_pump_cmd.min_pct      = (fill_pct > 0) ? 0 : s_cfg.pump_min_pct;
         s_pump_cmd.cap_pct      = s_cfg.pump_cap_pct;
         s_pump_cmd.target_bar   = target_bar;
+        s_pump_cmd.flow_mls     = flow_mls;
         s_pump_cmd.offset_mv    = s_cfg.pressure_offset_mv;
         s_pump_cmd.scale_mv_bar = s_cfg.pressure_scale_mv_bar;
         s_pump_cmd.offset_bar   = s_cfg.pressure_offset_bar;
@@ -914,7 +997,16 @@ static void ctrl_task(void *arg)
         s_snap.steam_raw_c    = steam_raw;
         s_snap.setpoint_c     = setpoint;
         s_snap.heater_duty    = duty;
-        s_snap.pump_pct       = pump_pct;
+        /* Both percentages, because under closed loop they are different
+         * numbers and only one of them describes the pump. pump_pct is what
+         * this tick COMMANDED — the phase's configured percentage, which is
+         * constant across a phase. pump_applied_pct is what pump_task actually
+         * drove after the control law, the min/cap window and the taper.
+         *
+         * Publishing only the first is how a shot that opened at full duty
+         * came back on the graph as a flat 55 %. */
+        s_snap.pump_pct         = pump_pct;
+        s_snap.pump_applied_pct = applied_pct;
         s_snap.weight_g       = weight;
         s_snap.flow_gs        = flow;
         s_snap.pressure_ok    = pressure_ok;
@@ -1079,6 +1171,11 @@ static void pump_task(void *arg)
             }
             cmd.pct        = 0;
             cmd.target_bar = 0.0f;
+            /* Zeroed for tidiness, not for safety: with no target the loop
+             * never runs and the restriction is never read. Leaving a stale
+             * one behind would still be a lie in a struct that says it
+             * describes the current command. */
+            cmd.flow_mls   = 0.0f;
         }
 
         if (cmd.flow_at_zero != model_flow_at_zero) {
@@ -1159,8 +1256,14 @@ static void pump_task(void *arg)
         uint8_t    pct;
 
         if (closed_loop) {
+            /* cmd.flow_mls, not 0. This argument was reserved and hard-coded
+             * off since the port landed, which left max_pct pinned at 1.0 —
+             * so a shot opening 6 bar below target took the control law's
+             * saturating branch and drove the pump flat out into a line that
+             * could not flow yet. See config.h for what it actually restricts
+             * below the shower spring. 0 still means unrestricted. */
             const float frac = pump_pct_for_pressure(&model, cmd.target_bar,
-                                                     0.0f, &sensor);
+                                                     cmd.flow_mls, &sensor);
             int p = (int)(frac * 100.0f + 0.5f);
 
             /* DEVIATION from Gaggiuino, forced by this pump: below min_pct the

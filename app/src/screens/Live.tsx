@@ -458,7 +458,17 @@ export function Live() {
             pct={(tel?.heater ?? 0) * 100}
             fill="bg-hot"
           />
-          <Bar label="pump" value={`${tel?.pump_pct ?? 0}%`} pct={tel?.pump_pct ?? 0} fill="bg-accent" />
+          {/* pump_applied_pct, not pump_pct. The latter is what the PHASE
+              commanded, which under pressure control sits flat at the
+              configured percentage while the loop modulates around it — a bar
+              that reads a steady 80 % through a shot the loop is actively
+              throttling is worse than no bar at all. */}
+          <Bar
+            label="pump"
+            value={`${tel?.pump_applied_pct ?? 0}%`}
+            pct={tel?.pump_applied_pct ?? 0}
+            fill="bg-accent"
+          />
           {/* null means the transducer is not reporting. Show that as "—"
               rather than 0 bar: a machine at rest also reads 0, and the two
               must not look the same. It is a state, not an error, so no

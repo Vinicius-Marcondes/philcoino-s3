@@ -180,6 +180,61 @@ function Toggle({
   );
 }
 
+/* A small segmented picker, for the one setting that is a choice rather than a
+ * number or a switch.
+ *
+ * Deliberately does NOT offer "instant" (curve 4), even though the firmware
+ * accepts it: a ramp duration of 0 already means step, so putting a second way
+ * to say the same thing on screen is two controls that can disagree. */
+function Choice({
+  label,
+  hint,
+  value,
+  options,
+  onChange,
+  editable = true,
+}: {
+  label: string;
+  hint?: string;
+  value: number | undefined;
+  options: { value: number; label: string }[];
+  onChange: (v: number) => void;
+  editable?: boolean;
+}) {
+  return (
+    <div>
+      <span className={cx("block text-[15px]", !editable && "text-dim")}>{label}</span>
+      {hint ? <span className="mt-0.5 block text-xs/[17px] text-dim">{hint}</span> : null}
+      <div className="mt-2 flex gap-1.5" role="group" aria-label={label}>
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={value === o.value}
+            disabled={!editable}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              "flex-1 rounded-lg px-2 py-1.5 text-[13px] transition-colors",
+              value === o.value ? "bg-accent text-white" : "bg-line",
+              !editable && "opacity-35",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* Gaggiuino's TransitionCurve numbering — see pressure_ramp.h. */
+const RAMP_CURVES = [
+  { value: 3, label: "linear" },
+  { value: 1, label: "ease in" },
+  { value: 2, label: "ease out" },
+  { value: 0, label: "s-curve" },
+];
+
 export function Settings() {
   const cfg = useMachine((x) => x.config);
   /* Two primitive selectors rather than the whole telemetry object, which is a
@@ -420,6 +475,54 @@ export function Settings() {
             suffix="bar"
           />
           <Field
+            label="Preinfusion ramp"
+            hint="Climb to the preinfusion target over this many seconds instead of stepping to it. 0 steps, which is what the machine did before this existed. Try 5."
+            value={cfg?.preinfusion_ramp_s}
+            onCommit={commit("preinfusion_ramp_s")}
+            editable={pressureOn && preinfusionOn}
+            suffix="s"
+          />
+          <Field
+            label="Extraction ramp"
+            hint="The same, into extraction. Starts from whatever pressure is left in the group after the soak, not from zero — so this one is usually already gentle and 0 is a fine answer."
+            value={cfg?.extract_ramp_s}
+            onCommit={commit("extract_ramp_s")}
+            editable={pressureOn}
+            suffix="s"
+          />
+          <Choice
+            label="Ramp shape"
+            hint="Linear climbs at a steady rate. Ease out front-loads it — Gaggiuino's choice, but theirs ramps a short distance from an already-pressurised soak, not the whole way up from atmosphere."
+            value={cfg?.ramp_curve}
+            options={RAMP_CURVES}
+            onChange={(v) => void patch({ ramp_curve: v })}
+            editable={pressureOn && (cfg?.preinfusion_ramp_s ?? 0) + (cfg?.extract_ramp_s ?? 0) > 0}
+          />
+          <Field
+            label="Preinfusion flow limit"
+            hint="Caps how fast the pump may push during preinfusion, in ml/s. 0 is no limit — and no limit is why a shot opens at full pump. Gaggiuino uses 3."
+            value={cfg?.preinfusion_flow_mls}
+            onCommit={commit("preinfusion_flow_mls")}
+            editable={pressureOn && preinfusionOn}
+            suffix="ml/s"
+          />
+          <Field
+            label="Extraction flow limit"
+            hint="The same, during extraction. Gaggiuino uses 3 here too. If holding the target gets sloppy, put this back to 0."
+            value={cfg?.extract_flow_mls}
+            onCommit={commit("extract_flow_mls")}
+            editable={pressureOn}
+            suffix="ml/s"
+          />
+          <Field
+            label="Soak flow limit"
+            hint="Only does anything with a soak target above 0, since a soak with the pump off has nothing to limit."
+            value={cfg?.soak_flow_mls}
+            onCommit={commit("soak_flow_mls")}
+            editable={pressureOn && preinfusionOn && (cfg?.soak_bar ?? 0) > 0}
+            suffix="ml/s"
+          />
+          <Field
             label="Flow per stroke"
             hint="The one per-pump number in the flow model, and the whole flow trace rides on it. The default is Gaggiuino's ULKA, not a measurement of yours — measure it below rather than typing one in."
             value={cfg?.pump_flow_at_zero}
@@ -530,7 +633,7 @@ export function Settings() {
           <h2 className="text-[17px] font-semibold">Pump</h2>
           <Field
             label="Minimum"
-            hint="Below this the ULKA buzzes without moving water."
+            hint="Below this the ULKA buzzes without moving water. Under pressure control anything under it rounds down to OFF, so a high minimum quietly defeats a ramp or a flow limit — both of those live at 10-30 %. Keep it low if you use either."
             value={cfg?.pump_min_pct}
             onCommit={commit("pump_min_pct")}
             suffix="%"

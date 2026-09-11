@@ -83,6 +83,12 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
   "preinfusion_bar": 3.0,
   "extract_bar": 9.0,
   "pump_flow_at_zero": 0.2225,
+  "preinfusion_flow_mls": 3.0,
+  "soak_flow_mls": 0.0,
+  "extract_flow_mls": 3.0,
+  "preinfusion_ramp_s": 5.0,
+  "extract_ramp_s": 0.0,
+  "ramp_curve": 3,
   "steam_fill_pct": 0,
   "steam_fill_on_bar": 1.5,
   "steam_fill_dose_s": 1.5,
@@ -98,7 +104,7 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | `brew_offset_c` | Subtracted from the raw bottom-sensor reading before anything sees it. **Signed, clamped to ±20** — a probe reading LOW needs a negative offset. |
 | `steam_offset_c` | Same, for the top sensor |
 | `pump_cap_pct` | Hard ceiling on pump power. **Read-only at 90** — writes are clamped. |
-| `pump_min_pct` | Below this the ULKA buzzes without moving water. **50** for this pump — the usable range is 50–90, not 0–90. Any non-zero request below it is raised to it; 0 means off. |
+| `pump_min_pct` | Below this the ULKA buzzes without moving water. **50** for this pump — the usable range is 50–90, not 0–90. Any non-zero request below it is raised to it; 0 means off. **Under pressure control it rounds DOWN to off instead**, and that interacts with the soft start: a ramp or a flow restriction lives at 10–30 %, so leaving this at 50 collapses either back to bang-bang. Lower it before tuning one. |
 | `preinfusion_pct` | Pump power during preinfusion |
 | `preinfusion_s` | Preinfusion duration. **0 means no preinfusion** — the shot starts extracting on the first tick, and the soak goes with it. |
 | `soak_s` | **The soak**: a dwell between preinfusion and extraction with the pump off, letting the water spread through the puck before pressure arrives. 0 removes the phase and restores the old two-phase shot. **Defaults to 4.** Clamped to 30 s — half of `preinfusion_s`'s range, because the no-progress guard is suspended for the soak's whole length and `SHOT_PROGRESS_MS` is 15 s. Turning preinfusion off takes the soak with it: a dwell with nothing to dwell after is just a delayed start against a dry puck. |
@@ -114,6 +120,9 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | `preinfusion_bar` | Target pressure during preinfusion. **0 means off** — that phase runs open-loop on `preinfusion_pct` instead. Sentinel rather than a flag, matching `preinfusion_s`. |
 | `soak_bar` | Target pressure during the soak. **0 — the default — means the pump is simply OFF for the duration**, which is the usual choice and the point of the phase. Above 0 it holds that pressure instead, keeping the puck loaded while it wets. Same sentinel and same cap as the two below. |
 | `extract_bar` | Target pressure during extraction. **0 means off** → `extract_pct`. **Both default to 0**: a machine gaining this firmware keeps pulling exactly the shots it pulled before until someone enables the loop. Capped at 10, which is where the overpressure taper begins. |
+| `preinfusion_flow_mls` / `soak_flow_mls` / `extract_flow_mls` | **Flow restriction per phase, ml/s** — Gaggiuino's `preinfusionPressureFlowTarget` and `tpProfilingFlowRestriction`, both **3.0** in their default profile. **0 means unrestricted, and 0 is the default.** This is what stops the pump slamming: unrestricted, the control law returns full duty whenever the target is more than ~3.75 bar away, which at the start of a shot it always is. **Note what it limits** — the flow is modelled from the stroke count and knows nothing about this machine's 5-bar shower spring, so below that spring it is a *stroke-rate* limit, not millilitres into the cup. Capped at 15, which is above anything this pump can deliver. See [05-control](05-control.md). |
+| `preinfusion_ramp_s` / `extract_ramp_s` | **Ramp the pressure target into that phase** over this many seconds instead of stepping to it. **0 = step, and 0 is the default** — the behaviour before this existed. Each ramp starts from the pressure actually in the group when the phase began, not from zero, which is what keeps the soak→extraction ramp continuous. Only these two boundaries ramp; the soak is a dwell. Capped at 15 s. |
+| `ramp_curve` | Ramp shape, Gaggiuino's `TransitionCurve` numbering: **0** ease-in-out, **1** ease-in, **2** ease-out, **3** linear, **4** instant. **Defaults to 3 (linear), not upstream's 2.** Theirs ramps into extraction from a pressurised soak across ~3 bar; the ramp that matters here is into preinfusion from atmosphere across more than 6, and over that distance ease-out front-loads the climb — the exact thing being calmed down. Out-of-range values are clamped back to 3 rather than silently behaving as ease-in-out. |
 | `pump_flow_at_zero` | Millilitres the pump delivers per stroke at 0 bar. **Per-pump, and the flow model is meaningless without it.** Ships as Gaggiuino's ULKA figure of 0.2225 — a placeholder, not a calibration. Range 0.210–0.310. |
 | `pressure_scale_mv_bar` | Millivolts at the ADC pin per bar. Nominally **145.03** — 4000 mV over 13.79 bar, halved by the divider. Trim it from the *measured* resistors: `290.06 × R2/(R1+R2)`. Neither constant needs a reference gauge. |
 | `steam_fill_pct` | **Steam water fill** — Gaggiuino's DreamSteam, see [05-control](05-control.md#steam-water-fill). Pump power for one injection while steaming. **0 means off, and 0 is the default.** Deliberately allowed *below* `pump_min_pct` and clamped only against `pump_cap_pct`: under cycle-skipping a low percentage is fewer full-energy strokes rather than weak ones, so 3 % is a real ~0.4 ml/s trickle. Upstream's value is 3. |
@@ -531,7 +540,8 @@ is purged when an eighteenth connects.
   "steam_raw_c": 118.4,
   "setpoint_c": 93.0,
   "heater": 0.42,
-  "pump_pct": 68,
+  "pump_pct": 80,
+  "pump_applied_pct": 68,
   "weight_g": 18.24,
   "flow_gs": 1.82,
   "pressure_bar": 8.97,
@@ -570,7 +580,8 @@ is purged when an eighteenth connects.
 | `steam_raw_c` | float | Top sensor, uncorrected |
 | `setpoint_c` | float | Active target for the current mode |
 | `heater` | float | Duty 0.0–1.0 |
-| `pump_pct` | int | Current pump power |
+| `pump_pct` | int | Pump power the current phase **commanded**. Flat across a phase; under pressure control it is *not* what the pump did. |
+| `pump_applied_pct` | int | Pump power actually applied, after the control law, the min/cap window and the overpressure taper. **This is the one to plot.** |
 | `weight_g` | float | Filtered scale reading |
 | `flow_gs` | float | Grams per second, derived |
 | `pressure_bar` | float \| null | Final pressure after the persisted signed `pressure_offset_bar` correction. It is the value used by pressure control, flow, taper and safety. **`null` when the transducer is not reporting** — disconnected, unpowered, or the divider has failed. Null rather than 0, because 0 bar is a legitimate reading on an idle machine and a numeric fallback could not be told apart from a working sensor at rest. A missing sensor is a **state, not a fault**: the machine keeps running open-loop and no banner is raised. |

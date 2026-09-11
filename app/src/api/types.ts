@@ -127,7 +127,15 @@ export interface Telemetry {
   setpoint_c: number;
   /** Duty, 0.0–1.0. */
   heater: number;
+  /** What the current phase COMMANDED. Under open loop this is also what the
+   *  pump got; under pressure control it is not — it sits at the phase's
+   *  configured percentage while the loop modulates freely around it. */
   pump_pct: number;
+  /** What the pump ACTUALLY got, after the control law, the min/cap window and
+   *  the overpressure taper. This is the one to plot: reading `pump_pct` and
+   *  believing it describes the pump is what made a full-duty shot start look
+   *  like a flat 55 % on the graph. */
+  pump_applied_pct: number;
 
   weight_g: number;
   /** Derived, and MEASURED AT ±40 % NOISE. Do not present it as precise. */
@@ -239,6 +247,42 @@ export interface Config {
    *  back to open loop — here, off — when the transducer is not reporting. */
   soak_s: number;
   soak_bar: number;
+
+  /** Flow restriction per phase, ml/s — Gaggiuino's
+   *  `preinfusionPressureFlowTarget` / `tpProfilingFlowRestriction`, both 3.0
+   *  in their default profile. ZERO MEANS UNRESTRICTED.
+   *
+   *  This is what stops the pump slamming at the start of a shot. Without it
+   *  the control law opens at full duty whenever the target is more than
+   *  ~3.75 bar away, which at the start of a shot it always is.
+   *
+   *  NOTE WHAT IT LIMITS. The flow is MODELLED from the stroke count and knows
+   *  nothing about this machine's 5-bar shower spring, so below that spring it
+   *  is really a stroke-rate limit rather than millilitres into the cup. Both
+   *  behaviours are wanted; do not read it as a delivery rate during
+   *  preinfusion. */
+  preinfusion_flow_mls: number;
+  soak_flow_mls: number;
+  extract_flow_mls: number;
+
+  /** Ramp the pressure target into the phase over this many seconds, instead
+   *  of stepping to it. 0 = step, which is the default and what the machine
+   *  did before this existed.
+   *
+   *  Each ramp begins at the pressure actually in the group when the phase
+   *  started, not at zero — which is what keeps the soak→extraction ramp
+   *  continuous. Only upward boundaries ramp; the soak is a dwell. */
+  preinfusion_ramp_s: number;
+  extract_ramp_s: number;
+
+  /** Ramp shape, Gaggiuino's `TransitionCurve` numbering:
+   *  0 ease-in-out, 1 ease-in, 2 ease-out, 3 linear, 4 instant.
+   *
+   *  Defaults to 3 (linear), NOT upstream's 2. Theirs ramps into extraction
+   *  from a pressurised soak across ~3 bar; the ramp that matters here is into
+   *  preinfusion from atmosphere across more than 6, and over that distance
+   *  ease-out front-loads the climb — the exact thing being calmed down. */
+  ramp_curve: number;
 
   /** Steam water fill — Gaggiuino's DreamSteam. While steaming, inject a
    *  trickle of water so a ~100 ml boiler does not run its level down.

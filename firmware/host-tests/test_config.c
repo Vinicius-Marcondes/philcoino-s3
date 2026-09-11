@@ -185,6 +185,76 @@ static void test_soak_bounds(void)
     CHECK_EQF(c.soak_bar, 0.0f);
 }
 
+static void test_soft_start_ships_off(void)
+{
+    philcoino_config_t c = defaults();
+
+    /* Every soft-start knob ships neutral, for the same reason the pressure
+     * targets do: a machine gaining this firmware must pull exactly the shots
+     * it pulled before until someone enables it. Zero restriction and zero
+     * ramp reproduce the old step behaviour bit for bit. */
+    CHECK_EQF(c.preinfusion_flow_mls, 0.0f);
+    CHECK_EQF(c.soak_flow_mls,        0.0f);
+    CHECK_EQF(c.extract_flow_mls,     0.0f);
+    CHECK_EQF(c.preinfusion_ramp_s,   0.0f);
+    CHECK_EQF(c.extract_ramp_s,       0.0f);
+
+    /* LINEAR, not upstream's EASE_OUT — see config.h for why the long ramp
+     * from atmosphere wants a constant slew rather than a front-loaded one. */
+    CHECK(c.ramp_curve == PHILCOINO_RAMP_CURVE_DEFAULT);
+}
+
+static void test_soft_start_bounds(void)
+{
+    philcoino_config_t c = defaults();
+
+    c.preinfusion_flow_mls = 999.0f;
+    c.soak_flow_mls        = 999.0f;
+    c.extract_flow_mls     = 999.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.preinfusion_flow_mls, PHILCOINO_FLOW_RESTRICT_MAX_MLS);
+    CHECK_EQF(c.soak_flow_mls,        PHILCOINO_FLOW_RESTRICT_MAX_MLS);
+    CHECK_EQF(c.extract_flow_mls,     PHILCOINO_FLOW_RESTRICT_MAX_MLS);
+
+    /* 0 STAYS 0, and here that matters more than anywhere else: 0 means
+     * UNRESTRICTED. Reading it as "restrict to no flow" — or clamping it up to
+     * some minimum — would stop the pump dead on a default config. */
+    c.preinfusion_flow_mls = 0.0f;
+    c.soak_flow_mls        = 0.0f;
+    c.extract_flow_mls     = 0.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.preinfusion_flow_mls, 0.0f);
+    CHECK_EQF(c.soak_flow_mls,        0.0f);
+    CHECK_EQF(c.extract_flow_mls,     0.0f);
+
+    /* A negative restriction reads as unrestricted to the control law, which
+     * is survivable but not what the field means. Clamp it to the sentinel. */
+    c.preinfusion_flow_mls = -5.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.preinfusion_flow_mls, 0.0f);
+
+    c.preinfusion_ramp_s = 999.0f;
+    c.extract_ramp_s     = -1.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.preinfusion_ramp_s, PHILCOINO_RAMP_S_MAX);
+    CHECK_EQF(c.extract_ramp_s,     0.0f);
+
+    /* An out-of-range curve would otherwise reach ramp_shape()'s default arm
+     * and quietly behave as EASE_IN_OUT while the API reported the bad value
+     * back. Pin it to a real enumerator instead. */
+    c.ramp_curve = 200;
+    config_clamp(&c);
+    CHECK(c.ramp_curve <= PHILCOINO_RAMP_CURVE_MAX);
+    CHECK(c.ramp_curve == PHILCOINO_RAMP_CURVE_DEFAULT);
+
+    /* Every legal curve survives untouched. */
+    for (uint8_t i = 0; i <= PHILCOINO_RAMP_CURVE_MAX; i++) {
+        c.ramp_curve = i;
+        config_clamp(&c);
+        CHECK(c.ramp_curve == i);
+    }
+}
+
 static void test_pressure_bar_offset(void)
 {
     philcoino_config_t c = defaults();
@@ -259,6 +329,15 @@ static void test_garbage_is_survivable(void)
     CHECK(c.pump_min_pct <= c.pump_cap_pct);
     CHECK(!isnan(c.soak_s) && c.soak_s >= 0.0f && c.soak_s <= 30.0f);
     CHECK(!isnan(c.soak_bar) && c.soak_bar <= PHILCOINO_TARGET_BAR_MAX);
+    /* A restriction of NaN would make max_pct NaN, and every comparison in
+     * the control law false — the pump would stop with no fault raised. */
+    CHECK(!isnan(c.preinfusion_flow_mls) && c.preinfusion_flow_mls >= 0.0f
+          && c.preinfusion_flow_mls <= PHILCOINO_FLOW_RESTRICT_MAX_MLS);
+    CHECK(!isnan(c.extract_flow_mls) && c.extract_flow_mls >= 0.0f
+          && c.extract_flow_mls <= PHILCOINO_FLOW_RESTRICT_MAX_MLS);
+    CHECK(!isnan(c.preinfusion_ramp_s) && c.preinfusion_ramp_s >= 0.0f
+          && c.preinfusion_ramp_s <= PHILCOINO_RAMP_S_MAX);
+    CHECK(c.ramp_curve <= PHILCOINO_RAMP_CURVE_MAX);
 }
 
 static void test_clamp_is_idempotent(void)
@@ -281,6 +360,8 @@ int main(void)
     test_setpoints_stay_below_cutoffs();
     test_offsets_allow_negative();
     test_soak_bounds();
+    test_soft_start_ships_off();
+    test_soft_start_bounds();
     test_pressure_bar_offset();
     test_steam_fill_ships_off();
     test_garbage_is_survivable();

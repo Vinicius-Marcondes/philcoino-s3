@@ -67,6 +67,13 @@ const configLines = (c: Config): string[] => [
   `preinfusion_pct=${c.preinfusion_pct} preinfusion_s=${c.preinfusion_s}` +
     ` preinfusion_bar=${c.preinfusion_bar.toFixed(1)}` +
     ` soak_s=${c.soak_s} soak_bar=${c.soak_bar.toFixed(1)}`,
+  /* The soft start. Without these, two files with the same targets and wildly
+   * different opening slopes look like the same shot pulled twice. */
+  `preinfusion_ramp_s=${c.preinfusion_ramp_s.toFixed(1)}` +
+    ` extract_ramp_s=${c.extract_ramp_s.toFixed(1)} ramp_curve=${c.ramp_curve}` +
+    ` preinfusion_flow_mls=${c.preinfusion_flow_mls.toFixed(1)}` +
+    ` soak_flow_mls=${c.soak_flow_mls.toFixed(1)}` +
+    ` extract_flow_mls=${c.extract_flow_mls.toFixed(1)}`,
   `extract_pct=${c.extract_pct} extract_bar=${c.extract_bar.toFixed(1)}` +
     ` pump_min_pct=${c.pump_min_pct} pump_cap_pct=${c.pump_cap_pct}` +
     ` pump_flow_at_zero=${c.pump_flow_at_zero}`,

@@ -78,7 +78,18 @@ typedef struct {
     float          steam_raw_c;
     float          setpoint_c;   /* active target, 0 when idle */
     float          heater_duty;  /* 0.0 .. 1.0 */
+    /* The COMMANDED percentage: whatever the current phase, cooldown or a
+     * manual command asked for. Under open loop this is also what the pump
+     * gets. */
     uint8_t        pump_pct;
+    /* What the pump ACTUALLY got, straight out of pump_task after the closed
+     * loop, the min/cap window and the overpressure taper.
+     *
+     * The two are unrelated under pressure control — pump_pct sits at the
+     * phase's configured percentage while the loop modulates freely around it.
+     * Reading pump_pct and believing it describes the pump is exactly the
+     * mistake that made a full-duty shot start invisible on the graph. */
+    uint8_t        pump_applied_pct;
 
     float          weight_g;
     float          flow_gs;

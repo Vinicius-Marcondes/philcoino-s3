@@ -169,6 +169,11 @@ reimplementation. Gaggiuino is licensed **CC BY-NC 4.0**: attribution required, 
 use only. The ported files are `firmware/components/machine/pump_pressure.{c,h}` and they
 carry the same notice.
 
+The pressure setpoint ramps are ported from the same project — their `mapRange()` and
+`TransitionCurve` in `lib/Common/utils.{h,cpp}`, and `Phase::getTarget()` in
+`lib/Common/profiling_phases.cpp`. `firmware/components/machine/pressure_ramp.{c,h}` carry the
+notice and record where the default curve deliberately differs from theirs.
+
 The steam water fill (M12) is ported from the same project — their **DreamSteam**, in
 `src/functional/just_do_coffee.cpp`. `firmware/components/machine/steam_fill.{c,h}` carry the
 notice too, and record the four places this machine forced a change.
