@@ -532,8 +532,6 @@ cmd_release() {
   for i in "${!tags[@]}"; do
     git rev-parse -q --verify "refs/tags/${tags[$i]}" >/dev/null \
       && die "tag ${tags[$i]} already exists"
-    [ "${olds[$i]}" = "${vers[$i]}" ] \
-      && die "${comps[$i]} is already ${vers[$i]} — nothing to release"
   done
 
   local branch; branch="$(git rev-parse --abbrev-ref HEAD)"
@@ -542,31 +540,51 @@ cmd_release() {
   # ---- what is about to happen, before it happens ----
   step "releasing"
   for i in "${!comps[@]}"; do
-    info "$(printf '%-9s %s -> %-8s %s' \
-      "${comps[$i]}" "${olds[$i]}" "${vers[$i]}" "${tags[$i]}")"
+    if [ "${olds[$i]}" = "${vers[$i]}" ]; then
+      info "$(printf '%-9s %-17s %s' "${comps[$i]}" "${vers[$i]} (first)" "${tags[$i]}")"
+    else
+      info "$(printf '%-9s %s -> %-8s %s' \
+        "${comps[$i]}" "${olds[$i]}" "${vers[$i]}" "${tags[$i]}")"
+    fi
   done
 
   # ---- write ----
+  #
+  # A component whose version file ALREADY holds the target is not an error: on a
+  # first release the number was written as the starting point and never tagged, so
+  # there is nothing to bump and the tag is the whole release. Only files that
+  # actually change are committed, and when none of them change there is no commit
+  # to make — an empty one would be a lie about what happened.
   local files=() subjects=""
   for i in "${!comps[@]}"; do
+    subjects="${subjects:+$subjects, }${comps[$i]} v${vers[$i]}"
+    [ "${olds[$i]}" = "${vers[$i]}" ] && continue
+
     case "${comps[$i]}" in
       firmware) printf '%s\n' "${vers[$i]}" > "$root/firmware/version.txt" ;;
       app)      bump_json "$root/app/package.json" "${vers[$i]}" ;;
       journal)  bump_json "$root/journal/package.json" "${vers[$i]}" ;;
     esac
     files+=("$(version_file "${comps[$i]}")")
-    subjects="${subjects:+$subjects, }${comps[$i]} v${vers[$i]}"
   done
 
-  git add -- "${files[@]}"
-  git commit -q -m "chore(release): $subjects"
+  if [ "${#files[@]}" -gt 0 ]; then
+    git add -- "${files[@]}"
+    git commit -q -m "chore(release): $subjects"
+  else
+    info "no version file changed — tagging $(git rev-parse --short HEAD) as it stands"
+  fi
   for i in "${!tags[@]}"; do
     git tag -a "${tags[$i]}" -m "${comps[$i]} v${vers[$i]}"
   done
 
   # ---- what to do next, printed rather than done ----
   printf '\n'
-  info "committed, and tagged: ${tags[*]}"
+  if [ "${#files[@]}" -gt 0 ]; then
+    info "committed, and tagged: ${tags[*]}"
+  else
+    info "tagged: ${tags[*]}"
+  fi
   printf '\n'
   info "not pushed. when it looks right:"
   printf '    git push --follow-tags\n'
@@ -575,7 +593,14 @@ cmd_release() {
       "${tags[$i]}" "${comps[$i]}" "${vers[$i]}"
   done
   printf '\n'
-  info "to undo before pushing:  git tag -d ${tags[*]} && git reset --hard HEAD~1"
+  # The undo line has to match what was actually done. Offering `reset --hard HEAD~1`
+  # after a tag-only release would throw away a real commit that this command never
+  # made — the most expensive possible way to be helpful.
+  if [ "${#files[@]}" -gt 0 ]; then
+    info "to undo before pushing:  git tag -d ${tags[*]} && git reset --hard HEAD~1"
+  else
+    info "to undo before pushing:  git tag -d ${tags[*]}"
+  fi
 }
 
 # X.Y.Z, nothing else. The +sha suffix is derived at build time, never typed.

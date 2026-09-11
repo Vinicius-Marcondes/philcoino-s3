@@ -101,6 +101,13 @@ currently is. It bumps the version file(s), commits, and tags — and refuses on
 tag that already exists, on a component named twice, on a version that is not `X.Y.Z`, and on a
 component that is already at the version asked for. It warns when you are not on `main`.
 
+**The first release of a component is a tag and nothing else.** Its version file already
+holds the starting number — that is what the table above means by "starts at" — so there
+is nothing to bump and no commit to make. `./pc release firmware 1.0.0` on an untagged
+firmware tags the commit as it stands and says so. An empty commit would be a lie about
+what happened, and refusing would make the first release impossible to cut with the tool
+built for it.
+
 **`all` with a bump level is the form that means something.** The three are deliberately not on
 the same number — the journal is at 0.x while the machine is at 1.x — so one literal version
 cannot serve all three, and `./pc release all 1.1.0` would flatten that difference rather than
