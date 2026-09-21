@@ -196,7 +196,6 @@ typedef struct {
             float    duty;         /* 0.0 .. 1.0 */
             uint32_t seconds;      /* clamped; 0 cancels */
         } manual;
-        recipe_t recipe;
         float          target_g;   /* shot target, in the cup */
     };
 } machine_cmd_t;
@@ -205,6 +204,20 @@ typedef struct {
  * config_store_init(). */
 esp_err_t machine_start(void);
 bool machine_get_recipe(recipe_t *out, uint32_t *sequence);
+
+/* Stage a recipe and queue MACHINE_CMD_RECIPE_START for it.
+ *
+ * A recipe_t is ~2.2 KB, and it used to ride in machine_cmd_t's union. That
+ * made EVERY command that size: the eight-deep command queue reserved ~18 KB of
+ * internal DRAM at boot for a payload one command in ten carries, and each
+ * mode, pump or tare post memcpy'd 2.2 KB to send eight bytes. The recipe
+ * travels through a single staging slot instead, so the queue item is back to a
+ * type and a scalar.
+ *
+ * Returns ESP_ERR_INVALID_STATE if a recipe is already staged and not yet
+ * consumed -- one start at a time is all the machine can run anyway -- and
+ * ESP_ERR_TIMEOUT if the queue is full. */
+esp_err_t machine_post_recipe(const recipe_t *r);
 
 /* Guarded copy of current state. Cheap, safe from any task or core. */
 void machine_get_snapshot(machine_snapshot_t *out);

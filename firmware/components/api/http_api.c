@@ -342,23 +342,29 @@ static esp_err_t post_recipe_prepare(httpd_req_t *req) {
     const machine_cmd_t cmd={.type=MACHINE_CMD_PREPARE,.target_g=(float)temp};
     return post_command(req,&cmd);
 }
-/* Recipes have their own bounded body allowance. They are queued by value:
- * the request's memory is released before any actuator can consume it. */
+/* Recipes have their own bounded body allowance. The recipe is copied into the
+ * machine's staging slot before this returns, so the request's memory is
+ * released before any actuator can consume it -- machine_post_recipe() carries
+ * the argument for why the payload no longer rides in the command itself. */
 static esp_err_t post_recipe_start(httpd_req_t *req) {
     if(req->content_len<=0 || req->content_len>=RECIPE_BODY_MAX)
         return send_error(req,HTTPD_400_BAD_REQUEST,"recipe body too large or empty");
     char *body=malloc(req->content_len+1);
-    machine_cmd_t *cmd=calloc(1,sizeof(*cmd));
-    if(!body || !cmd) { free(body); free(cmd); return send_status(req,HTTP_503_BUSY,"out of memory"); }
-    if(read_body(req,body,req->content_len+1)!=ESP_OK) {free(body);free(cmd);return ESP_FAIL;}
-    bool valid=json_recipe_parse(body,&cmd->recipe); free(body);
-    if(!valid) {free(cmd);return send_error(req,HTTPD_400_BAD_REQUEST,"invalid recipe version, steps or values");}
+    recipe_t *recipe=calloc(1,sizeof(*recipe));
+    if(!body || !recipe) { free(body); free(recipe); return send_status(req,HTTP_503_BUSY,"out of memory"); }
+    if(read_body(req,body,req->content_len+1)!=ESP_OK) {free(body);free(recipe);return ESP_FAIL;}
+    bool valid=json_recipe_parse(body,recipe); free(body);
+    if(!valid) {free(recipe);return send_error(req,HTTPD_400_BAD_REQUEST,"invalid recipe version, steps or values");}
     machine_snapshot_t state; machine_get_snapshot(&state);
     if(state.mode!=MACHINE_MODE_BREW || state.shot_active || !state.pressure_ok || !phal_scale_present()) {
-        free(cmd); return send_status(req,HTTP_409_CONFLICT,"recipe requires brew mode, pressure and scale, with no active shot");
+        free(recipe); return send_status(req,HTTP_409_CONFLICT,"recipe requires brew mode, pressure and scale, with no active shot");
     }
-    cmd->type=MACHINE_CMD_RECIPE_START;
-    esp_err_t err=post_command(req,cmd); free(cmd); return err;
+    esp_err_t err=machine_post_recipe(recipe); free(recipe);
+    if(err==ESP_ERR_INVALID_STATE)
+        return send_status(req,HTTP_409_CONFLICT,"a recipe start is already in flight");
+    if(err!=ESP_OK) return send_status(req,HTTP_503_BUSY,"machine busy");
+    httpd_resp_set_type(req,"application/json");
+    return httpd_resp_sendstr(req,"{\"ok\":true}");
 }
 
 static esp_err_t post_shot_start(httpd_req_t *req)
@@ -678,7 +684,14 @@ esp_err_t http_api_start(httpd_handle_t *out)
      * pattern when it ENDS IN an asterisk or question mark, and all of them are
      * literals, so they keep matching exactly as under the default matcher. */
     cfg.uri_match_fn = httpd_uri_match_wildcard;
-    cfg.stack_size = 12288; /* bounded recipe commands enlarge the by-value queue item */
+    /* Raised for the recipe routes. The original reason given -- the by-value
+     * queue item -- no longer applies, since the recipe now reaches the machine
+     * through a staging slot and the handler heap-allocates. What is left is
+     * cJSON's recursive descent over a body up to RECIPE_BODY_MAX, which has not
+     * been measured. NOT reduced on the strength of a stale comment: the cost of
+     * being wrong is an HTTP-task stack overflow. Measure with
+     * uxTaskGetStackHighWaterMark() under a 16-step POST before touching it. */
+    cfg.stack_size = 12288;
 
     httpd_handle_t server = NULL;
     const esp_err_t err = httpd_start(&server, &cfg);

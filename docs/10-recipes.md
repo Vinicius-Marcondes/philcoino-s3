@@ -138,6 +138,14 @@ shows this limitation; it never changes pump limits or calibration. Modelled flo
 flow, especially below the shower spring's opening pressure. Recipe heater feed-forward uses
 observed applied pump duty, because recipe commands have no open-loop percentage.
 
+The recipe reaches the control task through a single staging slot rather than inside the command
+union. A `recipe_t` is ~2.2 KB, and carrying it by value made every queue item that size — ~18 KB
+of internal DRAM reserved at boot, and a 2.2 KB memcpy to post an eight-byte mode change.
+`machine_post_recipe()` claims the slot, copies once, and queues a payload-free command; a second
+start while one is in flight answers 409. The execution copy is published under a seqlock rather
+than the control spinlock, because that spinlock is contended by the zero-cross ISR and the
+reader is a `GET /api/shot/recipe` the browser fires on the shot start edge.
+
 Host tests cover transitions, ramps, the pressure anchor floor, wraparound, filtered weight stop,
 sensor loss, progress windows, soak and timeout. Journal tests cover files, invalid input, matching and immutable
 snapshots. **Not yet run on hardware:** recipe tracking, pressure-cap handover, temperature

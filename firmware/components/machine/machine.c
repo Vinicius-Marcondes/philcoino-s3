@@ -136,18 +136,78 @@ static const char *TAG = "machine";
 static portMUX_TYPE       s_lock = portMUX_INITIALIZER_UNLOCKED;
 static machine_snapshot_t s_snap;
 static recipe_t s_execution;
+/* Seqlock over s_execution. Even means settled, odd means ctrl_task is mid-copy.
+ *
+ * The obvious guard was s_lock, and it was wrong for the same reason line ~1328
+ * computes fpc before taking it: the zero-cross ISR contends for that spinlock,
+ * and holding it across a ~560-word copy makes the ISR spin on the other core.
+ * The reader is an HTTP GET that chart.ts fires on the SHOT START EDGE, so it
+ * lands exactly while the pump is ramping. A seqlock takes the copy out of the
+ * critical section entirely: the writer brackets it with two one-line sections
+ * and the reader takes no lock at all.
+ *
+ * ctrl_task itself already reads s_execution unlocked on every tick through
+ * shot->recipe; the cross-core read was always the only hazard here. */
+static volatile uint32_t s_recipe_gen;
+/* The single staging slot machine_post_recipe() fills, drained by apply_command.
+ * See machine.h for why the recipe does not ride in the command union. */
+static recipe_t s_staged;
+static bool s_staged_full;
 static bool s_has_recipe;
 static uint32_t s_shot_sequence;
 static float s_prepared_brew_c;
 static float s_volume_ml;
 static bool s_recipe_sensor_lost; /* latched by the fast pump task until the next start */
 bool machine_get_recipe(recipe_t *out, uint32_t *sequence) {
+    /* Called from the HTTP task only, which is what makes the yield legal. The
+     * write window is a single copy once per shot start, so the first attempt
+     * wins in all but the one case that matters -- chart.ts fetches this ON the
+     * start edge -- and that case waits a tick rather than reporting the recipe
+     * missing. s_recipe_gen is volatile and the writer's critical sections are
+     * full barriers, so the two reads of it cannot be folded into one. */
+    for (int attempt = 0; attempt < 6; attempt++) {
+        if (attempt) vTaskDelay(1);
+        uint32_t before = s_recipe_gen;
+        if (before & 1u) continue;          /* mid-write */
+        /* The bracketing barriers are the other half of the seqlock. Volatile
+         * orders the two generation reads against each other but not against
+         * these plain ones, so without them the compiler is free to hoist the
+         * copy outside the window it is being checked against. */
+        __asm__ volatile("" ::: "memory");
+        bool present = s_has_recipe;
+        if (present) *out = s_execution;
+        *sequence = s_shot_sequence;
+        __asm__ volatile("" ::: "memory");
+        if (s_recipe_gen == before) return present;
+    }
+    /* Unreachable in practice, and 0 is a real sequence number, so do not invent
+     * one: take the word under the lock, which is what the lock is cheap for. */
     portENTER_CRITICAL(&s_lock);
-    bool present = s_has_recipe;
-    if (present) *out = s_execution;
     *sequence = s_shot_sequence;
     portEXIT_CRITICAL(&s_lock);
-    return present;
+    return false;
+}
+
+esp_err_t machine_post_recipe(const recipe_t *r) {
+    portENTER_CRITICAL(&s_lock);
+    bool taken = s_staged_full;
+    if (!taken) s_staged_full = true;
+    portEXIT_CRITICAL(&s_lock);
+    if (taken) return ESP_ERR_INVALID_STATE;
+
+    /* The claim above is what makes this copy safe outside the lock: no second
+     * poster can be here, and ctrl_task does not read the slot until the command
+     * it is about to queue arrives. */
+    s_staged = *r;
+
+    const machine_cmd_t cmd = { .type = MACHINE_CMD_RECIPE_START };
+    esp_err_t err = machine_post_command(&cmd);
+    if (err != ESP_OK) {
+        portENTER_CRITICAL(&s_lock);
+        s_staged_full = false;              /* nothing will drain it */
+        portEXIT_CRITICAL(&s_lock);
+    }
+    return err;
 }
 static float              s_heater_duty;      /* written by ctrl, read by heater */
 /* Stamped every time s_heater_duty is written. The heater task treats a stale
@@ -483,7 +543,19 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                 s_prepared_brew_c = cmd->target_g;
             break;
         case MACHINE_CMD_RECIPE_START:
-        case MACHINE_CMD_SHOT_START:
+        case MACHINE_CMD_SHOT_START: {
+            const bool is_recipe = cmd->type == MACHINE_CMD_RECIPE_START;
+            /* Drain the staging slot BEFORE any of the rejections below. Every
+             * path out of this case has to release it: a start refused with the
+             * slot still claimed would turn every later recipe into a silent
+             * ESP_ERR_INVALID_STATE with nothing to say why. */
+            bool staged_ok = false;
+            if (is_recipe) {
+                staged_ok = recipe_valid(&s_staged);
+                portENTER_CRITICAL(&s_lock);
+                s_staged_full = false;
+                portEXIT_CRITICAL(&s_lock);
+            }
             if (*mode != MACHINE_MODE_BREW) {
                 break;              /* the API rejects this; belt and braces */
             }
@@ -491,14 +563,23 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                 break;              /* already running — starting again would
                                        move the zero mid-pour */
             }
-            if (cmd->type == MACHINE_CMD_RECIPE_START &&
-                (!recipe_valid(&cmd->recipe) || !s_pressure_ok || !phal_scale_present())) break;
-            portENTER_CRITICAL(&s_lock);
-            s_has_recipe = cmd->type == MACHINE_CMD_RECIPE_START;
+            if (is_recipe && (!staged_ok || !s_pressure_ok || !phal_scale_present())) break;
+            if (is_recipe) {
+                /* Seqlock write. The copy itself is outside the lock; see
+                 * s_recipe_gen for why it may not be inside it. */
+                portENTER_CRITICAL(&s_lock);
+                s_recipe_gen++;                 /* odd — mid-write */
+                portEXIT_CRITICAL(&s_lock);
+                s_execution = s_staged;
+                portENTER_CRITICAL(&s_lock);
+                s_recipe_gen++;                 /* even — settled */
+            } else {
+                portENTER_CRITICAL(&s_lock);
+            }
+            s_has_recipe = is_recipe;
             s_shot_sequence++;
             s_recipe_sensor_lost = false;
             s_volume_ml = 0; /* bound float precision to one shot, not months of uptime */
-            if (s_has_recipe) s_execution = cmd->recipe;
             portEXIT_CRITICAL(&s_lock);
             if (s_has_recipe) s_prepared_brew_c = s_execution.brew_c;
             else s_prepared_brew_c = 0;
@@ -511,6 +592,7 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                      (double)shot_stop_at_g(shot, &s_cfg),
                      (double)brew_c, shot->temp_ok ? "" : "  (OFF TEMPERATURE)");
             break;
+        }
 
         case MACHINE_CMD_SHOT_STOP:
             if (shot_active(shot)) {
