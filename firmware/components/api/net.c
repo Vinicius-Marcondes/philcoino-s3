@@ -134,6 +134,20 @@ esp_err_t net_start(void)
         ESP_LOGW(TAG, "could not set tx power — running at the default");
     }
 
+    /* Power save OFF, and it has to be asked for. The docs long said this
+     * firmware avoided power save by never calling esp_wifi_set_ps() — but the
+     * IDF's station default is WIFI_PS_MIN_MODEM, so it was on all along. A
+     * ping to a board beside the router ran 35-116 ms, the radio sleeping
+     * between DTIM beacons. That is latency on every telemetry frame, and a
+     * slower drain of every send the httpd task blocks on. Costs tens of mA
+     * on a mains-powered machine. Not error-checked, like the tx power above:
+     * a radio that dozes still works. */
+    if (esp_wifi_set_ps(WIFI_PS_NONE) == ESP_OK) {
+        ESP_LOGI(TAG, "wifi power save off");
+    } else {
+        ESP_LOGW(TAG, "could not disable wifi power save");
+    }
+
     return start_mdns();
 }
 
