@@ -28,6 +28,7 @@ export function Recipes() {
     <h1 className="text-xl font-semibold">Recipes</h1>
     <p className="text-sm text-dim">Saved in this browser. Clearing site data removes recipes. Export files to keep a backup or store them in your journal.</p>
     {(message || library.error)&&<p role="alert" className="text-sm text-hot">{message || library.error}</p>}
+    {library.blocked&&<button className={button} onClick={()=>{if(confirm("Discard the unreadable recipe data stored in this browser? This cannot be undone."))library.discard();}}>Discard stored recipes</button>}
     <div className="flex flex-wrap gap-2">
       <button className={button} onClick={()=>setDraft(newRecipe())}>New recipe</button>
       <button className={button} onClick={()=>act(()=>downloadRecipes(library.recipes))}>Export library</button>
