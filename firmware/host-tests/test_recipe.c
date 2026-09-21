@@ -1,4 +1,5 @@
 #include "recipe.h"
+#include "pressure_ramp.h"
 #include "shot.h"
 #include "pump_pressure.h"
 #include <assert.h>
@@ -31,6 +32,20 @@ int main(void) {
     r.steps[0].start=-1;r.steps[0].target=9;recipe_reset(&run);
     recipe_tick(&run,&r,0,3,0,0,0);assert(recipe_target(&run,&r,0)==3);
     assert(fabsf(recipe_target(&run,&r,5000)-6)<0.001f);
+    /* A MEASURED pressure anchor may not land on machine.c's open-loop sentinel.
+     * pressure_offset_bar defaults to -1.0, so a group at rest reads negative
+     * and the anchor would otherwise be zero -- which disarms the pressure loop
+     * for the first ticks of the very ramp meant to soften the start. */
+    recipe_reset(&run);recipe_tick(&run,&r,0,-0.4f,0,0,0);
+    assert(run.anchor>=RAMP_MIN_BAR && recipe_target(&run,&r,0)>=RAMP_MIN_BAR);
+    /* The floor is a floor and nothing more: ramp_setpoint() would also clamp an
+     * anchor above the target down to it, turning this downward ramp into a step. */
+    r.steps[0].start=9;r.steps[0].target=3;recipe_reset(&run);
+    recipe_tick(&run,&r,0,0,0,0,0);assert(recipe_target(&run,&r,0)==9);
+    /* A flow step keeps a genuine zero -- flow_control arms the loop there. */
+    r=base();r.steps[0].mode=RECIPE_FLOW;r.steps[0].start=-1;r.steps[0].target=3;
+    r.steps[0].ramp_s=5;recipe_reset(&run);recipe_tick(&run,&r,0,0,0,0,0);
+    assert(run.anchor==0);
     r=base();r.count=2;r.steps[0].time_s=8;r.steps[0].pressure_above=6;
     r.steps[1]=(recipe_step_t){.name="Flow",.mode=RECIPE_FLOW,.target=2,.start=-1,.limit=9};
     assert(recipe_valid(&r));recipe_reset(&run);
@@ -44,6 +59,14 @@ int main(void) {
     philcoino_config_t cfg;config_set_defaults(&cfg);
     r=base();shot_state_t s=begin(&r,0);shot_update(&s,&cfg,0,0);
     s.recipe_sensor_ok=false;shot_update(&s,&cfg,250,0.01f);assert(s.ended==SHOT_END_SENSOR);
+    /* Aborting on the FIRST update never reaches recipe_tick, so entered_ms stays
+     * 0. machine.c reads `started` before publishing step_elapsed_ms, or a shot
+     * that ran no step at all reports milliseconds since boot. */
+    s=begin(&r,0);s.recipe_sensor_ok=false;shot_update(&s,&cfg,0,0);
+    assert(s.ended==SHOT_END_SENSOR && !s.recipe_run.started && s.recipe_run.entered_ms==0);
+    /* It latches: a finished recipe clears `entered` but must keep `started`, or
+     * the final step's duration blanks the moment the shot ends. */
+    s=begin(&r,0);shot_update(&s,&cfg,0,0);assert(s.recipe_run.started);
     r.steps[0].time_s=1;s=begin(&r,0);shot_update(&s,&cfg,0,0);shot_update(&s,&cfg,1000,0.01f);assert(s.ended==SHOT_END_RECIPE);
     r=base();s=begin(&r,0);shot_update(&s,&cfg,0,0);
     for(uint32_t t=250;t<=15000;t+=250)shot_update(&s,&cfg,t,(t/250)%2?0.01f:0);

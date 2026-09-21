@@ -29,7 +29,12 @@ typedef struct {
     uint8_t index;
     uint32_t entered_ms;
     float anchor, entry_volume;
-    bool entered, finished;
+    /* `entered` is per step and recipe_tick() clears it on every transition, so
+     * it says nothing about whether a step ever ran. `started` latches on the
+     * first entry and is cleared only by recipe_reset(): without it, a shot that
+     * aborts before its first tick leaves entered_ms at 0 and machine.c
+     * publishes milliseconds-since-boot as the step's elapsed time. */
+    bool entered, started, finished;
 } recipe_run_t;
 bool recipe_json_bounded(const char *body);
 bool recipe_valid(const recipe_t *r);

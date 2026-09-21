@@ -59,8 +59,27 @@ void recipe_tick(recipe_run_t *run,const recipe_t *r,uint32_t now,
     while (run->index<r->count) {
         const recipe_step_t *s=&r->steps[run->index];
         if (!run->entered) {
-            run->entered=true; run->entered_ms=now; run->entry_volume=volume;
+            run->entered=true; run->started=true; run->entered_ms=now; run->entry_volume=volume;
             run->anchor=s->start>=0 ? s->start : fmaxf(0,s->mode==RECIPE_FLOW ? flow:pressure);
+            /* A PRESSURE anchor of 0 is machine.c's open-loop sentinel, so a ramp
+             * that starts there disarms the very loop it exists to soften: the
+             * pump reverts to the open-loop percentage for the first ticks and an
+             * ease-in curve holds it near zero for much of the ramp.
+             * pressure_ramp.h records this firing on a machine with stock
+             * calibration, and it reaches here the same way -- pressure_offset_bar
+             * defaults to -1.0, a group at rest reads negative, and the fmaxf()
+             * above lands exactly on zero.
+             *
+             * Flooring the anchor rather than calling ramp_setpoint() is
+             * deliberate. That function also clamps an anchor ABOVE the target
+             * down to the target, which is right for a soft start and wrong here:
+             * a recipe step ramping 9 bar down to 4 would begin at 4 and the ramp
+             * would vanish. Only the floor is wanted.
+             *
+             * A target of 0 still means off and is left alone, and flow steps keep
+             * a genuine zero -- flow_control arms the loop independently of this. */
+            if (s->mode==RECIPE_PRESSURE && s->target>0 && run->anchor<RAMP_MIN_BAR)
+                run->anchor=RAMP_MIN_BAR;
         }
         bool done=(s->time_s>0 && (uint32_t)(now-run->entered_ms)>=s->time_s*1000) ||
             (s->weight_g>0 && weight>s->weight_g) ||

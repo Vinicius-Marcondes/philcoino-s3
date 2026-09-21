@@ -1103,7 +1103,13 @@ static void ctrl_task(void *arg)
             memcpy(s_snap.step_name, shot.recipe->steps[i].name, RECIPE_TEXT);
             s_snap.step_index = i;
             s_snap.recipe_mode = shot.recipe->steps[i].mode;
-            s_snap.step_elapsed_ms = (shot_active(&shot) ? now_ms : shot.ended_ms) - shot.recipe_run.entered_ms;
+            /* Only once a step has actually been entered. A shot that aborts on
+             * its first update -- a sensor dropping between the handler's check
+             * and the first control tick -- never reaches recipe_tick(), which
+             * leaves entered_ms at 0 and makes this milliseconds since boot. */
+            s_snap.step_elapsed_ms = shot.recipe_run.started
+                ? (shot_active(&shot) ? now_ms : shot.ended_ms) - shot.recipe_run.entered_ms
+                : 0;
         }
         s_snap.shot_active     = shot_active(&shot);
         /* Gated on SHOT_IDLE, not on shot_active(), so the three clocks survive

@@ -115,7 +115,15 @@ The executor and flow law follow Gaggiuino `release/stm32-blackpill`, specifical
 `lib/Common/profiling_phases.{h,cpp}` and `src/peripherals/pump.cpp` (CC BY-NC 4.0).
 Our bounded C array replaces their vector; an iterative transition loop replaces recursion.
 We retain our filtered weight, drip allowance and 60 s ceiling. Explicit zero ramp starts are
-supported, rather than upstream's nonpositive-start sentinel. Pressure/flow recipe execution
+supported, rather than upstream's nonpositive-start sentinel — `start: 0` and `start: null`
+stay distinguishable, but a **pressure** step's anchor is floored at `RAMP_MIN_BAR` (0.05 bar),
+measured or explicit. Zero is `machine.c`'s open-loop sentinel, so an anchor there disarms the
+pressure loop for the first ticks of the very ramp that exists to soften the start, and with the
+stock `pressure_offset_bar` of −1.0 a group at rest reads negative and lands on it every time.
+0.05 bar is far below anything the group resolves, so the floor costs nothing physically. Only
+the floor is applied, not `ramp_setpoint()`'s upward clamp: a recipe step must be able to ramp
+down, and that clamp would turn 9 → 4 bar into a step at 4. Flow steps keep a genuine zero.
+Pressure/flow recipe execution
 requires pressure and scale feedback; sensor loss ends the recipe, unlike legacy open-loop
 fallback. Pump task cuts output on pressure loss and latches even a one-tick dropout until the slower
 shot task reports it. Recovery cannot silently resume a recipe.
@@ -130,8 +138,8 @@ shows this limitation; it never changes pump limits or calibration. Modelled flo
 flow, especially below the shower spring's opening pressure. Recipe heater feed-forward uses
 observed applied pump duty, because recipe commands have no open-loop percentage.
 
-Host tests cover transitions, ramps, wraparound, filtered weight stop, sensor loss, progress
-windows, soak and timeout. Journal tests cover files, invalid input, matching and immutable
+Host tests cover transitions, ramps, the pressure anchor floor, wraparound, filtered weight stop,
+sensor loss, progress windows, soak and timeout. Journal tests cover files, invalid input, matching and immutable
 snapshots. **Not yet run on hardware:** recipe tracking, pressure-cap handover, temperature
 recovery, and low-flow performance require supervised commissioning. Firmware and web builds
 are separate deployment artifacts; install both together when enabling recipes.
