@@ -624,6 +624,22 @@ esp_err_t http_api_start(httpd_handle_t *out)
      * live view. See the note in sdkconfig.defaults. */
     cfg.max_open_sockets = 20;
     cfg.lru_purge_enable = true;
+    /* Every send() runs in the one task that also accepts connections, so
+     * this is how long a single client that has stopped reading can freeze the
+     * whole server. The IDF default of 5 s, paid once per telemetry frame to a
+     * phone that had slept with the page open, is what left the board
+     * answering ping and refusing every browser (see ws_telemetry.c). 2 s is
+     * still an age for a SPIFFS chunk to a healthy client beside the router. */
+    cfg.send_wait_timeout = 2;
+    /* Off by default. Without it, a peer that vanishes while its socket is
+     * idle — nothing unacknowledged, so no retransmit timer — holds its session
+     * and its lwIP control block indefinitely. 5 s idle, then 3 probes 5 s
+     * apart: a dead client is reaped in about 20 s. lwIP compiles keepalive in
+     * unconditionally (LWIP_TCP_KEEPALIVE in the port's lwipopts.h). */
+    cfg.keep_alive_enable   = true;
+    cfg.keep_alive_idle     = 5;
+    cfg.keep_alive_interval = 5;
+    cfg.keep_alive_count    = 3;
     /* Routes above, plus the three /api/ota routes from ota_register(), /ws
      * from ws_telemetry_start() and the catch-all from web_ui_start(). Five of
      * the eight spare slots are used; httpd_register_uri_handler() returns

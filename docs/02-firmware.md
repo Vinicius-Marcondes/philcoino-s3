@@ -131,6 +131,34 @@ if (httpd_get_client_list(server, &n, fds) == ESP_OK) {
 `max_open_sockets` defaults to 7, but **3 are reserved internally** — that is 4 real clients.
 Set `lru_purge_enable = true` so a stale connection is dropped rather than a new one refused.
 
+### One client must never be able to stall the server
+
+A frame sent that way is a **blocking `send()` inside the only task that accepts connections**.
+A client that stops reading — a phone that slept, or left the Wi-Fi, with the page open —
+fills its TCP window in about a second, and from then on each send waits out the whole
+`send_wait_timeout`. The original code queued a frame per client every 100 ms regardless and
+ignored the result. Jobs arrived at 10/s and drained at one per 5 s. The httpd task never got
+back to `accept()`, and the board **answered ping but refused every browser** while the heater
+carried on regulating, until lwIP gave up retransmitting minutes later. It looked like a network
+fault and it was not.
+
+`ws_telemetry.c` now holds three rules:
+
+- **At most one frame in flight per client.** A client still holding the last frame misses this
+  one. The UI already tolerates gaps, since `t` is monotonic.
+- **A failed send drops the client.** The work item marks it, and the telemetry task calls
+  `httpd_sess_trigger_close()` on the next tick.
+- **Never queue work from inside a work item.** `httpd_sess_trigger_close()` goes through
+  `httpd_queue_work()`, and under `CONFIG_HTTPD_QUEUE_WORK_BLOCKING` that takes one of
+  `CONFIG_LWIP_UDP_RECVMBOX_SIZE` (6) semaphore tokens, handed back only after a work item has
+  *run*. A running work item still holds its own token, so calling it from there deadlocks the
+  httpd task against itself as soon as the telemetry task holds the rest. This is why the close
+  happens in the telemetry task and not in the work item that noticed the failure.
+
+`http_api_start()` backs this up: `send_wait_timeout = 2` bounds the worst single stall, and
+TCP keepalive (5 s idle, 3 probes 5 s apart) reaps a peer that vanished while idle, which no
+retransmit timer would ever notice.
+
 ### The socket pool has to allow for a browser
 
 We run `CONFIG_LWIP_MAX_SOCKETS=24` and `max_open_sockets = 20`, giving 17 real clients. That
@@ -151,6 +179,13 @@ other. **Do not shrink this pool on the grounds that the native app is gone.**
 `lru_purge_enable` is still the right setting; it just needs enough headroom that the thing it
 purges is genuinely stale. Note the ceiling: `max_open_sockets` may not exceed
 `CONFIG_LWIP_MAX_SOCKETS - 3`, and `httpd_start()` rejects the whole config if it does.
+
+**Each socket also needs a TCP control block, from a different pool.** `CONFIG_LWIP_MAX_ACTIVE_TCP`
+defaults to 16, below the 20 sessions httpd allows. Past 16, lwIP drops an incoming SYN with no
+reset: it reclaims only TIME_WAIT, LAST_ACK and CLOSING blocks, never an equal-priority live one.
+httpd's LRU purge counts to 20, so it never fires. We run it at 24, equal to
+`CONFIG_LWIP_MAX_SOCKETS`. Keep it there or above. An existing `sdkconfig` sets the old value
+explicitly, so change it in place, not only in `sdkconfig.defaults`.
 
 ### Serving the web UI from the same server
 
@@ -256,9 +291,12 @@ The driver quantises to the levels the PHY actually supports, so `net.c` logs th
 than assuming the request took. Raise `WIFI_TX_POWER_QDBM` if the machine is ever moved away from
 the router.
 
-**Not** paired with `esp_wifi_set_ps()`. Power-save parks the radio between beacons, and this
-machine pushes live telemetry over a WebSocket — that trades milliwatts for latency and dropped
-frames on the one thing the UI exists to show.
+Power save is **explicitly off**: `net_start()` calls `esp_wifi_set_ps(WIFI_PS_NONE)`. Power-save
+parks the radio between beacons, and this machine pushes live telemetry over a WebSocket, which
+trades milliwatts for latency and dropped frames on the one thing the UI exists to show. It has
+to be *asked for*. This section used to say it was avoided by never calling `esp_wifi_set_ps()`,
+but the IDF's station default is `WIFI_PS_MIN_MODEM`, so power save was on all along. Pings to a
+board beside the router ran 35–116 ms.
 
 Leave `CONFIG_ESPTOOLPY_OCT_FLASH` **unset** — the N16R8 is quad flash with octal PSRAM. Seeing
 `dio` in the generated image header on the S3 is expected even when QIO is selected; the S3
