@@ -37,4 +37,10 @@ test("bad recipe requests return 400 without changing the library",async()=>{
   expect((await post({...recipe,version:7})).status).toBe(400);
   expect((await post({...recipe,brew_c:130})).status).toBe(400);
   expect((await recipeRoutes.request("/invalid",{method:"DELETE"})).status).toBe(400);
+  /* 36 characters from the id's alphabet but not a uuid. The old pattern let
+   * this through to Postgres, which raised and turned the 400 into a 500. */
+  expect((await recipeRoutes.request(`/${"-".repeat(36)}`,{method:"DELETE"})).status).toBe(400);
+  expect((await recipeRoutes.request(`/${"a".repeat(36)}`,{method:"DELETE"})).status).toBe(400);
+  /* A well-formed uuid that is not in the library is a 404, not a 400. */
+  expect((await recipeRoutes.request("/00000000-0000-4000-8000-000000000000",{method:"DELETE"})).status).toBe(404);
 });

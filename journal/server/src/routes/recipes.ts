@@ -27,7 +27,11 @@ recipeRoutes.post("/", async c => {
 });
 recipeRoutes.delete("/:id",async c=>{
   const id=c.req.param("id");
-  if(!/^[0-9a-f-]{36}$/i.test(id))return c.json({error:"Invalid recipe id"},400);
+  /* A real UUID shape, not 36 characters drawn from the alphabet: the old
+   * pattern accepted 36 hyphens, Postgres raised "invalid input syntax for type
+   * uuid", and the 400 this line exists to return came back as an unhandled 500. */
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+    return c.json({error:"Invalid recipe id"},400);
   const gone=await db.delete(recipes).where(eq(recipes.id,id)).returning({id:recipes.id});
   return gone.length?c.json({ok:true}):c.json({error:"No such recipe"},404);
 });
