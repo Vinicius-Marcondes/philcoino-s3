@@ -7,6 +7,9 @@ the local library. Export files to retain it or import them into the journal's P
 ## Editing and execution
 
 The Recipes tab creates, duplicates, edits, reorders, imports, exports and deletes recipes.
+The editor draws the recipe as a graph — target pressure and target pump flow against time,
+limits dotted, one band per step — redrawn as edits settle, and the journal draws the same graph
+on its library and on each shot's executed recipe. See "The recipe graph" below.
 Live selects one; Machine settings selects the existing fixed profile. Selecting a recipe while
 in brew mode prepares its temperature. When selected outside brew mode, use Prepare after
 entering brew. Starting always submits the complete saved recipe and applies its temperature.
@@ -21,17 +24,21 @@ Targets can rise or fall from an explicit start or the measured value on entry. 
 Gaggiuino's numbering: 0 ease-in-out, 1 ease-in, 2 ease-out, 3 linear, 4 instant. Zero ramp time
 is instant. Ramps hold their final target until a transition condition fires.
 
-Conditions are OR: the first satisfied condition advances the step. Time is step-relative;
-weight is cumulative disturbance-filtered delivered grams; volume is modelled pump volume
-since step entry. Pressure/flow thresholds use smoothed readings, strictly above/below.
-Time and volume use greater-than-or-equal. Zero disables a condition. Intermediate steps need
-at least one condition; the final step may have none and then holds until target yield.
+Conditions are OR: the first satisfied condition advances the step. Time is step-relative.
+Two conditions read the scale, both in disturbance-filtered delivered grams: `weight_g` counts
+from the start of the shot, `step_weight_g` from entry to this step. Volume is modelled pump
+volume since step entry. Pressure/flow thresholds use smoothed readings, strictly above/below;
+the flow ones are **modelled pump flow**, not what reaches the cup. Both weights are strictly
+greater-than; time and volume use greater-than-or-equal. Zero disables a condition.
+Intermediate steps need at least one condition; the final step may have none and then holds
+until target yield. The editor groups the conditions by what they measure — scale, time,
+pressure, pump — because one flat grid put cup grams next to pump millilitres.
 
 The shot ends at target yield (with the existing drip allowance) or final-step completion.
 The latter reports `recipe_complete`, a normal ending. Existing timeout, scale-stall,
 no-progress, manual stop and fault endings remain. The 60 s ceiling is not editable.
 
-## File contract, version 1
+## File contract, versions 1 and 2
 
 One UTF-8 JSON object per recipe, below 16 KiB encoded. All fields below are required; absent
 conditions are represented by zero. Numeric recipe values are normalized to three decimal
@@ -68,6 +75,21 @@ Names and ids allow 63 UTF-8 bytes, notes 255; NUL is forbidden.
   }]
 }
 ```
+
+**Version 2** differs in one key: a step's `until` may carry `step_weight_g` (0–200 g, above
+zero). There is exactly one spelling of each recipe, because the journal matches shots to
+recipes by a hash of the content and two spellings of one recipe would hash apart:
+
+- version 1 never carries `step_weight_g`; a v1 file that does is rejected;
+- version 2 carries it only on steps where it is nonzero — an explicit `0` is rejected — and at
+  least one step must carry it; a v2 with none is rejected;
+- writers pick the version from the content: the app's editor, `json_recipe()` on the machine.
+
+Adding the key to every file instead would have re-hashed every recipe already stored and cut
+every recorded shot off from its library entry. This way a v1 file hashes exactly as it always
+did, and a build that predates step weight **rejects** a recipe using it rather than silently
+running it without the condition. The library wrapper stays `philcoino.recipes` version 1; it
+may hold recipes of either version.
 
 `start: null` means measured at entry. Temperatures span 20–100 °C, yield 0.1–200 g,
 pressure targets/limits/thresholds 0–10 bar, flow values 0–15 ml/s, time/ramp 0–60 s, and
@@ -146,8 +168,49 @@ start while one is in flight answers 409. The execution copy is published under 
 than the control spinlock, because that spinlock is contended by the zero-cross ISR and the
 reader is a `GET /api/shot/recipe` the browser fires on the shot start edge.
 
-Host tests cover transitions, ramps, the pressure anchor floor, wraparound, filtered weight stop,
-sensor loss, progress windows, soak and timeout. Journal tests cover files, invalid input, matching and immutable
-snapshots. **Not yet run on hardware:** recipe tracking, pressure-cap handover, temperature
-recovery, and low-flow performance require supervised commissioning. Firmware and web builds
-are separate deployment artifacts; install both together when enabling recipes.
+## The recipe graph
+
+`recipePreview.ts` turns a recipe into the curve it asks for; the app and the journal each keep
+a copy (the journal may not import `app/src`), and the journal's carries the tests. It is the
+plan, not a prediction of the shot:
+
+- a step that ends on **time alone** is drawn to scale;
+- any other step ends on something the puck decides — grams, bar, pump flow, pumped volume —
+  so it gets a nominal width (4 s, or its ramp if longer; 8 s for a final step holding to
+  target yield), is **hatched**, and its duration is prefixed `≈`. Drawing it as if timed
+  would promise a shot the machine never runs;
+- a measured start (`start: null`) is drawn from the previous step's target, as if it had
+  been met. The machine reads the real value, floored as described below for pressure;
+- soak draws no target at all — the pump is off, and a line at zero would read as a command;
+- ramps use a TypeScript port of `pressure_ramp.c`, curve numbering and exponent included.
+
+## Compared with upstream
+
+Reviewed against `release/stm32-blackpill` `profiling_phases.{h,cpp}` and the profile builder in
+`gaggiuino.ino`. At parity: pressure and flow phases (plus our explicit soak), the five curves,
+the restriction (`limit`), every per-phase stop condition — time, weight, pressure above/below,
+pump flow above/below, water pumped in phase — OR semantics and chained transitions.
+
+- **Profile graph.** Upstream's web UI previews a profile; so do we now.
+- **Step weight** is ours, not upstream's: their per-phase `weight` is shot-cumulative only.
+- **Scale flow is not a condition in either.** `PhaseStopConditions::isReached()` computes a
+  `flow` from `smoothedWeightFlow` and never uses it; their flow thresholds read pump flow, as
+  ours do. Nothing is missing here, and nothing was added.
+- **Global weight stop.** Upstream predicts the stop with `predictTargerAchieved()` — stop when
+  the current weight flow would reach target within 0.5 s. We keep the tuned `stop_lead_g` drip
+  allowance. Switching is a change to the yield stop, and it needs its own hardware session.
+- **Global `waterPumped` cap** is not ported. The 60 s ceiling and the no-progress window
+  already end the runaway it guards against.
+- **Builder presets** — basket prefill (7 ml/s until above 0.1 bar), soak that keeps a pressure
+  or a flow, the automatic ramp phase — are not separate features here, because each one is
+  expressible as recipe steps: a flow step with `pressure_above: 0.1`, a pressure or flow step
+  in place of a pump-off soak, and a step with a ramp.
+
+Host tests cover transitions, ramps, the pressure anchor floor, wraparound, filtered weight
+stop, step weight (counted from entry, re-captured on chained transitions), sensor loss,
+progress windows, soak and timeout. Journal tests cover files, invalid input, matching,
+immutable snapshots, the one-spelling rule for versions 1 and 2, and the graph's timing and
+ramps. **Not yet run on hardware:** recipe tracking, step-weight transitions on a real pull,
+pressure-cap handover, temperature recovery, and low-flow performance require supervised
+commissioning. Firmware and web builds are separate deployment artifacts; install both together
+when enabling recipes.

@@ -342,7 +342,7 @@ bool json_recipe_parse(const char *body,recipe_t *r) {
     memset(r,0,sizeof(*r));
     char format[32]; float version=0, extraction=0;
     bool ok=recipe_string(o,"format",format,sizeof(format)) && !strcmp(format,"philcoino.recipe") &&
-        recipe_number(o,"version",&version) && version==1 &&
+        recipe_number(o,"version",&version) && (version==1 || version==2) &&
         recipe_string(o,"id",r->id,sizeof(r->id)) && recipe_string(o,"name",r->name,sizeof(r->name)) &&
         recipe_string(o,"notes",r->notes,sizeof(r->notes)) && recipe_number(o,"brew_c",&r->brew_c) &&
         recipe_number(o,"target_g",&r->target_g) && recipe_number(o,"extraction_step",&extraction) &&
@@ -352,6 +352,7 @@ bool json_recipe_parse(const char *body,recipe_t *r) {
     int count=cJSON_GetArraySize(steps);
     ok=ok && cJSON_IsArray(steps) && count>0 && count<=RECIPE_MAX_STEPS;
     if (ok) r->count=count;
+    bool step_weight_seen=false;
     for(int i=0;ok && i<count;i++) {
         cJSON *v=cJSON_GetArrayItem(steps,i); recipe_step_t *s=&r->steps[i];
         char mode[16]; float curve=0;
@@ -373,7 +374,18 @@ bool json_recipe_parse(const char *body,recipe_t *r) {
         READ_UNTIL(time_s); READ_UNTIL(weight_g); READ_UNTIL(pressure_above); READ_UNTIL(pressure_below);
         READ_UNTIL(flow_above); READ_UNTIL(flow_below); READ_UNTIL(volume_ml);
 #undef READ_UNTIL
+        /* Version 2 exists only to carry step_weight_g. It is forbidden in
+         * version 1, so a v1 file keeps exactly its seven keys and the
+         * journal's content hash of it never moves. In v2 a step carries it
+         * only when nonzero, and at least one step must: a v2 with none, or
+         * with an explicit zero, is a second spelling of a recipe that already
+         * has one, and two canonical forms would hash apart. docs/10-recipes.md. */
+        cJSON *sw=cJSON_GetObjectItemCaseSensitive(u,"step_weight_g");
+        if (sw && version==1) ok=false;
+        else if (sw) ok=ok && recipe_number(u,"step_weight_g",&s->step_weight_g) && s->step_weight_g>0;
+        step_weight_seen=step_weight_seen || sw;
     }
+    ok=ok && (version==1 || step_weight_seen);
     cJSON_Delete(o); return ok && recipe_valid(r);
 }
 char *json_recipe(const recipe_t *r,uint32_t sequence) {
@@ -382,7 +394,11 @@ char *json_recipe(const recipe_t *r,uint32_t sequence) {
     if (!r) cJSON_AddNullToObject(root,"recipe");
     else {
         cJSON *o=cJSON_AddObjectToObject(root,"recipe");
-        cJSON_AddStringToObject(o,"format","philcoino.recipe"); cJSON_AddNumberToObject(o,"version",1);
+        /* The same normalisation the browser writes: version 2 only when some
+         * step uses step_weight_g, so the execution copy hashes identically. */
+        bool v2=false;
+        for(int i=0;i<r->count;i++) v2=v2 || r->steps[i].step_weight_g>0;
+        cJSON_AddStringToObject(o,"format","philcoino.recipe"); cJSON_AddNumberToObject(o,"version",v2 ? 2:1);
         cJSON_AddStringToObject(o,"id",r->id); cJSON_AddStringToObject(o,"name",r->name);
         cJSON_AddStringToObject(o,"notes",r->notes); cJSON_AddNumberToObject(o,"brew_c",round_to(r->brew_c,3));
         cJSON_AddNumberToObject(o,"target_g",round_to(r->target_g,3)); cJSON_AddNumberToObject(o,"extraction_step",r->extraction_step);
@@ -397,6 +413,7 @@ char *json_recipe(const recipe_t *r,uint32_t sequence) {
 #define WRITE_UNTIL(k) cJSON_AddNumberToObject(u,#k,round_to(s->k,3))
             WRITE_UNTIL(time_s); WRITE_UNTIL(weight_g); WRITE_UNTIL(pressure_above); WRITE_UNTIL(pressure_below);
             WRITE_UNTIL(flow_above); WRITE_UNTIL(flow_below); WRITE_UNTIL(volume_ml);
+            if(s->step_weight_g>0) WRITE_UNTIL(step_weight_g);
 #undef WRITE_UNTIL
         }
     }

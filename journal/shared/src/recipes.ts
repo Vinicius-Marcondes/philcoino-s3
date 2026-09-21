@@ -9,11 +9,13 @@ export interface RecipeStep {
   curve: number;
   limit: number;
   until: { time_s: number; weight_g: number; pressure_above: number; pressure_below: number;
-    flow_above: number; flow_below: number; volume_ml: number };
+    flow_above: number; flow_below: number; volume_ml: number;
+    /* Version 2 only, and only when nonzero: see parseRecipe(). */
+    step_weight_g?: number };
 }
 export interface Recipe {
   format: "philcoino.recipe";
-  version: 1;
+  version: 1 | 2;
   id: string;
   name: string;
   notes: string;
@@ -37,7 +39,8 @@ const num = (v: unknown, label: string, lo: number, hi: number): number => {
 };
 export function parseRecipe(value: unknown): Recipe {
   const r = object(value);
-  if (r.format !== "philcoino.recipe" || r.version !== 1) throw new Error("Unsupported recipe format/version");
+  if (r.format !== "philcoino.recipe" || (r.version !== 1 && r.version !== 2)) throw new Error("Unsupported recipe format/version");
+  const version = r.version;
   if (!Array.isArray(r.steps) || r.steps.length < 1 || r.steps.length > 16) throw new Error("A recipe needs 1–16 steps");
   const extraction = num(r.extraction_step, "First extraction step", 0, r.steps.length - 1);
   if (!Number.isInteger(r.extraction_step)) throw new Error("Invalid extraction step");
@@ -46,13 +49,26 @@ export function parseRecipe(value: unknown): Recipe {
     const s = object(raw), u = object(s.until);
     if (s.mode !== "pressure" && s.mode !== "flow" && s.mode !== "soak") throw new Error("Unknown control mode");
     const max = s.mode === "flow" ? 15 : 10;
-    const until = {
-      time_s: num(u.time_s, "Step time", 0, 60), weight_g: num(u.weight_g, "Step weight", 0, 200),
+    const until: RecipeStep["until"] = {
+      time_s: num(u.time_s, "Step time", 0, 60), weight_g: num(u.weight_g, "Total weight", 0, 200),
       pressure_above: num(u.pressure_above, "Pressure above", 0, 10), pressure_below: num(u.pressure_below, "Pressure below", 0, 10),
       flow_above: num(u.flow_above, "Flow above", 0, 15), flow_below: num(u.flow_below, "Flow below", 0, 15),
       volume_ml: num(u.volume_ml, "Step volume", 0, 1000),
     };
-    if (i < count - 1 && !Object.values(until).some(v => v > 0)) throw new Error("Intermediate steps need an exit condition");
+    /* VERSION 2 EXISTS ONLY TO CARRY step_weight_g, and there is exactly one way
+     * to spell each recipe. The key is forbidden in version 1, so every file
+     * written before it keeps its seven keys and its content hash — the journal
+     * matches shots to recipes by that hash, and adding a zero to every file
+     * would have orphaned all of them. In version 2 it appears only where it is
+     * nonzero, and at least one step must carry it. Anything else is a second
+     * spelling that would hash apart from the first. docs/10-recipes.md. */
+    if ("step_weight_g" in u) {
+      if (version === 1) throw new Error("Step weight needs recipe version 2");
+      const g = num(u.step_weight_g, "Step weight in cup", 0, 200);
+      if (!(g > 0)) throw new Error("A zero step weight is written by leaving it out");
+      until.step_weight_g = g;
+    }
+    if (i < count - 1 && !Object.values(until).some(v => (v ?? 0) > 0)) throw new Error("Intermediate steps need an exit condition");
     const step: RecipeStep = { name: text(s.name, "Step name", 63), mode: s.mode,
       start: s.start === null ? null : num(s.start, "Ramp start", 0, max), target: num(s.target, "Target", 0, max),
       ramp_s: num(s.ramp_s, "Ramp duration", 0, 60), curve: num(s.curve, "Curve", 0, 4),
@@ -61,10 +77,12 @@ export function parseRecipe(value: unknown): Recipe {
     if (step.mode === "soak" && (step.target || step.limit || step.ramp_s)) throw new Error("Soak must have zero target, limit and ramp");
     return step;
   });
-  const result: Recipe = { format: "philcoino.recipe", version: 1, id: text(r.id, "Recipe id", 63),
+  const result: Recipe = { format: "philcoino.recipe", version, id: text(r.id, "Recipe id", 63),
     name: text(r.name, "Recipe name", 63), notes: text(r.notes, "Notes", 255, true),
     brew_c: num(r.brew_c, "Brew temperature", 20, 100), target_g: num(r.target_g, "Target yield", 0.1, 200),
     extraction_step: extraction, steps };
+  if (version === 2 && !steps.some(s => s.until.step_weight_g))
+    throw new Error("A version 2 recipe must use step weight; write it as version 1");
   if (new TextEncoder().encode(JSON.stringify(result)).length >= 16384) throw new Error("Recipe exceeds 16 KB");
   return result;
 }

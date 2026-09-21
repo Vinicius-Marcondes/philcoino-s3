@@ -19,7 +19,7 @@ describe("recipe files",()=>{
     expect(recipeContent({...example,target_g:40})).not.toBe(recipeContent(example));
   });
   test("unsupported versions, non-finite numbers and oversized fields are rejected",()=>{
-    expect(()=>parseRecipe({...example,version:2})).toThrow();
+    expect(()=>parseRecipe({...example,version:3})).toThrow();
     expect(()=>parseRecipe({...example,target_g:NaN})).toThrow();
     expect(()=>parseRecipe({...example,brew_c:Infinity})).toThrow();
     expect(()=>parseRecipe({...example,name:"é".repeat(32)})).toThrow();
@@ -36,6 +36,27 @@ describe("recipe files",()=>{
     expect(()=>parseRecipe({...example,steps:[{...step,mode:"soak"}]})).toThrow();
   });
 });
+describe("step weight and version 2",()=>{
+  const step=example.steps[0]!;
+  const v2:Recipe={...example,version:2,steps:[{...step,until:{...step.until,time_s:0,step_weight_g:4}},step]};
+  /* The reason v2 exists instead of a zero in every file: the journal matches
+   * shots to recipes by content hash, so a v1 file must hash as it always did. */
+  test("a v1 recipe keeps exactly its seven keys and its canonical content",()=>{
+    expect(Object.keys(parseRecipe(example).steps[0]!.until)).toHaveLength(7);
+    expect(recipeContent(example)).toBe(JSON.stringify((({id:_,...rest})=>rest)(example)));
+  });
+  test("v2 round-trips, and the step weight alone is an exit condition",()=>{
+    expect(parseRecipeFile(JSON.stringify(v2))).toEqual([v2]);
+    expect(recipeContent(v2)).not.toBe(recipeContent(example));
+  });
+  test("there is one spelling of each recipe",()=>{
+    const zero={...v2,steps:[{...step,until:{...step.until,step_weight_g:0}},step]};
+    expect(()=>parseRecipe(zero)).toThrow();
+    expect(()=>parseRecipe({...v2,version:1})).toThrow();
+    expect(()=>parseRecipe({...example,version:2})).toThrow();
+    expect(()=>parseRecipe({...v2,steps:[{...step,until:{...step.until,step_weight_g:201}}]})).toThrow();
+  });
+});
 describe("recipe snapshots in genuine shot files",()=>{
   const csv=readFileSync(new URL("../../server/test/fixtures/shot-2026-09-06-1637-19s-15.3g-target.csv",import.meta.url),"utf8");
   const embed=(raw:string)=>csv.replace("\n",`\n# recipe_json=${raw}\n`);
@@ -49,9 +70,9 @@ describe("recipe snapshots in genuine shot files",()=>{
     expect(parseShotCsv(embed("unavailable")).recipe).toBeNull();
   });
   test("an unknown version keeps the shot with an explicit warning",()=>{
-    const parsed=parseShotCsv(embed(JSON.stringify({...example,version:2})));
+    const parsed=parseShotCsv(embed(JSON.stringify({...example,version:9})));
     expect(parsed.recipe).toBeNull();expect(parsed.warnings.some(w=>w.includes("Recipe snapshot"))).toBe(true);
-    expect(parsed.preamble.some(l=>l.includes('"version":2'))).toBe(true);
+    expect(parsed.preamble.some(l=>l.includes('"version":9'))).toBe(true);
   });
 });
 

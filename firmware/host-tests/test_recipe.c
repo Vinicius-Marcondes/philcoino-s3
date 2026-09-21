@@ -56,6 +56,29 @@ int main(void) {
     recipe_tick(&run,&r,UINT32_MAX-499,0,0,0,0);recipe_tick(&run,&r,500,0,0,0,0);assert(run.finished);
     r.count=16;for(int i=0;i<16;i++){r.steps[i]=r.steps[0];r.steps[i].weight_g=1;}
     recipe_reset(&run);recipe_tick(&run,&r,0,0,0,2,0);assert(run.finished && run.index==16);
+    /* step_weight_g counts grams since THIS step began, not since the shot did.
+     * 10 g already in the cup at entry must not end a 2 g step. */
+    r=base();r.count=2;r.steps[0].step_weight_g=2;r.steps[1]=base().steps[0];
+    assert(recipe_valid(&r));recipe_reset(&run);
+    recipe_tick(&run,&r,0,0,0,10,0);assert(run.index==0 && run.entry_weight==10);
+    recipe_tick(&run,&r,250,0,0,12,0);assert(run.index==0); /* strictly greater */
+    recipe_tick(&run,&r,500,0,0,12.1f,0);assert(run.index==1 && !run.finished);
+    /* Entry weight re-captures on every step, including steps entered by a chained
+     * transition inside one tick: step 1 here enters at 12.1 g and must not
+     * inherit step 0's 10 g and fire at once. */
+    r.steps[1].step_weight_g=1;r.count=3;r.steps[2]=base().steps[0];
+    recipe_reset(&run);recipe_tick(&run,&r,0,0,0,10,0);
+    recipe_tick(&run,&r,250,0,0,12.1f,0);assert(run.index==1 && run.entry_weight>12);
+    recipe_tick(&run,&r,500,0,0,13,0);assert(run.index==1);
+    recipe_tick(&run,&r,750,0,0,13.2f,0);assert(run.index==2);
+    /* It counts as an intermediate condition on its own, and is range-checked. */
+    r=base();r.count=2;r.steps[1]=base().steps[0];assert(!recipe_valid(&r));
+    r.steps[0].step_weight_g=1;assert(recipe_valid(&r));
+    r.steps[0].step_weight_g=201;assert(!recipe_valid(&r));
+    r.steps[0].step_weight_g=NAN;assert(!recipe_valid(&r));
+    /* Zero disables it: a final step with only step_weight_g=0 holds. */
+    r=base();recipe_reset(&run);recipe_tick(&run,&r,0,0,0,0,0);
+    recipe_tick(&run,&r,250,0,0,50,0);assert(!run.finished);
     philcoino_config_t cfg;config_set_defaults(&cfg);
     r=base();shot_state_t s=begin(&r,0);shot_update(&s,&cfg,0,0);
     s.recipe_sensor_ok=false;shot_update(&s,&cfg,250,0.01f);assert(s.ended==SHOT_END_SENSOR);

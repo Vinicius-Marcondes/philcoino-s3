@@ -18,6 +18,9 @@ typedef struct {
     uint8_t curve;
     float time_s, weight_g, pressure_above, pressure_below;
     float flow_above, flow_below, volume_ml;
+    /* Filtered delivered grams since THIS step began. Upstream has no such
+     * condition -- its weight is shot-cumulative -- see docs/10-recipes.md. */
+    float step_weight_g;
 } recipe_step_t;
 typedef struct {
     char id[RECIPE_TEXT], name[RECIPE_TEXT], notes[RECIPE_NOTES];
@@ -28,7 +31,7 @@ typedef struct {
 typedef struct {
     uint8_t index;
     uint32_t entered_ms;
-    float anchor, entry_volume;
+    float anchor, entry_volume, entry_weight;
     /* `entered` is per step and recipe_tick() clears it on every transition, so
      * it says nothing about whether a step ever ran. `started` latches on the
      * first entry and is cleared only by recipe_reset(): without it, a shot that

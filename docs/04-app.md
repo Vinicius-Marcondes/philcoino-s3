@@ -695,7 +695,9 @@ for the shot graph, and it brings no dependencies of its own.
 
 ## Recipe library
 
-Recipes adds a fourth tab with an ordered step editor and JSON file import/export. The local
+Recipes adds a fourth tab with an ordered step editor, a graph of the recipe above it
+(`components/RecipeChart.tsx` over `recipePreview.ts`, uPlot, the shot graph's palette), and
+JSON file import/export. The local
 library and selected id live under `philcoino.recipes`; clearing site data removes them.
 The recipe selector sits at the top of the normal Live screen, above the temperature card.
 The fault screen shows fault recovery only.

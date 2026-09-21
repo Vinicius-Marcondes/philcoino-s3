@@ -46,10 +46,11 @@ bool recipe_valid(const recipe_t *r) {
             !range(s->time_s,0,60) || !range(s->weight_g,0,200) ||
             !range(s->pressure_above,0,10) || !range(s->pressure_below,0,10) ||
             !range(s->flow_above,0,15) || !range(s->flow_below,0,15) ||
-            !range(s->volume_ml,0,1000)) return false;
+            !range(s->volume_ml,0,1000) || !range(s->step_weight_g,0,200)) return false;
         if (s->mode==RECIPE_SOAK && (s->target!=0 || s->limit!=0 || s->ramp_s!=0)) return false;
         if (i+1<r->count && !(s->time_s || s->weight_g || s->pressure_above ||
-            s->pressure_below || s->flow_above || s->flow_below || s->volume_ml)) return false;
+            s->pressure_below || s->flow_above || s->flow_below || s->volume_ml ||
+            s->step_weight_g)) return false;
     }
     return true;
 }
@@ -60,6 +61,7 @@ void recipe_tick(recipe_run_t *run,const recipe_t *r,uint32_t now,
         const recipe_step_t *s=&r->steps[run->index];
         if (!run->entered) {
             run->entered=true; run->started=true; run->entered_ms=now; run->entry_volume=volume;
+            run->entry_weight=weight;
             run->anchor=s->start>=0 ? s->start : fmaxf(0,s->mode==RECIPE_FLOW ? flow:pressure);
             /* A PRESSURE anchor of 0 is machine.c's open-loop sentinel, so a ramp
              * that starts there disarms the very loop it exists to soften: the
@@ -87,7 +89,12 @@ void recipe_tick(recipe_run_t *run,const recipe_t *r,uint32_t now,
             (s->pressure_below>0 && pressure<s->pressure_below) ||
             (s->flow_above>0 && flow>s->flow_above) ||
             (s->flow_below>0 && flow<s->flow_below) ||
-            (s->volume_ml>0 && volume-run->entry_volume>=s->volume_ml);
+            (s->volume_ml>0 && volume-run->entry_volume>=s->volume_ml) ||
+            /* Not in upstream: their weight is shot-cumulative only. The same
+             * filtered grams as weight_g, so a cup nudge that the disturbance
+             * filter rejects cannot end a step here either. Captured on entry,
+             * which in a chained transition is this same tick's weight. */
+            (s->step_weight_g>0 && weight-run->entry_weight>s->step_weight_g);
         if (!done) return;
         run->index++; run->entered=false;
     }

@@ -236,7 +236,8 @@ accept the drift risk is that a curve has to look the same here as it does in th
   it was only started earlier.
 - **Upload** — drag-drop, one file or a folder's worth, with a per-file result.
 - **Coffees** — bags, roast dates, archive.
-- **Recipes** — file library, step details, exports, and links to matching shots.
+- **Recipes** — file library, step details and the recipe graph, exports, and links to matching
+  shots. A shot's executed recipe draws the same graph.
 
 ### The dial-in loop
 
