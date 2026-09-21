@@ -172,3 +172,15 @@ float pump_pct_for_pressure(const pump_model_t *m, float target_bar,
     /* At or over target and not falling: nothing to do. */
     return 0.0f;
 }
+
+/* Gaggiuino setPumpFlow(), same branch point and pressure-loop handover.
+ * CC BY-NC 4.0, https://github.com/Zer0-bit/gaggiuino (release/stm32-blackpill).
+ * The pressure loop with a flow restriction avoids chasing the pressure cap
+ * with two independent controllers. Zero flow explicitly means pump off. */
+float pump_pct_for_flow(const pump_model_t *m, float target_flow,
+                        float pressure_limit, const pump_sensor_t *st) {
+    if (!(target_flow > 0)) return 0;
+    if (pressure_limit > 0 && st->pressure_bar > pressure_limit * 0.5f)
+        return pump_pct_for_pressure(m, pressure_limit, target_flow, st);
+    return pump_clicks_for_flow(m, target_flow, st->pressure_bar) / m->max_clicks_per_second;
+}

@@ -142,11 +142,13 @@ typedef struct {
 /* Returns the pump duty as a fraction, 0.0-1.0.
  *
  * flow_restriction_mls caps the answer at whatever stroke rate would deliver
- * that flow; <= 0 means no restriction. Unused today — it is what flow
- * profiling would drive later, and carrying it now costs nothing.
+ * that flow; <= 0 means no restriction. Flow profiling uses this same limit
+ * when it hands over to the pressure loop near the pressure ceiling.
  *
  * target_bar of 0 means off, and returns 0. */
 float pump_pct_for_pressure(const pump_model_t *m, float target_bar,
                             float flow_restriction_mls, const pump_sensor_t *st);
+
+float pump_pct_for_flow(const pump_model_t *m, float target_flow, float pressure_limit, const pump_sensor_t *st);
 
 #endif /* PHILCOINO_PUMP_PRESSURE_H */

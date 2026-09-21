@@ -159,7 +159,7 @@ export function ErrorNote({ children }: { children: ReactNode }) {
  *  rest are all "something cut this short" and read as warnings. */
 export function EndBadge({ ended }: { ended: string | null }) {
   if (ended === null) return null;
-  const good = ended === "target";
+  const good = ended === "target" || ended === "recipe_complete";
   return (
     <span
       className={cx(

@@ -3,8 +3,11 @@
  * rather than be quietly repeated against a boiler.
  */
 
+import { parseRecipe, type Recipe } from "../recipes";
+
 import type {
   ApiError,
+  RecipeExecutionResponse,
   Config,
   CooldownResponse,
   OtaStatus,
@@ -85,6 +88,9 @@ const post = <T>(host: string, path: string, body?: unknown, timeout?: number) =
   );
 
 export const api = {
+  executionRecipe: (host: string) => request<RecipeExecutionResponse>(host,"/api/shot/recipe"),
+  prepareRecipe: (host: string, brew_c: number) => post<{ok:boolean}>(host,"/api/recipe/prepare",{brew_c}),
+  startRecipe: (host: string, recipe: Recipe) => post<{ok:boolean}>(host,"/api/shot/recipe",parseRecipe(recipe)),
   state: (host: string) => request<Telemetry>(host, "/api/state"),
   config: (host: string) => request<Config>(host, "/api/config"),
 

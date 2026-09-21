@@ -5,6 +5,7 @@
  * pongs — which keeps the firmware free of request correlation and RPC framing.
  */
 
+import { useRecipes } from "./recipes";
 import { create } from "zustand";
 
 import { api, ApiFailure, wsUrl } from "../api/client";
@@ -276,7 +277,10 @@ export const useMachine = create<MachineState>((set, get) => {
     },
 
     setMode: (mode) => command(() => api.setMode(get().host, mode)),
-    startShot: (target) => command(() => api.startShot(get().host, target)),
+    startShot: (target) => command(() => {
+      const lib=useRecipes.getState(); const recipe=lib.recipes.find(r=>r.id===lib.selected);
+      return recipe ? api.startRecipe(get().host,recipe) : api.startShot(get().host,target);
+    }),
     stopShot: () => command(() => api.stopShot(get().host)),
     clearFault: () => command(() => api.clearFault(get().host)),
 

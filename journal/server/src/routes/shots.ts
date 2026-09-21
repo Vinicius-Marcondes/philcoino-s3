@@ -66,6 +66,7 @@ shotRoutes.get("/", async (c) => {
   const offset = Number(q["offset"] ?? 0) || 0;
 
   const where = [];
+  if (q["recipe"]) where.push(eq(shots.recipeHash, q["recipe"]));
   if (q["coffee"] !== undefined && q["coffee"] !== "") {
     where.push(eq(shots.coffeeId, q["coffee"]));
   }

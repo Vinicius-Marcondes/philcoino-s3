@@ -87,7 +87,7 @@ static esp_err_t read_body(httpd_req_t *req, char *buf, size_t buf_len)
     while (got < len) {
         const int r = httpd_req_recv(req, buf + got, len - got);
         if (r == HTTPD_SOCK_ERR_TIMEOUT) {
-            continue;
+            return send_status(req, "408 Request Timeout", "request body timed out");
         }
         if (r <= 0) {
             send_error(req, HTTPD_400_BAD_REQUEST, "read failed");
@@ -322,6 +322,45 @@ static esp_err_t post_pump_cal_stop(httpd_req_t *req)
 /* Stopping is by WEIGHT ONLY — see shot.h. The `by` field is still accepted so
  * an app written against the original contract gets a clear answer rather than
  * a silently different behaviour. */
+static esp_err_t get_shot_recipe(httpd_req_t *req) {
+    recipe_t *r=malloc(sizeof(*r)); if(!r) return send_status(req,HTTP_503_BUSY,"out of memory");
+    uint32_t sequence; bool present=machine_get_recipe(r,&sequence);
+    char *out=json_recipe(present ? r:NULL,sequence); free(r);
+    if(!out) return send_status(req,HTTP_503_BUSY,"out of memory");
+    httpd_resp_set_type(req,"application/json");
+    esp_err_t err=httpd_resp_sendstr(req,out); free(out); return err;
+}
+static esp_err_t post_recipe_prepare(httpd_req_t *req) {
+    char body[128]; if(read_body(req,body,sizeof(body))!=ESP_OK) return ESP_FAIL;
+    double temp;
+    if(!json_get_number(body,"brew_c",&temp) || !isfinite(temp) ||
+       !(temp==0 || (temp>=20 && temp<=100)))
+        return send_error(req,HTTPD_400_BAD_REQUEST,"brew_c must be 20-100 C, or 0 to clear");
+    machine_snapshot_t state; machine_get_snapshot(&state);
+    if(state.mode!=MACHINE_MODE_BREW || state.shot_active)
+        return send_status(req,HTTP_409_CONFLICT,"prepare requires brew mode with no active shot");
+    const machine_cmd_t cmd={.type=MACHINE_CMD_PREPARE,.target_g=(float)temp};
+    return post_command(req,&cmd);
+}
+/* Recipes have their own bounded body allowance. They are queued by value:
+ * the request's memory is released before any actuator can consume it. */
+static esp_err_t post_recipe_start(httpd_req_t *req) {
+    if(req->content_len<=0 || req->content_len>=RECIPE_BODY_MAX)
+        return send_error(req,HTTPD_400_BAD_REQUEST,"recipe body too large or empty");
+    char *body=malloc(req->content_len+1);
+    machine_cmd_t *cmd=calloc(1,sizeof(*cmd));
+    if(!body || !cmd) { free(body); free(cmd); return send_status(req,HTTP_503_BUSY,"out of memory"); }
+    if(read_body(req,body,req->content_len+1)!=ESP_OK) {free(body);free(cmd);return ESP_FAIL;}
+    bool valid=json_recipe_parse(body,&cmd->recipe); free(body);
+    if(!valid) {free(cmd);return send_error(req,HTTPD_400_BAD_REQUEST,"invalid recipe version, steps or values");}
+    machine_snapshot_t state; machine_get_snapshot(&state);
+    if(state.mode!=MACHINE_MODE_BREW || state.shot_active || !state.pressure_ok || !phal_scale_present()) {
+        free(cmd); return send_status(req,HTTP_409_CONFLICT,"recipe requires brew mode, pressure and scale, with no active shot");
+    }
+    cmd->type=MACHINE_CMD_RECIPE_START;
+    esp_err_t err=post_command(req,cmd); free(cmd); return err;
+}
+
 static esp_err_t post_shot_start(httpd_req_t *req)
 {
     char body[128];
@@ -596,6 +635,9 @@ static const httpd_uri_t k_routes[] = {
     { .uri = "/api/fault/clear",     .method = HTTP_POST,  .handler = post_clear_fault },
     { .uri = "/api/cooldown",        .method = HTTP_POST,  .handler = post_cooldown },
     { .uri = "/api/scale/calibrate", .method = HTTP_POST,  .handler = post_calibrate },
+    { .uri = "/api/shot/recipe", .method = HTTP_GET, .handler = get_shot_recipe },
+    { .uri = "/api/shot/recipe", .method = HTTP_POST, .handler = post_recipe_start },
+    { .uri = "/api/recipe/prepare", .method = HTTP_POST, .handler = post_recipe_prepare },
     { .uri = "/api/shot/start",      .method = HTTP_POST,  .handler = post_shot_start },
     { .uri = "/api/shot/stop",       .method = HTTP_POST,  .handler = post_shot_stop },
 #if CONFIG_PHILCOINO_FAULT_INJECT
@@ -636,7 +678,7 @@ esp_err_t http_api_start(httpd_handle_t *out)
      * pattern when it ENDS IN an asterisk or question mark, and all of them are
      * literals, so they keep matching exactly as under the default matcher. */
     cfg.uri_match_fn = httpd_uri_match_wildcard;
-    cfg.stack_size = 6144;
+    cfg.stack_size = 12288; /* bounded recipe commands enlarge the by-value queue item */
 
     httpd_handle_t server = NULL;
     const esp_err_t err = httpd_start(&server, &cfg);

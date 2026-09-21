@@ -951,3 +951,12 @@ An Android build is no longer on the table in any form: **M13 removed the native
 entirely**, and a phone reaches the machine through its browser like everything else. If a
 native app is ever wanted again, it starts from nothing — and the seven-day signing problem that
 killed the last one has not gone away.
+
+## Browser recipes
+
+Recipes now support ordered pressure, modelled-flow and pump-off steps, browser persistence,
+JSON file exchange, and a separate journal recipe library. See [10-recipes](10-recipes.md).
+This does not persist shots in the machine or browser: only recipe definitions survive a page
+reload; the shot recorder remains ephemeral. Firmware holds one temporary execution copy so
+browser disconnection cannot interrupt its control sequence. Hardware tracking validation is
+still pending; temperature-per-step and measured cup-flow control remain outside this version.

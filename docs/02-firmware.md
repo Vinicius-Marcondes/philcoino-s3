@@ -25,7 +25,8 @@ firmware/
       temp_controller.h          the swappable interface
       temp_bangbang.c            M0 placeholder
       temp_pid.{c,h}             M2
-      shot.{c,h}                 the three-phase profile, stopping by weight
+      shot.{c,h}                 shot guards and legacy/recipe execution
+      recipe.{c,h}               bounded pressure/flow/soak step profiler
       pump_pressure.{c,h}        the pressure loop — PORTED, see AGENTS.md
       safety.{c,h}               interlocks and fault latch
     api/                         core 1 — networking
@@ -609,3 +610,13 @@ conditional per HAL module.
 
 Run with `cmake -B build && cmake --build build && ctest`. This is where control logic gets
 debugged, not on a hot boiler.
+
+## Recipe storage and execution
+
+The recipe executor uses a fixed 16-step array, copied by value through the existing command
+queue. The control task holds one immutable execution recipe, while the API reads a guarded
+copy. Its receive buffer is static to avoid putting a full recipe on the control task stack.
+The HTTP task has a 12 KiB stack for its larger command locals; recipe request bodies and read
+responses use bounded heap allocations released by the handler. No allocation occurs while
+advancing steps. There is no NVS recipe write. [10-recipes](10-recipes.md) records the control
+contract and the distinction between this transient execution copy and a persistent library.

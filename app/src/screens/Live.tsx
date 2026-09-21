@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../api/types";
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
+import { RecipeSelector } from "../components/RecipeSelector";
 import { ShotChart } from "../components/ShotChart";
 import { cx } from "../cx";
 import { formatClock, formatDecimal, formatDuration } from "../format";
@@ -431,6 +432,7 @@ export function Live() {
       <Header />
       <ErrorBanner />
       <Body>
+        <RecipeSelector />
         <Card>
           <span className="text-[68px] font-extralight tabular-nums">
             {n(tel?.brew_c, 1)}

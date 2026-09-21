@@ -1,4 +1,4 @@
-/* The parser and the metrics, against five REAL exports.
+/* The parser and the metrics, against six REAL exports.
  *
  * app/ has no tests and says so — "typecheck is the only automated gate" — and
  * for a UI driven by hand against a live machine that is a defensible call. It
@@ -32,11 +32,32 @@ const read = (f: string) => readFileSync(join(DIR, f), "utf8");
  *  parser regression or a fixture someone replaced. */
 const KNOWN = "shot-2026-09-06-1637-19s-15.3g-target.csv";
 
+/** THE FIXTURE SET SPANS BUILDS ON PURPOSE, which is the whole case for an
+ *  archive being lenient and is now testable rather than merely argued.
+ *
+ *  Five of the six predate pump_applied_pct, step_index and flow_target_mls,
+ *  so the reader says so on each of them and reads those columns as null. The
+ *  2026-09-21 export is from a writer current with columns.ts and carries no
+ *  warning at all. Both are correct; the assertion is that nothing OTHER than
+ *  a predates-sentence ever appears, spelled by shape rather than by the
+ *  literal text so the next column added to COLUMNS does not have to be
+ *  written out again in three test files.
+ *
+ *  What must never appear is an UNKNOWN column — asserted separately below,
+ *  and it is the one that means the writer has moved ahead of this table
+ *  again. That is the drift this whole file cannot otherwise see.
+ */
+function onlyPredatesWarnings(warnings: readonly string[]): void {
+  for (const w of warnings) {
+    expect(w).toContain("columns absent from this file, stored as null");
+  }
+}
+
 test("there are fixtures at all", () => {
   /* Guards the .gitignore trap: the repo ignores *.csv globally, so on a fresh
    * clone without the exception this directory is empty and every test below
    * would vacuously pass. */
-  expect(FILES.length).toBe(5);
+  expect(FILES.length).toBe(6);
 });
 
 describe("every fixture", () => {
@@ -46,9 +67,8 @@ describe("every fixture", () => {
 
       expect(shot.sampleCount).toBeGreaterThan(0);
       expect(shot.meta.samples).toBe(shot.sampleCount);
-      expect(shot.warnings).toEqual([]);
+      onlyPredatesWarnings(shot.warnings);
       expect(shot.unknownColumns).toEqual([]);
-      expect(shot.missingColumns).toEqual([]);
       expect(shot.config).not.toBeNull();
       expect(shot.truncated).toBe(false);
 
@@ -261,6 +281,6 @@ describe("the version stamp", () => {
     const shot = parseShotCsv(read(KNOWN));
     expect(shot.meta.app_version).toBeNull();
     expect(shot.meta.firmware_version).toBeNull();
-    expect(shot.warnings).toEqual([]);
+    onlyPredatesWarnings(shot.warnings);
   });
 });

@@ -21,6 +21,18 @@ const DIR = join(import.meta.dir, "fixtures");
 const FILES = readdirSync(DIR).filter((f) => f.endsWith(".csv")).sort();
 const read = (f: string) => readFileSync(join(DIR, f), "utf8");
 
+/** Five of the six fixtures predate pump_applied_pct, step_index and
+ *  flow_target_mls, so each of those carries exactly one warning saying so;
+ *  the 2026-09-21 export is current with columns.ts and carries none. What the
+ *  tests below actually need from this is that a DATE never produced a stored
+ *  sentence, so the assertion is "nothing here is about anything else". The
+ *  same helper, and the same argument, is in shared/test/parseShotCsv.ts. */
+function onlyPredatesWarnings(warnings: readonly string[] | null): void {
+  for (const w of warnings ?? []) {
+    expect(w).toContain("columns absent from this file, stored as null");
+  }
+}
+
 async function wipe() {
   await db.delete(shotSamples);
   await db.delete(shots);
@@ -30,25 +42,25 @@ beforeAll(wipe);
 afterAll(wipe);
 
 describe("ingest", () => {
-  test("all five real exports import", async () => {
+  test("all six real exports import", async () => {
     for (const f of FILES) {
       const r = await ingestFile({ filename: f, text: read(f) });
       expect(r.outcome, `${f}: ${r.message}`).toBe("imported");
       expect(r.id).not.toBeNull();
-      expect(r.warnings).toEqual([]);
+      onlyPredatesWarnings(r.warnings);
     }
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(shots);
-    expect(row!.n).toBe(5);
+    expect(row!.n).toBe(6);
   });
 
-  test("uploading the same folder again is five duplicates, not five more shots", async () => {
+  test("uploading the same folder again is six duplicates, not six more shots", async () => {
     for (const f of FILES) {
       const r = await ingestFile({ filename: f, text: read(f) });
       expect(r.outcome).toBe("duplicate");
       expect(r.id).not.toBeNull();
     }
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(shots);
-    expect(row!.n).toBe(5);
+    expect(row!.n).toBe(6);
   });
 
   test("samples land, one row per sample, with the file's own values", async () => {
@@ -120,7 +132,7 @@ describe("ingest", () => {
     expect(shot!.pulledAt!.getFullYear()).toBe(2020);
     /* The SOURCE says it came from an mtime. It is not also said in a stored
      * sentence — see the two tests above. */
-    expect(shot!.warnings).toEqual([]);
+    onlyPredatesWarnings(shot!.warnings);
   });
 
   test("an odd figure in the name does not cost the date", async () => {
@@ -155,8 +167,8 @@ describe("ingest", () => {
     const [shot] = await db.select().from(shots).where(eq(shots.id, r.id!));
     expect(shot!.pulledAt).toBeNull();
     expect(shot!.pulledAtSource).toBeNull();
-    expect(shot!.warnings).toEqual([]);
-    expect(r.warnings).toEqual([]);
+    onlyPredatesWarnings(shot!.warnings);
+    onlyPredatesWarnings(r.warnings);
   });
 
   test("an mtime fallback carries no stored warning either", async () => {
@@ -167,7 +179,7 @@ describe("ingest", () => {
     });
     const [shot] = await db.select().from(shots).where(eq(shots.id, r.id!));
     expect(shot!.pulledAtSource).toBe("mtime");
-    expect(shot!.warnings).toEqual([]);
+    onlyPredatesWarnings(shot!.warnings);
   });
 
   test("a file that is not a shot export is an error, not a crash", async () => {
@@ -196,6 +208,33 @@ describe("ingest", () => {
       .where(eq(shotSamples.shot_id, r.id!))
       .limit(1);
     expect(rows[0]!.extra).toEqual({ group_c: 93.5 });
+  });
+
+  test("a recipe column lands in its own column, not in extra", async () => {
+    /* The other half of the test above, and the reason it is worth having:
+     * step_index spent a release in `extra` and the metrics read it from
+     * there. Once columns.ts knows a name, the bag must not still be where the
+     * value is — a row with both would mean two answers to one question. */
+    const text = read(FILES[0]!)
+      .split("\n")
+      .map((l, i, all) => {
+        const h = all.findIndex((x) => !x.startsWith("#"));
+        if (l === "" || l.startsWith("#")) return l;
+        return i === h ? `${l},step_index,flow_target_mls` : `${l},2,2.5`;
+      })
+      .join("\n");
+    const r = await ingestFile({ filename: "recipe-build.csv", text });
+    expect(r.outcome, r.message ?? "").toBe("imported");
+    const [shot] = await db.select().from(shots).where(eq(shots.id, r.id!));
+    expect(shot!.unknownColumns).toEqual([]);
+    const rows = await db
+      .select()
+      .from(shotSamples)
+      .where(eq(shotSamples.shot_id, r.id!))
+      .limit(1);
+    expect(rows[0]!.step_index).toBe(2);
+    expect(rows[0]!.flow_target_mls).toBeCloseTo(2.5, 5);
+    expect(rows[0]!.extra).toBeNull();
   });
 
   test("deleting a shot takes its samples with it", async () => {

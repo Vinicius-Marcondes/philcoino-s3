@@ -15,6 +15,7 @@
 
 #include "esp_err.h"
 #include "safety.h"
+#include "recipe.h"
 #include "sdkconfig.h"
 
 typedef enum {
@@ -126,6 +127,12 @@ typedef struct {
     bool           steam_fill;
     float          steam_fill_s;
 
+    char recipe_id[RECIPE_TEXT], step_name[RECIPE_TEXT];
+    int step_index;
+    uint32_t step_elapsed_ms;
+    recipe_mode_t recipe_mode;
+    float flow_target_mls, prepared_brew_c;
+    uint32_t shot_sequence;
     bool           shot_active;
     /* Which phase the shot is in: "idle", "preinfusion", "soak", "extracting"
      * or "done". The only outward sign of the profile — before this existed a
@@ -174,6 +181,8 @@ typedef enum {
     MACHINE_CMD_TARE,
     MACHINE_CMD_MANUAL_DUTY,
     MACHINE_CMD_SHOT_START,
+    MACHINE_CMD_RECIPE_START,
+    MACHINE_CMD_PREPARE,
     MACHINE_CMD_SHOT_STOP,
     MACHINE_CMD_COOLDOWN,      /* start; any mode command cancels it */
 } machine_cmd_type_t;
@@ -187,6 +196,7 @@ typedef struct {
             float    duty;         /* 0.0 .. 1.0 */
             uint32_t seconds;      /* clamped; 0 cancels */
         } manual;
+        recipe_t recipe;
         float          target_g;   /* shot target, in the cup */
     };
 } machine_cmd_t;
@@ -194,6 +204,7 @@ typedef struct {
 /* Starts the control and heater tasks pinned to core 0. Call after
  * config_store_init(). */
 esp_err_t machine_start(void);
+bool machine_get_recipe(recipe_t *out, uint32_t *sequence);
 
 /* Guarded copy of current state. Cheap, safe from any task or core. */
 void machine_get_snapshot(machine_snapshot_t *out);

@@ -927,3 +927,12 @@ Whether the curve should be indexed by **time** or by **weight**. Time is simple
 the interface currently offers. Weight-indexed profiles arguably track extraction progress
 better, since a fast-flowing puck and a slow one reach the same point at different times.
 Decide with real shots, not in advance.
+
+## Browser recipe profiles
+
+[10-recipes](10-recipes.md) adds an optional bounded step executor alongside the legacy fixed
+profile. `recipe.c` follows Gaggiuino's PhaseProfiler; `pump_pct_for_flow()` ports its
+`setPumpFlow()` handover to pressure control above half the pressure restriction. Flow remains
+modelled from pump strokes. Execution, phase transitions and all stop decisions remain on the
+control core; flow actuation runs in the existing 100 Hz task. See that document for deliberate
+differences, progress-window handling, temporary temperature and hardware verification limits.

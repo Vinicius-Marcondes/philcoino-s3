@@ -1,15 +1,14 @@
-/* Extraction: preinfusion, soak, extraction, and stopping on weight.
+/* Extraction: fixed or recipe phases, filtered weight stops, and safety guards.
  *
  * PURE C, no ESP-IDF — host-tests/ compiles this file directly. It decides what
  * the pump should be doing and when to stop; machine.c owns the actuator and
  * the clock.
  *
- * Stopping is by WEIGHT ONLY. Brew-by-time was dropped deliberately: a shot is
- * defined by how much is in the cup, not how long the pump ran. Time survives
- * only as a safety abort — see SHOT_MAX_MS.
+ * Legacy shots stop by weight. Recipes may also end when their final step
+ * completes; the scale remains required and the same safety ceiling applies.
  *
- * THE SCALE IS THE ONLY THING THAT CAN END A SHOT NORMALLY, so most of the code
- * below is about not trusting it. Two failures were observed on hardware, and
+ * Weight is the global yield stop, so most of the code below is about not
+ * trusting the scale. Two failures were observed on hardware, and
  * both defeated the first design:
  *
  *   1. A DISTURBANCE reads as coffee. Reaching for the scale mid-shot added
@@ -31,6 +30,7 @@
 #include <stdint.h>
 
 #include "config.h"
+#include "recipe.h"
 
 /* Hard ceiling on a shot. A real espresso is 25-35 s, so this fires only on a
  * genuine fault.
@@ -86,9 +86,9 @@
  * inserting into the middle costs nothing.
  *
  * Modelled on Gaggiuino's phase list — see the Upstream section in AGENTS.md.
- * Theirs is a general std::vector<Phase> walked by a profiler; ours is three
- * fixed phases picked off the config clock, which is what this machine
- * actually does and keeps this file free of allocation. */
+ * These broad categories preserve the existing telemetry/CSV vocabulary. A
+ * recipe additionally exposes its actual step index and name; its bounded
+ * array remains allocation-free, unlike upstream's std::vector<Phase>. */
 typedef enum {
     SHOT_IDLE = 0,
     SHOT_PREINFUSION,
@@ -99,7 +99,9 @@ typedef enum {
 
 typedef enum {
     SHOT_END_NONE = 0,
-    SHOT_END_TARGET,       /* the cup reached the target — the only good ending */
+    SHOT_END_RECIPE,
+    SHOT_END_SENSOR,
+    SHOT_END_TARGET,       /* the cup reached the target */
     SHOT_END_TIMEOUT,      /* SHOT_MAX_MS elapsed */
     SHOT_END_STALLED,      /* the reading stopped arriving at all */
     SHOT_END_NO_PROGRESS,  /* pumping, but the cup is not filling */
@@ -108,6 +110,11 @@ typedef enum {
 } shot_end_t;
 
 typedef struct {
+    const recipe_t *recipe; /* owned by control task, immutable until next start */
+    recipe_run_t recipe_run;
+    float recipe_pressure, recipe_flow, recipe_volume;
+    bool recipe_sensor_ok;
+    uint32_t recipe_previous_ms;
     shot_phase_t phase;
     uint32_t     started_ms;
     float        target_g;

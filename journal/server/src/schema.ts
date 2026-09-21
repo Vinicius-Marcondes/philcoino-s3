@@ -1,6 +1,7 @@
+import type { Recipe } from "shared";
 /* The archive.
  *
- * Three tables. Journal fields live ON the shots row rather than in a side
+ * Four tables. Journal fields live ON the shots row rather than in a side
  * table: the relation is one-to-one and every list query wants them, so a join
  * would buy nothing but a join.
  */
@@ -19,6 +20,13 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+
+export const recipes = pgTable("recipes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  contentHash: text("content_hash").notNull().unique(),
+  recipe: jsonb("recipe").$type<Recipe>().notNull(),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+});
 
 export const coffees = pgTable("coffees", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -51,6 +59,8 @@ export const shots = pgTable(
      * parser or metrics fix, without asking the operator to re-upload. Do not
      * drop this to save space. */
     rawCsv: text("raw_csv").notNull(),
+    recipeSnapshot: jsonb("recipe_snapshot").$type<Recipe | null>(),
+    recipeHash: text("recipe_hash"),
 
     /* THE FILENAME IS THE ONLY CLOCK. Nothing inside a philcoino export says
      * when it was pulled — t_ms is milliseconds since boot. `pulledAtSource`
@@ -122,6 +132,7 @@ export const shots = pgTable(
   (t) => [
     index("shots_pulled_at_idx").on(t.pulledAt),
     index("shots_coffee_idx").on(t.coffeeId),
+    index("shots_recipe_hash_idx").on(t.recipeHash),
   ],
 );
 
@@ -162,6 +173,10 @@ export const shotSamples = pgTable(
     flow_gs_ema: real("flow_gs_ema"),
     pump_flow_mls: real("pump_flow_mls"),
     pump_pct: real("pump_pct"),
+    /* What the phase commanded is pump_pct; this is what the pump got, after
+     * the control law, the min/cap window and the overpressure taper. Two
+     * columns because they diverge whenever the pressure loop runs. */
+    pump_applied_pct: real("pump_applied_pct"),
     /* 0.0-1.0, the wire's duty. NOT a percentage - only the chart scales it. */
     heater: real("heater"),
     pressure_mv: real("pressure_mv"),
@@ -169,6 +184,11 @@ export const shotSamples = pgTable(
     /* Milliseconds since boot. bigint because an espresso controller left on
      * for 25 days passes 2^31 ms, and an overflow there would be silent. */
     t_ms: bigint("t_ms", { mode: "number" }),
+    /* Zero-based into the recipe snapshot's steps. smallint and SIGNED on
+     * purpose: -1 is the machine running without a recipe, and null is
+     * firmware from before the field existed. They are not the same shot. */
+    step_index: smallint("step_index"),
+    flow_target_mls: real("flow_target_mls"),
     /* Columns this build has never heard of, kept rather than dropped. A future
      * firmware column lands here and columns.ts can learn about it later
      * without a re-upload. */

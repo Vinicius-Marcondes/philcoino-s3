@@ -105,6 +105,14 @@ char *json_telemetry(const machine_snapshot_t *s)
 
     cJSON *shot = cJSON_AddObjectToObject(root, "shot");
     if (shot != NULL) {
+        cJSON_AddNumberToObject(root, "prepared_brew_c", s->prepared_brew_c);
+        cJSON_AddNumberToObject(root, "flow_target_mls", s->flow_target_mls);
+        cJSON_AddNumberToObject(shot, "sequence", s->shot_sequence);
+        cJSON_AddStringToObject(shot, "recipe_id", s->recipe_id);
+        cJSON_AddStringToObject(shot, "step_name", s->step_name);
+        cJSON_AddNumberToObject(shot, "step_index", s->step_index);
+        cJSON_AddNumberToObject(shot, "step_elapsed_ms", s->step_elapsed_ms);
+        cJSON_AddStringToObject(shot, "control", s->recipe_id[0] ? recipe_mode_str(s->recipe_mode) : "legacy");
         cJSON_AddBoolToObject(shot, "active", s->shot_active);
         /* Guarded like shot_by and shot_last_end below: the snapshot is zeroed
          * until the first control tick has run. */
@@ -312,4 +320,85 @@ bool json_get_number(const char *body, const char *key, double *out)
     }
     cJSON_Delete(root);
     return ok;
+}
+
+/* Recipe files and start payloads use the same versioned object. Strings are
+ * bounded in UTF-8 bytes before copying; silently truncating a name or id would
+ * make the execution snapshot a different recipe from the one selected. */
+static bool recipe_string(cJSON *o,const char *key,char *out,size_t size) {
+    cJSON *v=cJSON_GetObjectItemCaseSensitive(o,key);
+    if (!cJSON_IsString(v) || strlen(v->valuestring)>=size) return false;
+    strcpy(out,v->valuestring); return true;
+}
+static bool recipe_number(cJSON *o,const char *key,float *out) {
+    cJSON *v=cJSON_GetObjectItemCaseSensitive(o,key);
+    if (!cJSON_IsNumber(v) || !isfinite(v->valuedouble)) return false;
+    *out=(float)v->valuedouble; return isfinite(*out);
+}
+bool json_recipe_parse(const char *body,recipe_t *r) {
+    if (!recipe_json_bounded(body)) return false;
+    cJSON *o=cJSON_ParseWithOpts(body,NULL,true);
+    if (!o) return false;
+    memset(r,0,sizeof(*r));
+    char format[32]; float version=0, extraction=0;
+    bool ok=recipe_string(o,"format",format,sizeof(format)) && !strcmp(format,"philcoino.recipe") &&
+        recipe_number(o,"version",&version) && version==1 &&
+        recipe_string(o,"id",r->id,sizeof(r->id)) && recipe_string(o,"name",r->name,sizeof(r->name)) &&
+        recipe_string(o,"notes",r->notes,sizeof(r->notes)) && recipe_number(o,"brew_c",&r->brew_c) &&
+        recipe_number(o,"target_g",&r->target_g) && recipe_number(o,"extraction_step",&extraction) &&
+        extraction>=0 && extraction<RECIPE_MAX_STEPS && floorf(extraction)==extraction;
+    r->extraction_step=ok ? (uint8_t)extraction : 0;
+    cJSON *steps=cJSON_GetObjectItemCaseSensitive(o,"steps");
+    int count=cJSON_GetArraySize(steps);
+    ok=ok && cJSON_IsArray(steps) && count>0 && count<=RECIPE_MAX_STEPS;
+    if (ok) r->count=count;
+    for(int i=0;ok && i<count;i++) {
+        cJSON *v=cJSON_GetArrayItem(steps,i); recipe_step_t *s=&r->steps[i];
+        char mode[16]; float curve=0;
+        ok=recipe_string(v,"name",s->name,sizeof(s->name)) && recipe_string(v,"mode",mode,sizeof(mode));
+        if (!ok) break;
+        if (!strcmp(mode,"pressure")) s->mode=RECIPE_PRESSURE;
+        else if (!strcmp(mode,"flow")) s->mode=RECIPE_FLOW;
+        else if (!strcmp(mode,"soak")) s->mode=RECIPE_SOAK;
+        else { ok=false; break; }
+        cJSON *start=cJSON_GetObjectItemCaseSensitive(v,"start");
+        s->start=-1;
+        ok=(cJSON_IsNull(start) || (recipe_number(v,"start",&s->start) && s->start>=0)) &&
+            recipe_number(v,"target",&s->target) && recipe_number(v,"ramp_s",&s->ramp_s) &&
+            recipe_number(v,"limit",&s->limit) && recipe_number(v,"curve",&curve) &&
+            curve>=0 && curve<=4 && floorf(curve)==curve;
+        s->curve=ok ? (uint8_t)curve : 0;
+        cJSON *u=cJSON_GetObjectItemCaseSensitive(v,"until");
+#define READ_UNTIL(k) ok=ok && recipe_number(u,#k,&s->k)
+        READ_UNTIL(time_s); READ_UNTIL(weight_g); READ_UNTIL(pressure_above); READ_UNTIL(pressure_below);
+        READ_UNTIL(flow_above); READ_UNTIL(flow_below); READ_UNTIL(volume_ml);
+#undef READ_UNTIL
+    }
+    cJSON_Delete(o); return ok && recipe_valid(r);
+}
+char *json_recipe(const recipe_t *r,uint32_t sequence) {
+    cJSON *root=cJSON_CreateObject(); if(!root) return NULL;
+    cJSON_AddNumberToObject(root,"sequence",sequence);
+    if (!r) cJSON_AddNullToObject(root,"recipe");
+    else {
+        cJSON *o=cJSON_AddObjectToObject(root,"recipe");
+        cJSON_AddStringToObject(o,"format","philcoino.recipe"); cJSON_AddNumberToObject(o,"version",1);
+        cJSON_AddStringToObject(o,"id",r->id); cJSON_AddStringToObject(o,"name",r->name);
+        cJSON_AddStringToObject(o,"notes",r->notes); cJSON_AddNumberToObject(o,"brew_c",round_to(r->brew_c,3));
+        cJSON_AddNumberToObject(o,"target_g",round_to(r->target_g,3)); cJSON_AddNumberToObject(o,"extraction_step",r->extraction_step);
+        cJSON *steps=cJSON_AddArrayToObject(o,"steps");
+        for(int i=0;i<r->count;i++) {
+            const recipe_step_t *s=&r->steps[i]; cJSON *v=cJSON_CreateObject(); cJSON_AddItemToArray(steps,v);
+            cJSON_AddStringToObject(v,"name",s->name); cJSON_AddStringToObject(v,"mode",recipe_mode_str(s->mode));
+            if(s->start<0) cJSON_AddNullToObject(v,"start"); else cJSON_AddNumberToObject(v,"start",round_to(s->start,3));
+            cJSON_AddNumberToObject(v,"target",round_to(s->target,3)); cJSON_AddNumberToObject(v,"ramp_s",round_to(s->ramp_s,3));
+            cJSON_AddNumberToObject(v,"limit",round_to(s->limit,3)); cJSON_AddNumberToObject(v,"curve",s->curve);
+            cJSON *u=cJSON_AddObjectToObject(v,"until");
+#define WRITE_UNTIL(k) cJSON_AddNumberToObject(u,#k,round_to(s->k,3))
+            WRITE_UNTIL(time_s); WRITE_UNTIL(weight_g); WRITE_UNTIL(pressure_above); WRITE_UNTIL(pressure_below);
+            WRITE_UNTIL(flow_above); WRITE_UNTIL(flow_below); WRITE_UNTIL(volume_ml);
+#undef WRITE_UNTIL
+        }
+    }
+    char *out=cJSON_PrintUnformatted(root); cJSON_Delete(root); return out;
 }

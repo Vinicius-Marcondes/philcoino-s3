@@ -1,3 +1,4 @@
+import { recipeRoutes } from "./routes/recipes.js";
 /* The server. One origin: /api handlers, then the built SPA underneath.
  *
  * ROUTE ORDER IS LOAD-BEARING, and it is the same shape of mistake as
@@ -48,6 +49,7 @@ api.get("/session", (c) => c.json({ ok: true }));
 api.route("/shots", shotRoutes);
 api.route("/compare", compareRoute);
 api.route("/coffees", coffeeRoutes);
+api.route("/recipes", recipeRoutes);
 api.route("/dashboard", dashboardRoutes);
 
 app.route("/api", api);

@@ -167,6 +167,7 @@ function preamble(snap: LogSnapshot): string[] {
       : "config=unavailable — it had not been fetched when this shot began.",
   );
   if (snap.config) lines.push(...configLines(snap.config));
+  lines.push(snap.recipe ? `recipe_json=${JSON.stringify(snap.recipe)}` : "recipe_json=unavailable");
 
   return lines.map((l) => `# ${l}`);
 }

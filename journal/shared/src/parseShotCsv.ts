@@ -1,3 +1,4 @@
+import { parseRecipe, type Recipe } from "./recipes.js";
 /* A philcoino shot CSV, read back.
  *
  * The mirror of app/src/shotCsv.ts, and a deliberate DIVERGENCE from the
@@ -71,6 +72,7 @@ export interface ColumnarSamples {
 }
 
 export interface ParsedShot {
+  recipe: Recipe | null;
   /** The header line verbatim. Stored on the shot: it identifies the writing
    *  build more precisely than anything else in the file. */
   header: string;
@@ -99,6 +101,28 @@ export interface ParsedShot {
 }
 
 export class ShotCsvError extends Error {}
+
+/** The `step_index` column, or undefined when this file has no usable one.
+ *
+ * SAMPLES FIRST, `extra` SECOND, AND THE ORDER IS THE POINT. Both call sites
+ * used to read `parsed.extra["step_index"]` directly, which worked only while
+ * columns.ts had never been taught the name. The day it was, the array moved
+ * into `samples`, `extra` went null, and every recipe shot would have quietly
+ * reverted to deriving its extraction boundary from the phase column —
+ * shotMetrics takes `undefined` as "no step data" and falls back, so nothing
+ * would have failed and the metric would still have looked plausible.
+ *
+ * THE ALL-NULL CASE IS WHY THIS IS NOT JUST A LOOKUP. A known column absent
+ * from a file reads as nulls for every row, not as a missing key — so a shot
+ * carrying a recipe snapshot written by firmware that does not report the step
+ * would hand back a full-length array of nothing, and the phase fallback would
+ * never be reached. A column with no number in it is no column.
+ */
+export function stepIndexOf(parsed: ParsedShot): readonly (number | string | null)[] | undefined {
+  const col = parsed.samples["step_index"] ?? parsed.extra?.["step_index"];
+  if (col === undefined) return undefined;
+  return col.some((v) => typeof v === "number") ? col : undefined;
+}
 
 /** One numeric field.
  *
@@ -142,6 +166,7 @@ function bool(raw: string, line: number, header: string): boolean | null {
 function preambleFields(lines: readonly string[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of lines) {
+    if (line.startsWith("recipe_json=")) continue;
     for (const token of line.split(/\s+/)) {
       const eq = token.indexOf("=");
       if (eq <= 0) continue;
@@ -383,7 +408,14 @@ export function parseShotCsv(text: string): ParsedShot {
     );
   }
 
+  let recipe: Recipe | null = null;
+  const recipeLine = preamble.find(l => l.startsWith("recipe_json="));
+  if (recipeLine && recipeLine !== "recipe_json=unavailable") {
+    try { recipe = parseRecipe(JSON.parse(recipeLine.slice("recipe_json=".length))); }
+    catch { warnings.push("Recipe snapshot is invalid or unsupported; the original file has been retained."); }
+  }
   return {
+    recipe,
     header: headerLine,
     preamble,
     meta,

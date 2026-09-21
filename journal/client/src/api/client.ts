@@ -1,3 +1,4 @@
+import type { Recipe, RecipeEntry } from "shared";
 /* Typed fetch wrappers.
  *
  * Same origin in production — Hono serves this bundle — and proxied to the same
@@ -61,6 +62,12 @@ export interface CoffeeWithCount extends Coffee {
 }
 
 export const api = {
+  recipes: {
+    list: () => req<{recipes:RecipeEntry[]}>("/recipes"),
+    upload: (text:string) => req<{imported:number;duplicates:number}>("/recipes",{method:"POST",body:text}),
+    save: (recipe:Recipe) => req<{imported:number;duplicates:number}>("/recipes",{method:"POST",body:JSON.stringify(recipe)}),
+    remove: (id:string) => req<{ok:true}>(`/recipes/${id}`,{method:"DELETE"}),
+  },
   session: {
     check: () => req<{ ok: true }>("/session"),
     login: (password: string) =>

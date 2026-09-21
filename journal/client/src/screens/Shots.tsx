@@ -16,7 +16,7 @@ import {
   Stars,
 } from "../components/Common.js";
 
-export function Shots() {
+export function Shots({ recipeHash = "" }: { recipeHash?: string }) {
   const [shots, setShots] = useState<ShotSummary[] | null>(null);
   const [coffees, setCoffees] = useState<CoffeeWithCount[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
@@ -31,9 +31,9 @@ export function Shots() {
   useEffect(() => {
     setShots(null);
     void api.shots
-      .list({ coffee, q, unjournaled: needsNotes ? "1" : "", limit: "200" })
+      .list({ recipe: recipeHash, coffee, q, unjournaled: needsNotes ? "1" : "", limit: "200" })
       .then((r) => setShots(r.shots));
-  }, [coffee, q, needsNotes]);
+  }, [coffee, q, needsNotes, recipeHash]);
 
   /* Grouped by day, which is how anyone thinks about their own shots — "the
    * three I pulled on Sunday", not "rows 41 to 43". */
@@ -55,6 +55,7 @@ export function Shots() {
 
   return (
     <div className="space-y-4">
+      {recipeHash && <p className="text-sm text-dim">Showing shots using this recipe. <a {...linkProps("/shots")} className="text-accent">Show all shots</a></p>}
       <div className="flex flex-wrap items-center gap-2">
         <input
           value={q}

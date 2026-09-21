@@ -13,6 +13,7 @@ via a web UI the firmware serves from its own flash.
 - Control **pump power** before and during extraction, capped at 90 %
 - **Extract by weight** — stop when the cup reaches a target
 - **Extract by time** — stop after a target duration
+- Build browser-stored **recipes** with pressure/flow steps, ramps, JSON files and journal storage
 - **Calibrate the scale** and **offset each temperature sensor**
 - Stream live telemetry to every connected client at 10 Hz
 - Serve its **own web UI**, so a browser is the only client and nothing has to be installed
@@ -115,3 +116,5 @@ Cutting a release, or working out which build a machine is running:
 [08-releases](08-releases.md).
 
 Branching, commit messages and pull requests: [09-git](09-git.md).
+
+Recipe editing, execution, file exchange and journal storage: [10-recipes](10-recipes.md).

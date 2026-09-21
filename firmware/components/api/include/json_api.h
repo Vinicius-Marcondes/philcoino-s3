@@ -11,6 +11,8 @@
 
 /* Both return a malloc'd string the caller must free(), or NULL on failure. */
 char *json_telemetry(const machine_snapshot_t *s);
+bool json_recipe_parse(const char *body, recipe_t *r);
+char *json_recipe(const recipe_t *r, uint32_t sequence);
 char *json_config(const philcoino_config_t *c);
 
 /* Apply a partial config body onto cfg. Absent fields are left alone.
