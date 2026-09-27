@@ -8,6 +8,8 @@
 
 import { useEffect, useState } from "react";
 
+import { stripBase, withBase } from "./base.js";
+
 export interface Route {
   path: string;
   /** Everything after the first segment: `/shots/abc` gives ["shots","abc"]. */
@@ -15,8 +17,10 @@ export interface Route {
   query: URLSearchParams;
 }
 
+/* Routes are written without the base; it is stripped on the way in and added
+ * on the way out, and nothing past this file ever sees it. */
 function current(): Route {
-  const path = window.location.pathname;
+  const path = stripBase(window.location.pathname);
   return {
     path,
     segments: path.split("/").filter((s) => s !== ""),
@@ -27,8 +31,9 @@ function current(): Route {
 const listeners = new Set<() => void>();
 
 export function navigate(to: string, replace = false): void {
-  if (to === window.location.pathname + window.location.search) return;
-  window.history[replace ? "replaceState" : "pushState"]({}, "", to);
+  const href = withBase(to);
+  if (href === window.location.pathname + window.location.search) return;
+  window.history[replace ? "replaceState" : "pushState"]({}, "", href);
   for (const l of listeners) l();
 }
 
@@ -56,7 +61,7 @@ export function linkProps(to: string): {
   onClick: (e: React.MouseEvent) => void;
 } {
   return {
-    href: to,
+    href: withBase(to),
     onClick: (e: React.MouseEvent) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();

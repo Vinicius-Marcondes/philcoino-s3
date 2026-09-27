@@ -46,6 +46,10 @@ services:
       JOURNAL_PASSWORD: ${JOURNAL_PASSWORD:?set JOURNAL_PASSWORD in .env}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
       PORT: "3000"
+      # Empty at a domain root. A platform that mounts this under a path and
+      # strips it before forwarding sets it, e.g. /platform/abc — see
+      # server/src/spa.ts.
+      BASE_PATH: ${BASE_PATH:-}
     depends_on:
       db:
         condition: service_healthy

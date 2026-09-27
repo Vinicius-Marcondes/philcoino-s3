@@ -26,6 +26,11 @@ const SERVER_PORT = process.env["PORT"] ?? "3001";
 const JOURNAL_VERSION = process.env["JOURNAL_VERSION"] ?? `${pkg.version}-dev`;
 
 export default defineConfig({
+  /* Relative, so the bundle assumes no mount point. The server rewrites these
+   * to absolute URLs under BASE_PATH when it serves index.html — they cannot
+   * stay relative, or a deep link resolves them under /shots/. See
+   * server/src/spa.ts. */
+  base: "./",
   plugins: [react(), tailwindcss()],
   define: { __JOURNAL_VERSION__: JSON.stringify(JOURNAL_VERSION) },
   server: {
