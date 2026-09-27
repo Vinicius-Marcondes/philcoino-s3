@@ -1,3 +1,4 @@
+import { recipeHash } from "./recipeHash.js";
 /* Rebuild every derived field from the stored file.
  *
  * This is the command journal/AGENTS.md and docs/07-journal.md both cite as the
@@ -21,7 +22,7 @@
  */
 
 import { eq } from "drizzle-orm";
-import { parseShotCsv, parseShotFilename, shotMetrics, ShotCsvError } from "shared";
+import { parseShotCsv, parseShotFilename, shotMetrics, ShotCsvError, stepIndexOf } from "shared";
 
 import { db } from "./db.js";
 import { shots, shotSamples } from "./schema.js";
@@ -59,7 +60,7 @@ for (const row of rows) {
   }
 
   const facts = parseShotFilename(row.filename);
-  const metrics = shotMetrics(parsed.samples);
+  const metrics = shotMetrics(parsed.samples, parsed.recipe?.extraction_step, stepIndexOf(parsed));
 
   /* A hand-set date is the operator's, not the file's. See the header. */
   const manual = row.pulledAtSource === "manual";
@@ -118,6 +119,8 @@ for (const row of rows) {
         sampleCount: parsed.sampleCount,
         truncated: parsed.truncated,
         config: parsed.config,
+        recipeSnapshot: parsed.recipe,
+        recipeHash: parsed.recipe ? await recipeHash(parsed.recipe) : null,
         preamble: parsed.preamble,
         header: parsed.header,
         unknownColumns: parsed.unknownColumns,

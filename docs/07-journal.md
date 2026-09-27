@@ -81,13 +81,21 @@ appearing, and a unit change reads as nothing at all. **That edit must touch bot
 
 ## Reading a shot file
 
-Nine `#` preamble lines, then a header row, then one row per sample. Verified against five real
-exports whose header is byte-identical across all of them:
+Nine `#` preamble lines, then a header row, then one row per sample. Five of the six real
+exports in `server/test/fixtures/` share a byte-identical 20-column header:
 
 ```
 t_s,phase,pressure_bar,pressure_target_bar,brew_c,setpoint_c,brew_raw_c,steam_c,weight_g,
 delivered_g,net_g,flow_gs,flow_gs_ema,pump_flow_mls,pump_pct,heater,pressure_mv,disturbed,sim,t_ms
 ```
+
+**THE SIXTH IS THERE BECAUSE THEY ALL PREDATE THREE COLUMNS**, and a fixture set that only
+knows one era cannot see the writer move. `shot-2026-09-21` is a current export carrying
+`pump_applied_pct` after `pump_pct`, and `step_index` and `flow_target_mls` after `t_ms`; the
+other five import with a warning saying they predate those, which is leniency working rather
+than a fault. What the tests assert across the whole set is that no fixture has an **unknown**
+column — that is the shape writer/reader drift takes, and `journal/` may not import `app/src`,
+so a fixture from the current era is the only thing on this side that can notice it.
 
 `docs/04-app.md` documents it from the writing side. What matters from the reading side:
 
@@ -97,6 +105,11 @@ delivered_g,net_g,flow_gs,flow_gs_ema,pump_flow_mls,pump_pct,heater,pressure_mv,
   chart. The writer emits nothing for a transducer that is not reporting; 0 bar is a legitimate
   reading on an idle machine, and an idle machine must not look like a dead sensor.
 - **`heater` is the wire's 0.0–1.0 duty**, not a percentage. Only the chart scales it.
+- **Two pump columns, and they are different numbers.** `pump_pct` is what the phase commanded —
+  flat across a phase, and under pressure control not what the pump did. `pump_applied_pct` is
+  what it got, after the control law, the min/cap window and the overpressure taper.
+  `docs/03-api.md` calls the second one the one to plot; the chart here labels them `pump cmd`
+  and `pump`, matching the machine's own screen so one curve does not read as two measurements.
 - **Early weights go negative** — `-0.03`, `-0.07` in real files. The shot's zero is taken at the
   start edge and the cell drifts and rings under the group.
 - **`delivered_g` and `net_g` diverge**, by a lot: 30.21 against 15.26 in one measured file.
@@ -174,13 +187,15 @@ It is **derived in `serialise.ts`, not stored**, so the rule can improve without
 
 ## What is stored
 
-Three tables. Journal fields live **on the shots row**: the relation is one-to-one and every list
+Four tables. Journal fields live **on the shots row**: the relation is one-to-one and every list
 query wants them, so a join would buy nothing but a join.
 
 ```
 coffees        name, roaster, origin, process, roast_date, opened_on, archived
 
-shots          sha256 UNIQUE, filename, raw_csv
+recipes        content_hash UNIQUE, recipe jsonb, created_at
+
+shots          sha256 UNIQUE, filename, raw_csv, recipe_snapshot jsonb, recipe_hash
                pulled_at, pulled_at_source
                ended, duration_s, delivered_g, net_g, sample_count, truncated, sim
                config jsonb, preamble[], header, unknown_columns[], missing_columns[]
@@ -206,7 +221,7 @@ shot_samples   (shot_id, t_s) PK, phase, the 17 numeric columns, extra jsonb
 
 ## The screens
 
-Six routes, and the palette is **copied** from `app/src/index.css` — same `--pc-*` tokens, same
+Seven routes, and the palette is **copied** from `app/src/index.css` — same `--pc-*` tokens, same
 lifted dark values. Copied rather than imported, because these build separately; the reason to
 accept the drift risk is that a curve has to look the same here as it does in the kitchen.
 
@@ -221,6 +236,8 @@ accept the drift risk is that a curve has to look the same here as it does in th
   it was only started earlier.
 - **Upload** — drag-drop, one file or a folder's worth, with a per-file result.
 - **Coffees** — bags, roast dates, archive.
+- **Recipes** — file library, step details and the recipe graph, exports, and links to matching
+  shots. A shot's executed recipe draws the same graph.
 
 ### The dial-in loop
 
@@ -294,4 +311,17 @@ tidy away.
 > The repo's `.gitignore` has a blanket `*.csv`, so there is an explicit
 > `!journal/server/test/fixtures/*.csv` exception. Without it the fixtures never commit and the
 > suite is green locally and empty on a fresh clone — which is why the first test asserts there
-> are five of them.
+> are six of them.
+
+## Recipe files and shot associations
+
+The Recipes screen imports, displays, exports and deletes versioned recipe files. Postgres
+adds a `recipes` table (`id`, unique `content_hash`, `recipe` JSONB, `created_at`); shots add
+nullable `recipe_snapshot` and `recipe_hash`. Hash matching associates entries with shots
+without a foreign key that could rewrite history on deletion. Shot details can save a snapshot
+into the library. Authenticated `/api/recipes` GET lists entries with matching shot counts;
+POST imports a single/library file and returns imported/duplicate counts; DELETE `/:id` removes
+only the library entry. [10-recipes](10-recipes.md) defines the separate file contract.
+Journal still never connects to the machine or imports its API types.
+
+`GET /api/shots?recipe=<content_hash>` filters the shot list for recipe-library links.

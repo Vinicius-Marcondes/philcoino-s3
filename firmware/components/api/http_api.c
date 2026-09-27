@@ -87,7 +87,7 @@ static esp_err_t read_body(httpd_req_t *req, char *buf, size_t buf_len)
     while (got < len) {
         const int r = httpd_req_recv(req, buf + got, len - got);
         if (r == HTTPD_SOCK_ERR_TIMEOUT) {
-            continue;
+            return send_status(req, "408 Request Timeout", "request body timed out");
         }
         if (r <= 0) {
             send_error(req, HTTPD_400_BAD_REQUEST, "read failed");
@@ -322,6 +322,51 @@ static esp_err_t post_pump_cal_stop(httpd_req_t *req)
 /* Stopping is by WEIGHT ONLY — see shot.h. The `by` field is still accepted so
  * an app written against the original contract gets a clear answer rather than
  * a silently different behaviour. */
+static esp_err_t get_shot_recipe(httpd_req_t *req) {
+    recipe_t *r=malloc(sizeof(*r)); if(!r) return send_status(req,HTTP_503_BUSY,"out of memory");
+    uint32_t sequence; bool present=machine_get_recipe(r,&sequence);
+    char *out=json_recipe(present ? r:NULL,sequence); free(r);
+    if(!out) return send_status(req,HTTP_503_BUSY,"out of memory");
+    httpd_resp_set_type(req,"application/json");
+    esp_err_t err=httpd_resp_sendstr(req,out); free(out); return err;
+}
+static esp_err_t post_recipe_prepare(httpd_req_t *req) {
+    char body[128]; if(read_body(req,body,sizeof(body))!=ESP_OK) return ESP_FAIL;
+    double temp;
+    if(!json_get_number(body,"brew_c",&temp) || !isfinite(temp) ||
+       !(temp==0 || (temp>=20 && temp<=100)))
+        return send_error(req,HTTPD_400_BAD_REQUEST,"brew_c must be 20-100 C, or 0 to clear");
+    machine_snapshot_t state; machine_get_snapshot(&state);
+    if(state.mode!=MACHINE_MODE_BREW || state.shot_active)
+        return send_status(req,HTTP_409_CONFLICT,"prepare requires brew mode with no active shot");
+    const machine_cmd_t cmd={.type=MACHINE_CMD_PREPARE,.target_g=(float)temp};
+    return post_command(req,&cmd);
+}
+/* Recipes have their own bounded body allowance. The recipe is copied into the
+ * machine's staging slot before this returns, so the request's memory is
+ * released before any actuator can consume it -- machine_post_recipe() carries
+ * the argument for why the payload no longer rides in the command itself. */
+static esp_err_t post_recipe_start(httpd_req_t *req) {
+    if(req->content_len<=0 || req->content_len>=RECIPE_BODY_MAX)
+        return send_error(req,HTTPD_400_BAD_REQUEST,"recipe body too large or empty");
+    char *body=malloc(req->content_len+1);
+    recipe_t *recipe=calloc(1,sizeof(*recipe));
+    if(!body || !recipe) { free(body); free(recipe); return send_status(req,HTTP_503_BUSY,"out of memory"); }
+    if(read_body(req,body,req->content_len+1)!=ESP_OK) {free(body);free(recipe);return ESP_FAIL;}
+    bool valid=json_recipe_parse(body,recipe); free(body);
+    if(!valid) {free(recipe);return send_error(req,HTTPD_400_BAD_REQUEST,"invalid recipe version, steps or values");}
+    machine_snapshot_t state; machine_get_snapshot(&state);
+    if(state.mode!=MACHINE_MODE_BREW || state.shot_active || !state.pressure_ok || !phal_scale_present()) {
+        free(recipe); return send_status(req,HTTP_409_CONFLICT,"recipe requires brew mode, pressure and scale, with no active shot");
+    }
+    esp_err_t err=machine_post_recipe(recipe); free(recipe);
+    if(err==ESP_ERR_INVALID_STATE)
+        return send_status(req,HTTP_409_CONFLICT,"a recipe start is already in flight");
+    if(err!=ESP_OK) return send_status(req,HTTP_503_BUSY,"machine busy");
+    httpd_resp_set_type(req,"application/json");
+    return httpd_resp_sendstr(req,"{\"ok\":true}");
+}
+
 static esp_err_t post_shot_start(httpd_req_t *req)
 {
     char body[128];
@@ -596,6 +641,9 @@ static const httpd_uri_t k_routes[] = {
     { .uri = "/api/fault/clear",     .method = HTTP_POST,  .handler = post_clear_fault },
     { .uri = "/api/cooldown",        .method = HTTP_POST,  .handler = post_cooldown },
     { .uri = "/api/scale/calibrate", .method = HTTP_POST,  .handler = post_calibrate },
+    { .uri = "/api/shot/recipe", .method = HTTP_GET, .handler = get_shot_recipe },
+    { .uri = "/api/shot/recipe", .method = HTTP_POST, .handler = post_recipe_start },
+    { .uri = "/api/recipe/prepare", .method = HTTP_POST, .handler = post_recipe_prepare },
     { .uri = "/api/shot/start",      .method = HTTP_POST,  .handler = post_shot_start },
     { .uri = "/api/shot/stop",       .method = HTTP_POST,  .handler = post_shot_stop },
 #if CONFIG_PHILCOINO_FAULT_INJECT
@@ -624,6 +672,22 @@ esp_err_t http_api_start(httpd_handle_t *out)
      * live view. See the note in sdkconfig.defaults. */
     cfg.max_open_sockets = 20;
     cfg.lru_purge_enable = true;
+    /* Every send() runs in the one task that also accepts connections, so
+     * this is how long a single client that has stopped reading can freeze the
+     * whole server. The IDF default of 5 s, paid once per telemetry frame to a
+     * phone that had slept with the page open, is what left the board
+     * answering ping and refusing every browser (see ws_telemetry.c). 2 s is
+     * still an age for a SPIFFS chunk to a healthy client beside the router. */
+    cfg.send_wait_timeout = 2;
+    /* Off by default. Without it, a peer that vanishes while its socket is
+     * idle — nothing unacknowledged, so no retransmit timer — holds its session
+     * and its lwIP control block indefinitely. 5 s idle, then 3 probes 5 s
+     * apart: a dead client is reaped in about 20 s. lwIP compiles keepalive in
+     * unconditionally (LWIP_TCP_KEEPALIVE in the port's lwipopts.h). */
+    cfg.keep_alive_enable   = true;
+    cfg.keep_alive_idle     = 5;
+    cfg.keep_alive_interval = 5;
+    cfg.keep_alive_count    = 3;
     /* Routes above, plus the three /api/ota routes from ota_register(), /ws
      * from ws_telemetry_start() and the catch-all from web_ui_start(). Five of
      * the eight spare slots are used; httpd_register_uri_handler() returns
@@ -636,7 +700,14 @@ esp_err_t http_api_start(httpd_handle_t *out)
      * pattern when it ENDS IN an asterisk or question mark, and all of them are
      * literals, so they keep matching exactly as under the default matcher. */
     cfg.uri_match_fn = httpd_uri_match_wildcard;
-    cfg.stack_size = 6144;
+    /* Raised for the recipe routes. The original reason given -- the by-value
+     * queue item -- no longer applies, since the recipe now reaches the machine
+     * through a staging slot and the handler heap-allocates. What is left is
+     * cJSON's recursive descent over a body up to RECIPE_BODY_MAX, which has not
+     * been measured. NOT reduced on the strength of a stale comment: the cost of
+     * being wrong is an HTTP-task stack overflow. Measure with
+     * uxTaskGetStackHighWaterMark() under a 16-step POST before touching it. */
+    cfg.stack_size = 12288;
 
     httpd_handle_t server = NULL;
     const esp_err_t err = httpd_start(&server, &cfg);

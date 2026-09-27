@@ -111,7 +111,17 @@ headroom: a browser opens several parallel connections, and with `lru_purge_enab
 evicts the *least recently used* socket — which is whichever telemetry socket has been quietly
 receiving. Shrinking this silently kills one client's live view whenever another loads the UI.
 The reasoning was written around a phone app that no longer exists; **two browsers are the same
-problem**, so do not shrink it on those grounds.
+problem**, so do not shrink it on those grounds. And every socket needs a TCP control block
+from a *separate* pool: `CONFIG_LWIP_MAX_ACTIVE_TCP` must stay at or above
+`CONFIG_LWIP_MAX_SOCKETS`, or lwIP drops SYNs silently before httpd's LRU purge can fire.
+
+**One WebSocket client must never be able to stall the httpd task.** Each telemetry frame is a
+blocking `send()` in the task that also accepts connections. `ws_telemetry.c` allows one frame in
+flight per client and drops a client whose send fails. Without that, one phone asleep with the page
+open wedged the whole server: it answered ping and refused browsers for minutes. **Never call
+`httpd_queue_work()` (or `httpd_sess_trigger_close()`) from inside a work item.** Under
+`CONFIG_HTTPD_QUEUE_WORK_BLOCKING` that can deadlock the httpd task on itself. See
+`docs/02-firmware.md`.
 
 **SPIFFS has no directories.** It stores each file's entire path as one flat object name, capped
 by `CONFIG_SPIFFS_OBJ_NAME_LEN` (default 32, ours 160, ceiling 188). Vite's hashed paths run

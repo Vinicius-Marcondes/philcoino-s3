@@ -24,6 +24,8 @@ export type SelectableMode = (typeof SELECTABLE_MODES)[number];
 /** Why the last shot ended. `none` before the first shot of a session. */
 export type ShotEnd =
   | "none"
+  | "recipe_complete"
+  | "sensor_lost"
   | "target"
   | "timeout"
   | "scale_stalled"
@@ -42,6 +44,12 @@ export type ShotEnd =
 export type ShotPhase = "idle" | "preinfusion" | "soak" | "extracting" | "done";
 
 export interface ShotState {
+  sequence?: number;
+  recipe_id?: string;
+  step_index?: number;
+  step_name?: string;
+  step_elapsed_ms?: number;
+  control?: "pressure" | "flow" | "soak" | "legacy";
   active: boolean;
   phase: ShotPhase;
   /** The three clocks. `preinfusion_ms` covers the whole pre-extraction block,
@@ -110,6 +118,8 @@ export interface PumpCalResult extends PumpCal {
 }
 
 export interface Telemetry {
+  flow_target_mls?: number;
+  prepared_brew_c?: number;
   /** Milliseconds since boot. Monotonic — use it to order frames and spot gaps. */
   t: number;
   mode: Mode;
@@ -377,3 +387,11 @@ export interface OtaStatus {
 export interface ApiError {
   error: string;
 }
+
+/** Recipe files are a separate, versioned contract (docs/10-recipes.md). The
+ * execution endpoint transports one such file without inventing another type. */
+export interface RecipeExecutionResponse {
+  sequence: number;
+  recipe: import("../recipes").Recipe | null;
+}
+export interface RecipePrepareRequest { brew_c: number; }

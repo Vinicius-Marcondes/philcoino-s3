@@ -1,3 +1,5 @@
+import { api } from "../api/client";
+import { parseRecipe, type Recipe } from "../recipes";
 /* The shot graph's buffer, the log behind it, and the switches that decide what
  * it draws.
  *
@@ -281,6 +283,8 @@ export const LOG_COLUMNS: readonly LogColumn[] = [
    * coffee: it is how a dropped frame or a stalled socket shows up, which is
    * otherwise invisible once samples are deduped onto the shot clock. */
   { header: "t_ms", value: (t) => t.t },
+  { header: "step_index", value: t => t.shot.step_index ?? null },
+  { header: "flow_target_mls", value: t => t.flow_target_mls ?? null, dp: 2 },
 ];
 
 /* ----------------------------------------------------------------- buffer */
@@ -508,7 +512,10 @@ export interface ChartSnapshot {
 
 export const chartSnapshot = (): ChartSnapshot => ({ x, cols, phases, recording });
 
+let startRecipe: Recipe | null = null;
+let recipeCapture = 0;
 export interface LogSnapshot {
+  recipe: Recipe | null;
   columns: readonly LogColumn[];
   /** One array per column, in `columns` order. */
   rows: (number | string | null)[][];
@@ -521,6 +528,7 @@ export const logSnapshot = (): LogSnapshot => ({
   columns: LOG_COLUMNS,
   rows: log,
   config: startConfig,
+  recipe: startRecipe,
   truncated: x.length >= MAX_SAMPLES,
 });
 
@@ -543,6 +551,8 @@ const reset = () => {
   phases = [];
   log = emptyLog();
   startConfig = useMachine.getState().config;
+  startRecipe = null;
+  recipeCapture++;
   flowEma = 0;
   lastElapsedMs = -1;
   /* The previous shot's settle goes with its curve. Left behind, the next
@@ -605,6 +615,15 @@ const record = (t: Telemetry) => {
     if (!useChartPrefs.getState().enabled) return;
     reset();
     recording = true;
+    if (shot.recipe_id) {
+      const capture=recipeCapture, sequence=shot.sequence;
+      const host=useMachine.getState().host;
+      void api.executionRecipe(host).then(result=>{
+        if(capture===recipeCapture && host===useMachine.getState().host && result.sequence===sequence && result.recipe) {
+          startRecipe=parseRecipe(result.recipe);
+        }
+      }).catch(()=>{ /* CSV explicitly reports unavailable; never substitute an edited local recipe. */ });
+    }
   }
 
   /* THE SETTLE RUNS ABOVE THE RECORDING GUARD, and it has to.

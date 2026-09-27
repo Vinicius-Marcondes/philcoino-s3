@@ -49,6 +49,13 @@ export const COLUMNS = [
   { header: "flow_gs_ema", kind: "number", unit: "g/s", label: "flow" },
   { header: "pump_flow_mls", kind: "number", unit: "ml/s", label: "pump flow" },
   { header: "pump_pct", kind: "number", unit: "%", label: "pump" },
+  /* What the pump actually GOT, as against what the phase asked for. The two
+   * are different numbers whenever the pressure loop is running — pump_pct is
+   * the phase's command, this is the figure left after the control law, the
+   * min/cap window and the overpressure taper, and docs/03-api.md calls it the
+   * one to plot. The writer added it rather than redefining pump_pct, because
+   * changing what an existing column means is invisible from this side. */
+  { header: "pump_applied_pct", kind: "number", unit: "%", label: "pump, applied" },
   /* 0.0–1.0, NOT a percentage. The writer logs the wire's duty so a row reads
    * against `curl /api/state` without a conversion; only the chart scales it. */
   { header: "heater", kind: "number", unit: "", label: "heater duty" },
@@ -56,6 +63,14 @@ export const COLUMNS = [
   { header: "disturbed", kind: "bool", unit: "", label: "disturbed" },
   { header: "sim", kind: "bool", unit: "", label: "simulated" },
   { header: "t_ms", kind: "number", unit: "ms", label: "since boot" },
+
+  /* The recipe columns. Zero-based into the snapshot's `steps`, and the two
+   * absences mean different things: -1 is a shot the machine ran without a
+   * recipe, an EMPTY field is firmware that predates the field entirely. Read
+   * one as the other and a legacy shot acquires a step it never had. */
+  { header: "step_index", kind: "number", unit: "", label: "recipe step" },
+  /* 0 outside an active flow step, which is not a target of zero. */
+  { header: "flow_target_mls", kind: "number", unit: "ml/s", label: "flow target" },
 ] as const satisfies readonly CsvColumn[];
 
 export type ColumnHeader = (typeof COLUMNS)[number]["header"];

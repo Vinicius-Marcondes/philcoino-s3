@@ -211,3 +211,8 @@ notice too, and record the four places this machine forced a change.
 
 The one-dimensional Kalman filter it depends on is a port of
 [SimpleKalmanFilter](https://github.com/denyssene/SimpleKalmanFilter) (MIT).
+
+The recipe step executor (`firmware/components/machine/recipe.{c,h}`) and flow-mode pump
+control also derive from Gaggiuino's `release/stm32-blackpill` branch: its PhaseProfiler and
+`setPumpFlow()`. They retain CC BY-NC 4.0 attribution and non-commercial restrictions.
+See [Recipes](docs/10-recipes.md) for file exchange, browser storage and journal support.

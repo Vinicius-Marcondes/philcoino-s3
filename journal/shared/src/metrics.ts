@@ -154,7 +154,11 @@ function round(v: number | null, dp: number): number | null {
   return Math.round(v * f) / f;
 }
 
-export function shotMetrics(samples: ColumnarSamples): ShotMetrics {
+export function shotMetrics(
+  samples: ColumnarSamples,
+  extractionStep?: number,
+  stepIndex?: readonly (number | string | null)[],
+): ShotMetrics {
   const t = nums(samples, "t_s") ?? [];
   const mask = extractMask(samples);
   const p = phases(samples);
@@ -176,8 +180,13 @@ export function shotMetrics(samples: ColumnarSamples): ShotMetrics {
    * together — is what the Live screen shows as one number, and the two halves
    * summing to the total is a property the firmware guarantees. */
   let preinfusionS: number | null = null;
-  if (p !== null) {
-    const first = p.findIndex((v) => v === EXTRACT_PHASE);
+  if (p !== null || stepIndex !== undefined) {
+    /* A custom recipe can begin extraction with a soak. Its declared boundary
+     * owns the timing; the phase mask still excludes pump-off samples from
+     * pressure/flow averages, exactly as it does for legacy shots. */
+    const first = extractionStep !== undefined && stepIndex !== undefined
+      ? stepIndex.findIndex(v => typeof v === "number" && v >= extractionStep)
+      : p?.findIndex(v => v === EXTRACT_PHASE) ?? -1;
     if (first > 0) preinfusionS = t[first] ?? null;
     else if (first === 0) preinfusionS = 0;
   }

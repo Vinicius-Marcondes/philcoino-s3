@@ -3,7 +3,8 @@
 React 19.2 + TypeScript, built by Vite, styled with Tailwind, served by the machine from its own
 flash. **One client and one render target: the browser.** There is no iOS app and no Android app.
 
-> **Built, running on the machine, and verified.** Pushed with `./pc ota --web-only`; all three
+> **The original three screens were verified on the machine.** The Recipes screen and
+> recipe execution have automated checks but await browser/hardware commissioning. Pushed with `./pc ota --web-only`; all three
 > screens render against live telemetry, Settings reads all 28 fields, and the operator has
 > confirmed a field edit commits on blur and round-trips through `PATCH /api/config`. `app/`
 > builds in well under a second and typechecks under `strict`.
@@ -107,12 +108,12 @@ machine fits inside 1024, which is why production is unaffected.
 
 ## Screens
 
-Three routes — `/`, `/scale`, `/settings` — with a tab bar. Real URLs, so a screen is
+Four routes — `/`, `/recipes`, `/scale`, `/settings` — with a tab bar. Real URLs, so a screen is
 bookmarkable and a reload stays where it was: `web_ui.c` rewrites any unmatched non-`/api/` path
 to `index.html`, and the client reads `window.location.pathname` on load.
 
 The router is about twenty-five lines over `history.pushState` and `popstate` in `src/App.tsx`.
-Three flat routes with no parameters do not justify a routing dependency, and the server half
+Four flat routes with no parameters do not justify a routing dependency, and the server half
 already existed.
 
 ### Live
@@ -599,7 +600,7 @@ Three things the machine grew after this document was written, now in the app:
   restore, so no config field and no migration were needed for it.
 
 One thing in this spec that is **not** built: the pump slider referenced under *Safety note*
-below. Manual pump control has no place in the three screens, and `/api/pump` is a
+below. Manual pump control has no place in these screens, and `/api/pump` is a
 commissioning tool. The safety reasoning still applies to whatever eventually exposes it.
 
 ## Building and flashing
@@ -691,3 +692,17 @@ bun install                  # package manager
 `node_modules` is **90 MB**, down from 532 MB under Expo, and the dev server is ready in about
 100 ms. Four runtime dependencies: `react`, `react-dom`, `zustand` and `uplot` — the last added
 for the shot graph, and it brings no dependencies of its own.
+
+## Recipe library
+
+Recipes adds a fourth tab with an ordered step editor, a graph of the recipe above it
+(`components/RecipeChart.tsx` over `recipePreview.ts`, uPlot, the shot graph's palette), and
+JSON file import/export. The local
+library and selected id live under `philcoino.recipes`; clearing site data removes them.
+The recipe selector sits at the top of the normal Live screen, above the temperature card.
+The fault screen shows fault recovery only.
+Failed storage writes preserve the open editor and expose an export path. Live selects and
+prepares recipes; both existing START controls submit the saved recipe through the same store
+action. No browser timer drives execution. [10-recipes](10-recipes.md) defines the editor,
+file contract and limits. CSV snapshots come from the machine's immutable execution copy,
+not the browser library, and add step/flow-target columns without altering existing units.

@@ -674,3 +674,39 @@ means editing `ota.c`, `types.ts` and this document; `json.c` is not involved an
 such a commit is not an oversight.
 
 If the contract grows past roughly twenty fields, revisit that decision.
+
+## Recipe execution
+
+See [10-recipes](10-recipes.md) for the versioned recipe object and all numeric bounds.
+`POST /api/shot/recipe` starts a recipe; its body is that entire file object, not a recipe id.
+It has a dedicated body limit of less than 16384 bytes rather than expanding every small API
+request. Returns `400` for malformed/unsupported recipes, `409` unless in brew mode with no
+active shot and live pressure/scale sensors, `503` on queue/memory exhaustion, and
+`{"ok":true}` when queued. The control task rechecks eligibility. Existing
+`POST /api/shot/start` retains its weight-only legacy body and response.
+
+`POST /api/recipe/prepare` accepts `{"brew_c":93}` (20–100 °C), or `{"brew_c":0}` to clear.
+Requires brew mode without an active shot (`409` otherwise); returns `{"ok":true}` when
+queued. This override lives only in RAM, clears when leaving brew or rebooting, and cannot
+start heating from idle. Recipe start atomically applies its own temperature. Preparation
+remains after the shot to allow another; legacy start clears it. Off-temperature shots remain
+allowed and report `shot.temp_ok=false`.
+
+`GET /api/shot/recipe` returns `{"sequence":1,"recipe":<recipe object>}` or `recipe:null`
+for legacy/no shot. Sequence increments for every accepted start and resets on reboot. This
+is only the current/most recent execution copy, replaced by the next start: no history list,
+no persistent storage. Read it against telemetry's sequence to avoid attaching another shot.
+
+Telemetry adds top-level `prepared_brew_c` (0 when absent) and `flow_target_mls` (0 outside
+an active flow step). `shot` adds `sequence`, `recipe_id` (empty for legacy), `step_index`
+(-1 for legacy), `step_name`, `step_elapsed_ms` (frozen at ending), and `control`
+(`legacy`, `pressure`, `flow`, `soak`). Existing phase and split timers remain. Step identity
+survives completion. `pressure_target_bar` means the pressure limit during a flow step.
+
+Recipe endings add `recipe_complete` (final condition reached) and `sensor_lost` (required
+feedback unavailable). Target weight and the existing safety endings remain. Recipe shots
+require the sensors throughout; the documented legacy pressure-sensor fallback is unchanged.
+
+Request-body receive timeouts return `408` instead of retrying indefinitely, so an incomplete
+recipe upload cannot monopolize the HTTP task. Recipe JSON nesting is limited to eight levels
+before recursive parsing; embedded JSON NUL is rejected rather than truncating strings.

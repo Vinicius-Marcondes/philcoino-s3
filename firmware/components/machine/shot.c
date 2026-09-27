@@ -4,6 +4,7 @@
 #include "shot.h"
 
 #include <math.h>
+#include <stddef.h>
 
 bool shot_active(const shot_state_t *s)
 {
@@ -18,6 +19,9 @@ bool shot_active(const shot_state_t *s)
 void shot_begin(shot_state_t *s, uint32_t now_ms, float weight_g,
                 float target_g, float brew_c, float setpoint_c)
 {
+    s->recipe = NULL;
+    recipe_reset(&s->recipe_run);
+    s->recipe_previous_ms = now_ms;
     s->phase            = SHOT_PREINFUSION;
     s->started_ms       = now_ms;
     s->target_g         = target_g;
@@ -125,6 +129,8 @@ const char *shot_phase_str(shot_phase_t phase)
 const char *shot_end_str(shot_end_t why)
 {
     switch (why) {
+        case SHOT_END_RECIPE:      return "recipe_complete";
+        case SHOT_END_SENSOR:      return "sensor_lost";
         case SHOT_END_TARGET:      return "target";
         case SHOT_END_TIMEOUT:     return "timeout";
         case SHOT_END_STALLED:     return "scale_stalled";
@@ -222,6 +228,41 @@ uint8_t shot_update(shot_state_t *s, const philcoino_config_t *cfg,
         s->ended    = SHOT_END_STALLED;
         s->ended_ms = now_ms;
         return 0;
+    }
+
+    if (s->recipe) {
+        if (!s->recipe_sensor_ok) {
+            shot_abort(s, SHOT_END_SENSOR, now_ms);
+            return 0;
+        }
+        const uint32_t dt = now_ms - s->recipe_previous_ms;
+        s->recipe_previous_ms = now_ms;
+        const bool was_soak = s->recipe_run.entered &&
+            s->recipe->steps[s->recipe_run.index].mode == RECIPE_SOAK;
+        recipe_tick(&s->recipe_run, s->recipe, now_ms, s->recipe_pressure,
+                    s->recipe_flow, s->delivered_g, s->recipe_volume);
+        if (s->recipe_run.finished) {
+            shot_abort(s, SHOT_END_RECIPE, now_ms);
+            return 0;
+        }
+        const recipe_step_t *step = &s->recipe->steps[s->recipe_run.index];
+        bool extracting = s->recipe_run.index >= s->recipe->extraction_step;
+        if (!s->extract_started && extracting) {
+            s->extract_started = true;
+            s->extract_started_ms = now_ms;
+            s->last_progress_ms = now_ms;
+        }
+        /* Soak pauses the remaining window, never grants a fresh one. Splitting
+         * a stalled extraction into many steps must not defeat the guard. */
+        if (!extracting) s->last_progress_ms = now_ms;
+        else if (was_soak && s->last_progress_ms != now_ms) s->last_progress_ms += dt;
+        if (extracting && now_ms - s->last_progress_ms >= SHOT_PROGRESS_MS) {
+            shot_abort(s, SHOT_END_NO_PROGRESS, now_ms);
+            return 0;
+        }
+        s->phase = step->mode == RECIPE_SOAK ? SHOT_SOAKING :
+                   extracting ? SHOT_EXTRACTING : SHOT_PREINFUSION;
+        return 0; /* recipe pressure/flow commands are resolved by machine.c */
     }
 
     /* The profile, off one clock. Either duration at 0 collapses its phase away:

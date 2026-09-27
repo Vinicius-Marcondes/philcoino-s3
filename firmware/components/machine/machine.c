@@ -135,6 +135,80 @@ static const char *TAG = "machine";
 
 static portMUX_TYPE       s_lock = portMUX_INITIALIZER_UNLOCKED;
 static machine_snapshot_t s_snap;
+static recipe_t s_execution;
+/* Seqlock over s_execution. Even means settled, odd means ctrl_task is mid-copy.
+ *
+ * The obvious guard was s_lock, and it was wrong for the same reason line ~1328
+ * computes fpc before taking it: the zero-cross ISR contends for that spinlock,
+ * and holding it across a ~560-word copy makes the ISR spin on the other core.
+ * The reader is an HTTP GET that chart.ts fires on the SHOT START EDGE, so it
+ * lands exactly while the pump is ramping. A seqlock takes the copy out of the
+ * critical section entirely: the writer brackets it with two one-line sections
+ * and the reader takes no lock at all.
+ *
+ * ctrl_task itself already reads s_execution unlocked on every tick through
+ * shot->recipe; the cross-core read was always the only hazard here. */
+static volatile uint32_t s_recipe_gen;
+/* The single staging slot machine_post_recipe() fills, drained by apply_command.
+ * See machine.h for why the recipe does not ride in the command union. */
+static recipe_t s_staged;
+static bool s_staged_full;
+static bool s_has_recipe;
+static uint32_t s_shot_sequence;
+static float s_prepared_brew_c;
+static float s_volume_ml;
+static bool s_recipe_sensor_lost; /* latched by the fast pump task until the next start */
+bool machine_get_recipe(recipe_t *out, uint32_t *sequence) {
+    /* Called from the HTTP task only, which is what makes the yield legal. The
+     * write window is a single copy once per shot start, so the first attempt
+     * wins in all but the one case that matters -- chart.ts fetches this ON the
+     * start edge -- and that case waits a tick rather than reporting the recipe
+     * missing. s_recipe_gen is volatile and the writer's critical sections are
+     * full barriers, so the two reads of it cannot be folded into one. */
+    for (int attempt = 0; attempt < 6; attempt++) {
+        if (attempt) vTaskDelay(1);
+        uint32_t before = s_recipe_gen;
+        if (before & 1u) continue;          /* mid-write */
+        /* The bracketing barriers are the other half of the seqlock. Volatile
+         * orders the two generation reads against each other but not against
+         * these plain ones, so without them the compiler is free to hoist the
+         * copy outside the window it is being checked against. */
+        __asm__ volatile("" ::: "memory");
+        bool present = s_has_recipe;
+        if (present) *out = s_execution;
+        *sequence = s_shot_sequence;
+        __asm__ volatile("" ::: "memory");
+        if (s_recipe_gen == before) return present;
+    }
+    /* Unreachable in practice, and 0 is a real sequence number, so do not invent
+     * one: take the word under the lock, which is what the lock is cheap for. */
+    portENTER_CRITICAL(&s_lock);
+    *sequence = s_shot_sequence;
+    portEXIT_CRITICAL(&s_lock);
+    return false;
+}
+
+esp_err_t machine_post_recipe(const recipe_t *r) {
+    portENTER_CRITICAL(&s_lock);
+    bool taken = s_staged_full;
+    if (!taken) s_staged_full = true;
+    portEXIT_CRITICAL(&s_lock);
+    if (taken) return ESP_ERR_INVALID_STATE;
+
+    /* The claim above is what makes this copy safe outside the lock: no second
+     * poster can be here, and ctrl_task does not read the slot until the command
+     * it is about to queue arrives. */
+    s_staged = *r;
+
+    const machine_cmd_t cmd = { .type = MACHINE_CMD_RECIPE_START };
+    esp_err_t err = machine_post_command(&cmd);
+    if (err != ESP_OK) {
+        portENTER_CRITICAL(&s_lock);
+        s_staged_full = false;              /* nothing will drain it */
+        portEXIT_CRITICAL(&s_lock);
+    }
+    return err;
+}
 static float              s_heater_duty;      /* written by ctrl, read by heater */
 /* Stamped every time s_heater_duty is written. The heater task treats a stale
  * stamp as proof the control task is gone and forces the element off. This is
@@ -148,6 +222,7 @@ typedef struct {
     uint8_t pct;            /* already resolved; applied when target_bar == 0 */
     uint8_t min_pct;
     uint8_t cap_pct;
+    bool recipe_control, flow_control;
     float   target_bar;     /* 0 == open loop, the off sentinel               */
     float   flow_mls;       /* 0 == unrestricted; caps the loop's stroke rate  */
     float   offset_mv;
@@ -385,7 +460,7 @@ esp_err_t machine_pump_cal_stop(pump_cal_t *out)
 static float active_setpoint(machine_mode_t mode, const philcoino_config_t *cfg)
 {
     switch (mode) {
-        case MACHINE_MODE_BREW:  return cfg->brew_setpoint_c;
+        case MACHINE_MODE_BREW:  return s_prepared_brew_c > 0 ? s_prepared_brew_c : cfg->brew_setpoint_c;
         case MACHINE_MODE_STEAM: return cfg->steam_setpoint_c;
         default:                 return 0.0f;
     }
@@ -407,6 +482,7 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                  * longer being held at temperature. */
                 shot_abort(shot, SHOT_END_STOPPED, now_ms);
                 *mode = cmd->mode;
+                s_prepared_brew_c = 0;
                 /* Integral state from brew must not carry into steam. */
                 s_ctrl->api->reset(s_ctrl);
                 /* Zero the pump on EVERY mode change, not just into idle. A
@@ -462,7 +538,24 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                      (double)brew_c, (double)(s_cfg.brew_setpoint_c + COOLDOWN_MARGIN_C));
             break;
 
-        case MACHINE_CMD_SHOT_START:
+        case MACHINE_CMD_PREPARE:
+            if (*mode == MACHINE_MODE_BREW && !shot_active(shot))
+                s_prepared_brew_c = cmd->target_g;
+            break;
+        case MACHINE_CMD_RECIPE_START:
+        case MACHINE_CMD_SHOT_START: {
+            const bool is_recipe = cmd->type == MACHINE_CMD_RECIPE_START;
+            /* Drain the staging slot BEFORE any of the rejections below. Every
+             * path out of this case has to release it: a start refused with the
+             * slot still claimed would turn every later recipe into a silent
+             * ESP_ERR_INVALID_STATE with nothing to say why. */
+            bool staged_ok = false;
+            if (is_recipe) {
+                staged_ok = recipe_valid(&s_staged);
+                portENTER_CRITICAL(&s_lock);
+                s_staged_full = false;
+                portEXIT_CRITICAL(&s_lock);
+            }
             if (*mode != MACHINE_MODE_BREW) {
                 break;              /* the API rejects this; belt and braces */
             }
@@ -470,13 +563,36 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                 break;              /* already running — starting again would
                                        move the zero mid-pour */
             }
-            shot_begin(shot, now_ms, weight_g, cmd->target_g,
-                       brew_c, s_cfg.brew_setpoint_c);
+            if (is_recipe && (!staged_ok || !s_pressure_ok || !phal_scale_present())) break;
+            if (is_recipe) {
+                /* Seqlock write. The copy itself is outside the lock; see
+                 * s_recipe_gen for why it may not be inside it. */
+                portENTER_CRITICAL(&s_lock);
+                s_recipe_gen++;                 /* odd — mid-write */
+                portEXIT_CRITICAL(&s_lock);
+                s_execution = s_staged;
+                portENTER_CRITICAL(&s_lock);
+                s_recipe_gen++;                 /* even — settled */
+            } else {
+                portENTER_CRITICAL(&s_lock);
+            }
+            s_has_recipe = is_recipe;
+            s_shot_sequence++;
+            s_recipe_sensor_lost = false;
+            s_volume_ml = 0; /* bound float precision to one shot, not months of uptime */
+            portEXIT_CRITICAL(&s_lock);
+            if (s_has_recipe) s_prepared_brew_c = s_execution.brew_c;
+            else s_prepared_brew_c = 0;
+            shot_begin(shot, now_ms, weight_g,
+                       s_has_recipe ? s_execution.target_g : cmd->target_g,
+                       brew_c, active_setpoint(*mode, &s_cfg));
+            if (s_has_recipe) shot->recipe = &s_execution;
             ESP_LOGI(TAG, "shot start: target %.1f g, cut at %.1f g, brew %.2f C%s",
                      (double)shot->target_g,
                      (double)shot_stop_at_g(shot, &s_cfg),
                      (double)brew_c, shot->temp_ok ? "" : "  (OFF TEMPERATURE)");
             break;
+        }
 
         case MACHINE_CMD_SHOT_STOP:
             if (shot_active(shot)) {
@@ -593,7 +709,7 @@ static void ctrl_task(void *arg)
 
         const uint32_t cmd_now_ms = (uint32_t)(esp_timer_get_time() / 1000);
 
-        machine_cmd_t cmd;
+        static machine_cmd_t cmd; /* bounded recipe payload must not occupy task stack */
         while (xQueueReceive(s_cmds, &cmd, 0) == pdTRUE) {
             apply_command(&cmd, &mode, &pump_pct, &fault, &shot,
                           cmd_now_ms, last_weight, brew_c);
@@ -636,6 +752,7 @@ static void ctrl_task(void *arg)
          * race, and a 4 Hz sample of a 60 Hz-rippled signal would alias. */
         portENTER_CRITICAL(&s_lock);
         const bool  pressure_ok  = s_pressure_ok;
+        const bool recipe_sensor_lost = s_recipe_sensor_lost;
         const int   pressure_mv  = s_pressure_mv;
         const float pressure_bar = s_pressure_bar;
         const float pump_flow    = s_pump_flow_mls;
@@ -738,13 +855,32 @@ static void ctrl_task(void *arg)
          * The phase is read straight off shot_state_t rather than being
          * returned from shot_update(), so the shot module needs no change at
          * all to gain pressure profiling. */
+        if (mode != MACHINE_MODE_BREW) s_prepared_brew_c = 0;
         float target_bar = 0.0f;
+        bool recipe_control = false, flow_control = false;
         float flow_mls   = 0.0f;
         if (shot_active(&shot)) {
             if (mode == MACHINE_MODE_FAULT) {
                 shot_abort(&shot, SHOT_END_FAULT, now_ms);
             } else {
+                shot.recipe_pressure = pressure_bar;
+                shot.recipe_flow = pump_flow;
+                portENTER_CRITICAL(&s_lock);
+                shot.recipe_volume = s_volume_ml;
+                portEXIT_CRITICAL(&s_lock);
+                shot.recipe_sensor_ok = pressure_ok && !recipe_sensor_lost && phal_scale_present();
                 pump_pct = shot_update(&shot, &s_cfg, now_ms, weight);
+                if (shot.recipe) {
+                    if (shot_active(&shot)) {
+                        const recipe_step_t *step = &shot.recipe->steps[shot.recipe_run.index];
+                        const float target = recipe_target(&shot.recipe_run, shot.recipe, now_ms);
+                        recipe_control = true;
+                        flow_control = step->mode == RECIPE_FLOW;
+                        target_bar = step->mode == RECIPE_PRESSURE ? target :
+                                     flow_control ? step->limit : 0;
+                        flow_mls = flow_control ? target : step->limit;
+                    }
+                } else {
                 /* One target per phase. soak_bar is 0 by default, and 0 is the
                  * same off sentinel as everywhere else — so a default soak
                  * lands on open loop with shot_update()'s 0%, which is the pump
@@ -824,6 +960,7 @@ static void ctrl_task(void *arg)
                                                ramp_s,
                                                (pressure_curve_t)s_cfg.ramp_curve);
                 }
+                } /* legacy profile */
             }
         } else {
             /* Nothing running: forget the anchor so the next shot captures a
@@ -926,7 +1063,11 @@ static void ctrl_task(void *arg)
                 .brew_ceiling_c  = hot_latch ? s_limits.brew_max_steam_c
                                              : s_limits.brew_max_c,
                 .steam_ceiling_c = s_limits.steam_max_c,
-                .pump_pct        = pump_pct,
+                /* Recipe commands carry no open-loop percentage. Feed-forward
+                 * follows applied duty so flow steps do not look like pump-off
+                 * to the heater; soak and every ending still feed zero. */
+                .pump_pct        = recipe_control && (target_bar > 0 || flow_control)
+                                       ? applied_pct : pump_pct,
                 /* Unused by the PID; the temperature-curve controller (M7)
                  * is what this is here for. */
                 .shot_elapsed_ms = shot_active(&shot)
@@ -973,6 +1114,8 @@ static void ctrl_task(void *arg)
         s_pump_cmd.cap_pct      = s_cfg.pump_cap_pct;
         s_pump_cmd.target_bar   = target_bar;
         s_pump_cmd.flow_mls     = flow_mls;
+        s_pump_cmd.recipe_control = recipe_control;
+        s_pump_cmd.flow_control = flow_control;
         s_pump_cmd.offset_mv    = s_cfg.pressure_offset_mv;
         s_pump_cmd.scale_mv_bar = s_cfg.pressure_scale_mv_bar;
         s_pump_cmd.offset_bar   = s_cfg.pressure_offset_bar;
@@ -1030,6 +1173,26 @@ static void ctrl_task(void *arg)
         s_snap.pump_flow_mls  = pump_flow;
         s_snap.steam_fill     = (fill_pct > 0);
         s_snap.steam_fill_s   = steam_fill_spent_s(&fill);
+        s_snap.prepared_brew_c = s_prepared_brew_c;
+        s_snap.shot_sequence = s_shot_sequence;
+        s_snap.recipe_id[0] = s_snap.step_name[0] = 0;
+        s_snap.step_index = -1;
+        s_snap.step_elapsed_ms = 0;
+        s_snap.flow_target_mls = flow_control ? flow_mls : 0;
+        if (shot.recipe) {
+            memcpy(s_snap.recipe_id, shot.recipe->id, RECIPE_TEXT);
+            unsigned i = shot.recipe_run.index < shot.recipe->count ? shot.recipe_run.index : shot.recipe->count-1;
+            memcpy(s_snap.step_name, shot.recipe->steps[i].name, RECIPE_TEXT);
+            s_snap.step_index = i;
+            s_snap.recipe_mode = shot.recipe->steps[i].mode;
+            /* Only once a step has actually been entered. A shot that aborts on
+             * its first update -- a sensor dropping between the handler's check
+             * and the first control tick -- never reaches recipe_tick(), which
+             * leaves entered_ms at 0 and makes this milliseconds since boot. */
+            s_snap.step_elapsed_ms = shot.recipe_run.started
+                ? (shot_active(&shot) ? now_ms : shot.ended_ms) - shot.recipe_run.entered_ms
+                : 0;
+        }
         s_snap.shot_active     = shot_active(&shot);
         /* Gated on SHOT_IDLE, not on shot_active(), so the three clocks survive
          * the end of the shot exactly as shot_delivered_g and shot_net_g below
@@ -1190,6 +1353,7 @@ static void pump_task(void *arg)
              * one behind would still be a lie in a struct that says it
              * describes the current command. */
             cmd.flow_mls   = 0.0f;
+            cmd.flow_control = false;
         }
 
         if (cmd.flow_at_zero != model_flow_at_zero) {
@@ -1254,6 +1418,7 @@ static void pump_task(void *arg)
              * and the zero-cross ISR contends for this spinlock. */
             const float fpc = pump_flow_per_click(&model, sensor.pressure_bar);
             portENTER_CRITICAL(&s_lock);
+            s_volume_ml += (float)clicks * fpc;
             if (s_cal.open) {
                 s_cal.strokes    += clicks;
                 s_cal.ml         += (float)clicks * fpc;
@@ -1266,7 +1431,14 @@ static void pump_task(void *arg)
         /* Pressure control needs a target AND a reading. Losing the sensor
          * mid-shot drops straight back to the open-loop percentage rather than
          * driving the pump from a number that is not there. */
-        const bool closed_loop = (cmd.target_bar > 0.0f) && ok;
+        /* A one-tick pressure dropout can recover before ctrl_task samples it.
+         * Latch it here: otherwise a recipe could resume before its owner ever
+         * learns that feedback was lost. The next start explicitly resets it. */
+        portENTER_CRITICAL(&s_lock);
+        if (cmd.recipe_control && !ok) s_recipe_sensor_lost = true;
+        const bool recipe_failed = cmd.recipe_control && s_recipe_sensor_lost;
+        portEXIT_CRITICAL(&s_lock);
+        const bool closed_loop = (cmd.flow_control || cmd.target_bar > 0.0f) && ok && !recipe_failed;
         uint8_t    pct;
 
         if (closed_loop) {
@@ -1276,8 +1448,9 @@ static void pump_task(void *arg)
              * saturating branch and drove the pump flat out into a line that
              * could not flow yet. See config.h for what it actually restricts
              * below the shower spring. 0 still means unrestricted. */
-            const float frac = pump_pct_for_pressure(&model, cmd.target_bar,
-                                                     cmd.flow_mls, &sensor);
+            const float frac = cmd.flow_control
+                ? pump_pct_for_flow(&model, cmd.flow_mls, cmd.target_bar, &sensor)
+                : pump_pct_for_pressure(&model, cmd.target_bar, cmd.flow_mls, &sensor);
             int p = (int)(frac * 100.0f + 0.5f);
 
             /* DEVIATION from Gaggiuino, forced by this pump: below min_pct the
@@ -1294,7 +1467,7 @@ static void pump_task(void *arg)
             if (p > (int)cmd.cap_pct) { p = cmd.cap_pct; }
             pct = (uint8_t)p;
         } else {
-            pct = cmd.pct;
+            pct = cmd.recipe_control ? 0 : cmd.pct;
         }
 
         /* ---- overpressure taper ------------------------------------------ */

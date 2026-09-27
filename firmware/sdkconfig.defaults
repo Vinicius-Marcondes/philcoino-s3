@@ -87,6 +87,18 @@ CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y
 # Kconfig range is 1-253; a socket costs a few hundred bytes of control block.
 CONFIG_LWIP_MAX_SOCKETS=24
 
+# A socket is not a TCP connection. Each open one also needs a TCP control block
+# (PCB) from a SEPARATE pool, sized by this symbol, which the IDF leaves at 16 —
+# below the 20 sockets httpd is allowed. Past 16, lwIP drops an incoming SYN
+# without a reset: it only reclaims TIME_WAIT, LAST_ACK and CLOSING blocks,
+# never an equal-priority live one. So httpd's LRU purge, counting to 20, never
+# got the chance to fire, and a board with a few stale connections answered
+# ping and silently refused every browser. Keep this >= LWIP_MAX_SOCKETS.
+#
+# The generated sdkconfig already sets 16 EXPLICITLY, so this default alone does
+# not take on an existing checkout — patch firmware/sdkconfig in place too.
+CONFIG_LWIP_MAX_ACTIVE_TCP=24
+
 # --- task watchdog ---
 # Both core-0 tasks subscribe. Without PANIC the watchdog only LOGS when a task
 # stops checking in, which is what we found during M2 testing: ctrl hung, the

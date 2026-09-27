@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../api/types";
 import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
+import { RecipeSelector } from "../components/RecipeSelector";
 import { ShotChart } from "../components/ShotChart";
 import { cx } from "../cx";
 import { formatClock, formatDecimal, formatDuration } from "../format";
 import { downloadShotCsv } from "../shotCsv";
 import { hasCompletedShot, subscribeChart, useChartPrefs } from "../store/chart";
 import { useMachine } from "../store/machine";
+import { useRecipes } from "../store/recipes";
 
 /* The bar is scaled to the transducer's full scale rather than to the target,
  * so the reading does not silently rescale when the target changes. */
@@ -142,8 +144,16 @@ const MAX_ASPECT = 0.9;
  */
 function ExpandedStatus({ stacked }: { stacked: boolean }) {
   const delivered = useMachine((s) => s.telemetry?.shot?.delivered_g);
-  const target = useMachine((s) => s.telemetry?.shot?.target);
+  const active = useMachine((s) => s.telemetry?.shot?.active);
+  const machineTarget = useMachine((s) => s.telemetry?.shot?.target);
   const elapsed = useMachine((s) => s.telemetry?.shot?.elapsed_ms);
+  /* Before a shot starts the machine's figure is the LAST shot's target, while a
+   * selected recipe carries its own and is what will actually run. This overlay
+   * holds a full start control, so the operator can begin a shot without ever
+   * passing the recipe card that shows the other number — showing one target and
+   * starting a shot for another is exactly what that control makes reachable. */
+  const pending = useRecipes((s) => s.recipes.find((r) => r.id === s.selected)?.target_g);
+  const target = active ? machineTarget : pending ?? machineTarget;
 
   if (stacked) {
     return (
@@ -431,6 +441,7 @@ export function Live() {
       <Header />
       <ErrorBanner />
       <Body>
+        <RecipeSelector />
         <Card>
           <span className="text-[68px] font-extralight tabular-nums">
             {n(tel?.brew_c, 1)}

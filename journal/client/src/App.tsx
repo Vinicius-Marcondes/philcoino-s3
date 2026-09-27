@@ -1,3 +1,4 @@
+import { Recipes } from "./screens/Recipes.js";
 import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "./api/client.js";
@@ -14,6 +15,7 @@ const TABS = [
   { path: "/", label: "dashboard" },
   { path: "/shots", label: "shots" },
   { path: "/upload", label: "upload" },
+  { path: "/recipes", label: "recipes" },
   { path: "/coffees", label: "coffees" },
 ];
 
@@ -105,11 +107,13 @@ function Shell({ onOut }: { onOut: () => void }) {
     ) : head === "shots" && id !== undefined ? (
       <Shot id={id} />
     ) : head === "shots" ? (
-      <Shots />
+      <Shots recipeHash={route.query.get("recipe") ?? ""} />
     ) : head === "compare" ? (
       <Compare ids={(route.query.get("ids") ?? "").split(",").filter((s) => s !== "")} />
     ) : head === "upload" ? (
       <Upload />
+    ) : head === "recipes" ? (
+      <Recipes />
     ) : head === "coffees" ? (
       <Coffees />
     ) : (

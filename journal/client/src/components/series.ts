@@ -60,7 +60,14 @@ export const SERIES: readonly SeriesSpec[] = [
   { key: "weight", label: "weight", column: "net_g", scale: "g", unit: "g", dp: 1, token: "--pc-chart-weight", on: true },
   { key: "temp", label: "brew", column: "brew_c", scale: "c", unit: "°C", dp: 1, token: "--pc-chart-temp", on: true },
   { key: "setpoint", label: "setpoint", column: "setpoint_c", scale: "c", unit: "°C", dp: 1, token: "--pc-chart-temp", dash: [6, 4], on: false },
-  { key: "pump", label: "pump", column: "pump_pct", scale: "pct", unit: "%", dp: 0, token: "--pc-chart-pump", on: false },
+  /* TWO PUMP TRACES, and the labels are app/src/store/chart.ts's, deliberately.
+   * `pump cmd` is what the PHASE asked for — flat across a phase, and under
+   * pressure control not what the pump did; the machine's own hint records a
+   * shot that opened at full duty being read as a flat 55 %. `pump` is what it
+   * actually got. Naming them differently on the two screens would make the
+   * same curve look like two different measurements. */
+  { key: "pump", label: "pump cmd", column: "pump_pct", scale: "pct", unit: "%", dp: 0, token: "--pc-chart-pump", dash: [6, 4], on: false },
+  { key: "pump_applied", label: "pump", column: "pump_applied_pct", scale: "pct", unit: "%", dp: 0, token: "--pc-chart-pump", on: false },
   { key: "heater", label: "heater", column: "heater", scale: "pct", unit: "%", dp: 0, token: "--pc-chart-heater", on: false, from: (v) => v * 100 },
 ];
 

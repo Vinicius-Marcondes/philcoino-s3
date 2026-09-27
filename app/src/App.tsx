@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { cx } from "./cx";
+import { Recipes } from "./screens/Recipes";
 import { Live } from "./screens/Live";
 import { Scale } from "./screens/Scale";
 import { Settings } from "./screens/Settings";
@@ -8,14 +9,15 @@ import { useMachine } from "./store/machine";
 
 const TABS = [
   { path: "/", label: "Live" },
+  { path: "/recipes", label: "Recipes" },
   { path: "/scale", label: "Scale" },
   { path: "/settings", label: "Settings" },
 ] as const;
 
-/* Three flat routes, no parameters, no nesting — so this is the whole router.
+/* Four flat routes, no parameters, no nesting — so this is the whole router.
  *
  * A router dependency would be carrying a matcher, a param parser and a
- * transition system for a tab bar with three buttons. The server half already
+ * transition system for a tab bar with four buttons. The server half already
  * exists: web_ui.c rewrites any unmatched non-/api/ path to index.html, so a
  * deep link or a reload on /settings arrives here with the path intact. */
 function useRoute() {
@@ -54,7 +56,7 @@ export function App() {
   /* An unknown path falls through to Live rather than rendering a 404. The
    * firmware served this page for whatever was typed, and a control panel that
    * shows the machine is more useful than one that shows an error about a URL. */
-  const screen = path === "/settings" ? <Settings /> : path === "/scale" ? <Scale /> : <Live />;
+  const screen = path === "/recipes" ? <Recipes /> : path === "/settings" ? <Settings /> : path === "/scale" ? <Scale /> : <Live />;
   const active = TABS.some((tt) => tt.path === path) ? path : "/";
 
   return (

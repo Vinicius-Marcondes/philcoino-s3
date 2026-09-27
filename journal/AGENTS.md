@@ -216,4 +216,4 @@ hand-written fixture would tidy away.
 > The repo's root `.gitignore` has a blanket `*.csv`. There is an explicit
 > `!journal/server/test/fixtures/*.csv` exception. Without it the fixtures silently never commit,
 > and the suite is green locally and empty on a fresh clone — which is why the first test asserts
-> there are five of them.
+> there are six of them.

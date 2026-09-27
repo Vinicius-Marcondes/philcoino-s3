@@ -91,6 +91,8 @@ export function toSummary(r: ShotRow, coffee: CoffeeRow | null): ShotSummary {
 export function toDetail(r: ShotRow, coffee: CoffeeRow | null): ShotDetail {
   return {
     ...toSummary(r, coffee),
+    recipe: r.recipeSnapshot ?? null,
+    recipe_hash: r.recipeHash ?? null,
     config: r.config ?? null,
     preamble: r.preamble ?? [],
     header: r.header ?? "",

@@ -62,7 +62,9 @@ describe("accepts what the strict reader would refuse", () => {
 
   test("a column the file predates — null, not a failed import", () => {
     const shot = parseShotCsv(dropColumn(REAL, "pressure_mv"));
-    expect(shot.missingColumns).toEqual(["pressure_mv"]);
+    /* toContain, not toEqual: the fixture itself predates three later columns,
+     * so this list is never going to be the one column this test removed. */
+    expect(shot.missingColumns).toContain("pressure_mv");
     const col = shot.samples["pressure_mv"] as (number | null)[];
     expect(col.length).toBe(shot.sampleCount);
     expect(col.every((v) => v === null)).toBe(true);

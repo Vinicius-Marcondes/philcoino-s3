@@ -1,3 +1,4 @@
+import { RecipeDetails } from "../components/RecipeDetails.js";
 import { useEffect, useMemo, useState } from "react";
 import type { Coffee, ShotDetail, ShotSamples } from "shared";
 
@@ -64,6 +65,10 @@ export function Shot({ id }: { id: string }) {
 
   return (
     <div className="space-y-4">
+      <section className="rounded-xl border border-line bg-card p-4 space-y-2">
+        <h2 className="text-sm font-medium">Recipe used</h2>
+        {shot.recipe ? <><RecipeDetails recipe={shot.recipe}/><button className="text-sm text-accent" onClick={()=>void api.recipes.save(shot.recipe!).then(()=>alert("Recipe saved to library")).catch(e=>setError(String(e)))}>Save to recipe library</button></> : <p className="text-sm text-dim">Recipe information unavailable for this shot.</p>}
+      </section>
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h1 className="text-lg font-semibold">{formatWhen(shot.pulled_at)}</h1>
         <EndBadge ended={shot.ended} />

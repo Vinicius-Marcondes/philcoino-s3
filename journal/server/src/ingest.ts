@@ -1,3 +1,4 @@
+import { recipeHash } from "./recipeHash.js";
 /* One uploaded file becomes one shot.
  *
  * The only way a shot enters the archive. Bulk upload is this, called once per
@@ -12,6 +13,7 @@ import {
   parseShotCsv,
   parseShotFilename,
   shotMetrics,
+  stepIndexOf,
   ShotCsvError,
   type PulledAtSource,
   type UploadResult,
@@ -120,7 +122,7 @@ export async function ingestFile(input: IngestInput): Promise<UploadResult> {
     );
   }
 
-  const metrics = shotMetrics(parsed.samples);
+  const metrics = shotMetrics(parsed.samples, parsed.recipe?.extraction_step, stepIndexOf(parsed));
 
   /* sim is a per-shot constant that rides on every row. Hoisted rather than
    * repeated 400 times. The preamble carries it too; prefer that, and fall back
@@ -131,6 +133,7 @@ export async function ingestFile(input: IngestInput): Promise<UploadResult> {
     facts.sim ||
     (Array.isArray(simColumn) && simColumn.some((v) => v === 1));
 
+  const contentHash = parsed.recipe ? await recipeHash(parsed.recipe) : null;
   const id = await db.transaction(async (tx) => {
     const inserted = await tx
       .insert(shots)
@@ -138,6 +141,8 @@ export async function ingestFile(input: IngestInput): Promise<UploadResult> {
         sha256: hash,
         filename,
         rawCsv: text,
+        recipeSnapshot: parsed.recipe,
+        recipeHash: contentHash,
         pulledAt,
         pulledAtSource,
         ended: parsed.meta.ended,

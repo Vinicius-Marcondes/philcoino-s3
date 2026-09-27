@@ -1,3 +1,4 @@
+import type { Recipe } from "./recipes.js";
 /* The API contract, imported by both halves.
  *
  * This is the ONE place where sharing types is worth a package boundary, and it
@@ -79,6 +80,8 @@ export interface ShotSummary extends ShotMetrics, Journal {
 }
 
 export interface ShotDetail extends ShotSummary {
+  recipe: Recipe | null;
+  recipe_hash: string | null;
   /** The config in force when the shot STARTED, as the writer captured it on
    *  the start edge — not read at export time. A target changed while looking
    *  at the finished curve does not rewrite what this claims. */
@@ -162,3 +165,5 @@ export interface DashboardResponse {
   consistency: Spread[];
   recent: ShotSummary[];
 }
+
+export interface RecipeEntry { id:string; content_hash:string; recipe:Recipe; shot_count:number; }
