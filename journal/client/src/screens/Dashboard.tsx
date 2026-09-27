@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { DashboardResponse, DialInPoint, Spread } from "shared";
 
 import { api } from "../api/client.js";
-import { navigate } from "../router.js";
+import { linkProps, navigate } from "../router.js";
 import { BAR_FULL_SCALE } from "../components/series.js";
 import { Sparkline } from "../components/Sparkline.js";
 import {
@@ -205,10 +205,7 @@ function Scatter({ points }: { points: DialInPoint[] }) {
         </text>
 
         {rated.map((p) => (
-          <a key={p.id} {...{ href: `/shots/${p.id}` }} onClick={(e) => {
-            e.preventDefault();
-            navigate(`/shots/${p.id}`);
-          }}>
+          <a key={p.id} {...linkProps(`/shots/${p.id}`)}>
             <circle
               cx={x(p.grind)}
               cy={y(p.rating)}

@@ -132,6 +132,11 @@ tidied the reader back into a strict match.
 - **The SPA catch-all is registered LAST**, after every `/api` route. Registered first, every API
   call returns `index.html` and the client fails with a JSON parse error that names nothing. Same
   shape of bug as `web_ui_start()` on the machine; much cheaper failure.
+- **Every URL the client builds goes through `withBase()`**, and every pathname it reads through
+  `stripBase()` (`client/src/base.ts`). The journal may be mounted under a prefix that only the
+  browser sees. A bare `"/api/..."` or `href="/shots"` works at a domain root — which is where it
+  gets tested — and 404s under the prefix. `linkProps()` and `navigate()` already add it; route
+  them through those rather than writing an `href` by hand.
 - **Two column tables, not one** — the split `app/AGENTS.md` insists on survives the move.
   `shared/src/columns.ts` says how a value is **recorded**; `client/src/components/series.ts` says
   how it is **drawn**. They disagree on purpose: `heater` records as the wire's 0–1 duty and draws

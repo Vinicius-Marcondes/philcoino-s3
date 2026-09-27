@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { UploadResponse } from "shared";
 
 import { api } from "../api/client.js";
+import { withBase } from "../base.js";
 import { Button, Card, cx, ErrorNote, Link } from "../components/Common.js";
 
 export function Upload() {
@@ -115,7 +116,7 @@ export function Upload() {
           </ul>
           {result.imported > 0 && (
             <div className="border-t border-line px-4 py-2.5">
-              <Button kind="accent" onClick={() => (window.location.href = "/shots")}>
+              <Button kind="accent" onClick={() => (window.location.href = withBase("/shots"))}>
                 see them
               </Button>
             </div>

@@ -285,6 +285,19 @@ Both published ports are configurable (`APP_HOST_PORT`, `DB_HOST_PORT`) because 
 among the most contended ports on any machine running more than one stack, and docker only
 complains at `up`, after the image has built.
 
+### Under a path prefix
+
+`BASE_PATH` (e.g. `/platform/abc`, no trailing slash) serves the journal under a prefix, for a
+host that **strips** it before forwarding. The server's routes never see it — `/api/...`,
+`/assets/...` and `/` arrive as ever — but the browser does, so the server writes it into
+`index.html` at request time: asset URLs become absolute under it, and `window.__BASE__` carries it
+to `client/src/base.ts`, which the router, the API client and every built href go through. Vite
+builds with `base: "./"` so the bundle assumes no mount point; one image serves any prefix, or none.
+The session cookie stays at path `/`, which covers the prefix.
+
+A host that forwards the prefix *unstripped* is not supported: every route would 404 or fall to
+the SPA.
+
 **`journal/` is outside the machine's build.** Its own toolchain, its own compose file. Nothing
 here may ever end up in the SPIFFS image, and the machine's partition budget is not this project's
 concern.

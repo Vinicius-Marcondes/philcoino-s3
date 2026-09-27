@@ -17,6 +17,8 @@ import type {
   UploadResponse,
 } from "shared";
 
+import { withBase } from "../base.js";
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -27,7 +29,7 @@ export class ApiError extends Error {
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(withBase(`/api${path}`), {
     ...init,
     headers: {
       ...(init?.body !== undefined && !(init.body instanceof FormData)
@@ -89,7 +91,7 @@ export const api = {
     patch: (id: string, body: Record<string, unknown>) =>
       req<ShotDetail>(`/shots/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
     remove: (id: string) => req<{ ok: true }>(`/shots/${id}`, { method: "DELETE" }),
-    rawUrl: (id: string) => `/api/shots/${id}/raw`,
+    rawUrl: (id: string) => withBase(`/api/shots/${id}/raw`),
     upload: (files: File[]) => {
       const form = new FormData();
       for (const f of files) form.append("files", f);

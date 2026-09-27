@@ -17,6 +17,11 @@ import { shotRoutes, compareRoute } from "./routes/shots.js";
 import { coffeeRoutes } from "./routes/coffees.js";
 import { dashboardRoutes } from "./routes/dashboard.js";
 import { JOURNAL_VERSION } from "./version.js";
+import { basePath, injectBase } from "./spa.js";
+
+/* Read once, at startup, so a malformed BASE_PATH stops the server here rather
+ * than on the first page load. */
+const BASE = basePath();
 
 const app = new Hono();
 app.use("*", logger());
@@ -67,10 +72,23 @@ app.use("/favicon.ico", serveStatic({ root: DIST }));
 
 /* Deep links. Any non-API path is a client route, so hand back index.html and
  * let the router sort it out — the same rewrite web_ui.c does on the machine,
- * for the same reason: a reload must stay where it was. */
-app.get("*", serveStatic({ path: `${DIST}/index.html` }));
+ * for the same reason: a reload must stay where it was.
+ *
+ * Rewritten rather than served as-is, for the path prefix: see spa.ts. Cached
+ * after the first read, since the bundle cannot change under a running
+ * process — and read lazily, because under `bun run dev` there is no dist and
+ * vite serves the page instead. */
+let indexHtml: string | undefined;
+app.get("*", async (c) => {
+  if (indexHtml === undefined) {
+    const file = Bun.file(`${DIST}/index.html`);
+    if (!(await file.exists())) return c.notFound();
+    indexHtml = injectBase(await file.text(), BASE);
+  }
+  return c.html(indexHtml);
+});
 
 const port = Number(process.env["PORT"] ?? 3000);
-console.log(`journal listening on :${port}`);
+console.log(`journal listening on :${port}${BASE === "" ? "" : `, served under ${BASE}`}`);
 
 export default { port, fetch: app.fetch, idleTimeout: 60 };
