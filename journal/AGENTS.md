@@ -2,7 +2,7 @@
 
 A standalone Bun/Hono + Postgres + React stack that reads the CSVs `app/` writes, keeps them, and
 lets the operator record the half of a shot the machine cannot see — bean, grind, dose, taste.
-It runs in Docker on a VPS reachable only over Tailscale.
+It runs in Docker on a VPS, public behind Project Hub's Caddy.
 
 **Grind and taste decide a shot, and neither is on the wire.** That is the whole reason this
 exists, and it is why it cannot be a feature of the machine's UI.
@@ -12,8 +12,14 @@ Read `docs/07-journal.md` for the design. This file is the rules.
 ## It does not talk to the machine. At all.
 
 **`journal/` must never import from `app/src`, and must never call the machine's REST or
-WebSocket API.** It holds no address for it and no credentials. Its only input is a file the
-operator uploads.
+WebSocket API.** It holds no credentials for it. Its one address for it is `MACHINE_URL`, written
+into the header as a **plain link the browser follows** to the machine's own UI — never fetched,
+proxied or embedded from here. Its only input is a file the operator uploads.
+
+Serving the machine's UI from the journal was asked for and turned down; `docs/07-journal.md`
+says why (mDNS does not reach the VPS, browsers block https→LAN http, and the alternative is a
+public proxy to a mains boiler). **A link is the ceiling.** Anything that makes the server or the
+page *request* the machine is the line, whatever it is called.
 
 That is not fastidiousness, it is what keeps two rules in the repo's root `AGENTS.md` intact:
 
@@ -129,6 +135,24 @@ tidied the reader back into a strict match.
   successful answer to "did I already upload this?", not an error.
 - **Samples are returned columnar**, `{ t_s: [...], pressure_bar: [...] }`. That is uPlot's own
   data shape and about a third the bytes of row objects. Do not "tidy" it into rows.
+- **The password is in the database, not the environment.** `JOURNAL_PASSWORD` and
+  `JOURNAL_EMAIL` seed the one `account` row on the first boot and are ignored after. Changing
+  `.env` does not change the password; the account page, a reset email or `bun run set-password`
+  does. Each bumps `session_epoch`, and **that bump is the only thing that signs other browsers
+  out** — a change that writes the hash without it leaves every stolen cookie valid.
+- **The reset link is built from `PUBLIC_URL`, never from the request.** Not `Host`, not
+  `X-Forwarded-Host`, not `c.req.url`. A link built from the request lets anyone with the address
+  put a genuine token in the operator's inbox pointing at their own server.
+- **The open routes are mounted ABOVE `requireSession`, the account routes below it.**
+  `/api/session` (POST), `/api/health` and `/api/password/*` must answer signed out;
+  `/api/account*` must not. Moved the wrong way, the reset link 401s for the one person who needs
+  it, or the account page answers to anyone. `server/test/auth.test.ts` checks both directions.
+- **The client address is the LAST `X-Forwarded-For` entry.** Project Hub's Caddy appends the
+  peer it saw; the entries before it are whatever the client sent. Taking the first one turns the
+  rate limit into a suggestion.
+- **The base path may arrive or not.** Project Hub's path routing forwards `/platform/<id>/...`
+  unstripped by default; its `stripPrefix`, and the health probe, send it bare.
+  `stripRequestBase()` accepts both. Do not "simplify" it into assuming either.
 - **The SPA catch-all is registered LAST**, after every `/api` route. Registered first, every API
   call returns `index.html` and the client fails with a JSON parse error that names nothing. Same
   shape of bug as `web_ui_start()` on the machine; much cheaper failure.

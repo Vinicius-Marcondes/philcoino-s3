@@ -10,6 +10,7 @@ import { Shot } from "./screens/Shot.js";
 import { Compare } from "./screens/Compare.js";
 import { Upload } from "./screens/Upload.js";
 import { Coffees } from "./screens/Coffees.js";
+import { Account, Reset } from "./screens/Account.js";
 
 const TABS = [
   { path: "/", label: "dashboard" },
@@ -26,8 +27,13 @@ type Auth = "checking" | "in" | "out";
 declare const __JOURNAL_VERSION__: string;
 const JOURNAL_VERSION = __JOURNAL_VERSION__;
 
+/* Written into index.html by the server (server/src/spa.ts), from MACHINE_URL.
+ * Empty when the operator set it to `off`, and the link is then hidden. */
+const MACHINE_URL = (globalThis as { __MACHINE_URL__?: string }).__MACHINE_URL__ ?? "";
+
 export function App() {
   const [auth, setAuth] = useState<Auth>("checking");
+  const route = useRoute();
 
   useEffect(() => {
     api.session
@@ -49,22 +55,36 @@ export function App() {
     return () => window.removeEventListener("unhandledrejection", handler);
   }, [onUnauthorised]);
 
+  /* Ahead of the auth gate: the reset link is for someone who cannot sign in,
+   * and it must not be swallowed by the login screen. */
+  if (route.segments[0] === "reset") {
+    return <Reset token={route.query.get("token") ?? ""} onIn={() => setAuth("in")} />;
+  }
   if (auth === "checking") return <Spinner label="opening the journal" />;
   if (auth === "out") return <Login onIn={() => setAuth("in")} />;
   return <Shell onOut={() => setAuth("out")} />;
 }
 
 function Login({ onIn }: { onIn: () => void }) {
-  const [password, setPassword] = useState("");
+  const [forgot, setForgot] = useState(false);
+  const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const flip = () => {
+    setForgot(!forgot);
+    setValue("");
+    setError(null);
+    setSent(false);
+  };
 
   return (
     <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 px-6">
       <div>
         <h1 className="text-lg font-semibold">philcoino journal</h1>
         <p className="mt-1 text-sm text-dim">
-          Shots, graphs and notes. Behind Tailscale, and behind this.
+          {forgot ? "A reset link goes to the address on the account." : "Shots, graphs and notes."}
         </p>
       </div>
       <form
@@ -73,26 +93,49 @@ function Login({ onIn }: { onIn: () => void }) {
           e.preventDefault();
           setBusy(true);
           setError(null);
-          api.session
-            .login(password)
-            .then(onIn)
-            .catch(() => setError("That is not the password."))
+          (forgot
+            ? api.password.forgot(value).then(() => setSent(true))
+            : api.session.login(value).then(onIn)
+          )
+            .catch((e: unknown) =>
+              setError(
+                e instanceof ApiError && e.status === 429
+                  ? "Too many tries. Wait a few minutes."
+                  : forgot
+                    ? e instanceof ApiError
+                      ? e.message
+                      : "That did not go through."
+                    : "That is not the password.",
+              ),
+            )
             .finally(() => setBusy(false));
         }}
       >
         <input
-          type="password"
+          key={forgot ? "email" : "password"}
+          type={forgot ? "email" : "password"}
+          autoComplete={forgot ? "email" : "current-password"}
           autoFocus
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="password"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={forgot ? "email" : "password"}
           className="flex-1 rounded-lg border border-line bg-card px-3 py-2 text-sm"
         />
-        <Button type="submit" kind="accent" disabled={busy || password === ""}>
-          open
+        <Button type="submit" kind="accent" disabled={busy || value === "" || sent}>
+          {forgot ? "send" : "open"}
         </Button>
       </form>
+      {/* The same words whether or not the address matched: the server does
+          not say, so neither can this. */}
+      {sent && (
+        <p className="text-sm text-dim">
+          If that address is on the account, a link is on its way. It expires in 30 minutes.
+        </p>
+      )}
       {error !== null && <ErrorNote>{error}</ErrorNote>}
+      <button onClick={flip} className="self-start text-xs text-dim hover:text-text">
+        {forgot ? "back to sign in" : "forgot the password?"}
+      </button>
     </div>
   );
 }
@@ -116,6 +159,8 @@ function Shell({ onOut }: { onOut: () => void }) {
       <Recipes />
     ) : head === "coffees" ? (
       <Coffees />
+    ) : head === "account" ? (
+      <Account />
     ) : (
       <div className="p-8 text-center text-sm text-dim">no such page</div>
     );
@@ -149,6 +194,29 @@ function Shell({ onOut }: { onOut: () => void }) {
           <span className="ml-auto text-xs tabular-nums text-dim" title="journal build">
             {JOURNAL_VERSION}
           </span>
+          {/* The machine's OWN interface, in a new tab. A plain link, and
+              deliberately not linkProps(): it leaves the journal entirely, so
+              the base path has nothing to do with it. The journal never
+              fetches from the machine — the browser follows this link, and
+              only works if it is on the machine's network. See
+              docs/07-journal.md. */}
+          {MACHINE_URL !== "" && (
+            <a
+              href={MACHINE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ml-3 text-xs text-dim hover:text-text"
+              title="open the machine's own interface — needs its network"
+            >
+              machine ↗
+            </a>
+          )}
+          <a
+            {...linkProps("/account")}
+            className={cx("ml-3 text-xs hover:text-text", head === "account" ? "text-text" : "text-dim")}
+          >
+            account
+          </a>
           <button
             onClick={() => void api.session.logout().then(onOut)}
             className="ml-3 text-xs text-dim hover:text-text"

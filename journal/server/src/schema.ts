@@ -1,14 +1,17 @@
 import type { Recipe } from "shared";
 /* The archive.
  *
- * Four tables. Journal fields live ON the shots row rather than in a side
- * table: the relation is one-to-one and every list query wants them, so a join
- * would buy nothing but a join.
+ * Four tables for shots, and two at the bottom for the one account. Journal
+ * fields live ON the shots row rather than in a side table: the relation is
+ * one-to-one and every list query wants them, so a join would buy nothing but
+ * a join.
  */
 
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -196,3 +199,31 @@ export const shotSamples = pgTable(
   },
   (t) => [primaryKey({ columns: [t.shot_id, t.t_s] })],
 );
+
+/* The one account. Single row, pinned by the CHECK, because there is one
+ * person: this is a stored password and a reset address, not a user system.
+ *
+ * session_epoch is what a sign-in cookie carries. Bumping it — on any password
+ * change or reset — makes every cookie already issued stale at once, which is
+ * the only revocation a stateless signed cookie can have. */
+export const account = pgTable(
+  "account",
+  {
+    id: smallint("id").primaryKey().default(1),
+    email: text("email").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    sessionEpoch: integer("session_epoch").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  () => [check("account_single_row", sql`id = 1`)],
+);
+
+/* Reset links. Only the sha256 of the token is stored: the token itself exists
+ * in one email and nowhere else, so a read of this table cannot be turned into
+ * a sign-in. */
+export const passwordResets = pgTable("password_resets", {
+  tokenHash: text("token_hash").primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
