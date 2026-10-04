@@ -118,11 +118,17 @@ Squash only when a branch is genuinely one change that grew messy. Otherwise mer
 keep the commits — the bodies are the record, and squashing concatenates them into
 something nobody reads.
 
-### There is no CI
+### CI deploys the journal, and does nothing else
 
-Nothing builds on a push and a tag triggers nothing. `.github/` holds a PR template and
-**must not** grow a `workflows/` directory — see [08-releases](08-releases.md) for the
-argument. Run the gates yourself before opening a PR:
+One workflow exists: `.github/workflows/journal-deploy.yml`. A `journal-v*` tag runs the
+journal's `check` and `test` against a throwaway Postgres and, if both pass, calls Project
+Hub's deploy hook with the tagged sha. The hook's token is the `HUB_DEPLOY_HOOK` repository
+secret.
+
+That is the whole of it. Nothing builds on a push to a branch, a `firmware-v*` or `app-v*`
+tag triggers nothing, and **no second workflow may join this one** — see
+[08-releases](08-releases.md) for why the firmware and the client stay off it. Run the gates
+yourself before opening a PR:
 
 ```sh
 ./pc test            # host ctest suite

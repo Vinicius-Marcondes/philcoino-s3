@@ -146,9 +146,14 @@ is cheap to delete before a push and expensive after.
 Ask. On approval only:
 
 ```sh
-git push --follow-tags
+git push origin main
+git push origin firmware-v1.1.0 app-v1.0.1      # the tags just cut, by name
 gh release create firmware-v1.1.0 --generate-notes --title "firmware v1.1.0"
 ```
+
+Name the tags; `--follow-tags` pushes every annotated tag reachable from the pushed
+commits, and a stray local `journal-v*` among them is a production deploy. When a
+`journal-v*` tag is pushed, watch the run as `journal/AGENTS.md` describes.
 
 One `gh release create` per tag. If the user declines, leave the commit and tags in
 place and tell them the undo line `./pc release` already printed.
@@ -170,7 +175,9 @@ Stop and ask before doing anything if:
 
 - Do not edit `firmware/version.txt`, `app/package.json` or `journal/package.json` by
   hand. `./pc release` owns them.
-- Do not create `.github/workflows/`. There is no CI here on purpose — see
-  `docs/08-releases.md`.
+- Do not add to `.github/workflows/`. Its one workflow deploys the journal and
+  nothing else is meant to join it — see `docs/08-releases.md`.
+- Do not push a `journal-v*` tag as a side effect of pushing the others. That tag
+  deploys the journal to Project Hub the moment it lands; say so when asking.
 - Do not invent a version to make components match. They are independent; that is the
   decision, and the compatibility table is how it is paid for.

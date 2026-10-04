@@ -189,8 +189,12 @@ change.
   genuinely carries no reasoning; a behaviour change is never one.
 - `git config commit.template .gitmessage` once per clone — `commit.template` is local
   config and does not travel with the repo.
-- **There is no CI.** `.github/` holds a PR template and must not grow `workflows/`.
-  Run `./pc test`, `./pc check`, `./pc journal test` and `./pc build` yourself.
+- **CI is the journal's deploy, and nothing else.** `.github/workflows/journal-deploy.yml`
+  runs the journal's gates and deploys it to Project Hub on a `journal-v*` tag. Nothing
+  builds the firmware or the client, and no other workflow may join it. Run `./pc test`,
+  `./pc check`, `./pc journal test` and `./pc build` yourself.
+  **Pushing a `journal-v*` tag is a production deploy** — when one is needed and the
+  whole branch → PR → tag → push sequence with `gh` are in `journal/AGENTS.md`.
 
 `.claude/skills/release/` drives `./pc release`; `.claude/README.md` says why the
 hardware-touching `./pc` commands sit behind a permission prompt.

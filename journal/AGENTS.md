@@ -222,3 +222,97 @@ hand-written fixture would tidy away.
 > `!journal/server/test/fixtures/*.csv` exception. Without it the fixtures silently never commit,
 > and the suite is green locally and empty on a fresh clone — which is why the first test asserts
 > there are six of them.
+
+## Shipping it: a merged PR, then a tag, and the tag is the deploy
+
+**A `journal-v*` tag pushed to GitHub deploys the journal to Project Hub.** Nothing else does — not
+a push to a branch, not a merge to `main`. `.github/workflows/journal-deploy.yml` runs `check` and
+`test` against a throwaway Postgres and, if both pass, calls Project Hub's deploy hook with the
+tagged sha. So "is it live?" has one answer: the newest `journal-v*` tag whose run went green.
+
+### When a tag is needed
+
+- **Something under `journal/` merged to `main` and should be live.** That is the whole test. A
+  fix nobody can reach until it is tagged is not shipped, however long it has been on `main`.
+- **Not** for changes outside `journal/` — `docs/`, `AGENTS.md`, `pc`, `.github/`. They belong to
+  no version (`docs/08-releases.md`) and deploying would change nothing that runs. Not for a
+  firmware or app release either; those tags trigger nothing.
+- **Not** from a feature branch. A tag on an unmerged commit deploys code `main` does not have,
+  and the next tag from `main` silently takes it away again.
+- Several journal PRs can ride one tag. Tag when you want them live, not once per PR.
+
+Level, briefly — `docs/08-releases.md` is the authority: `fix` → patch, `feat` → minor, and
+anything that invalidates something previously true (a migration that drops data, a CSV column
+the reader no longer accepts) → major, argued rather than inferred.
+
+### The whole sequence, for an agent
+
+**Never push or merge without the operator's explicit go-ahead at each step that says so below.**
+A pushed tag is a production deploy, and a pushed tag is expensive to take back.
+
+**1. The branch and the PR.** Run the gates first; CI runs them again, but only after a tag, which
+is too late to find out.
+
+```sh
+git switch -c feat/<kebab-description> main     # docs/09-git.md for naming
+# ...work, commit...
+./pc journal check && ./pc journal test
+git push -u origin HEAD                         # ask first
+gh pr create --base main --title "<the commit subject>" --body-file <filled template>
+```
+
+Fill `.github/PULL_REQUEST_TEMPLATE.md` for the body — write it to a scratch file and pass
+`--body-file`; `--fill` copies the commit bodies, which the template says the PR is not. Say
+plainly in **Not verified** that nothing has been deployed yet: a merged PR is not a live one.
+
+**2. Merge.** The operator merges, or says to:
+
+```sh
+gh pr merge <n> --merge --delete-branch        # --merge, not --squash: docs/09-git.md
+```
+
+**3. Cut the release on `main`.** The `release` skill (`.claude/skills/release/`) drives this
+and runs the gates; by hand it is:
+
+```sh
+git switch main && git pull --ff-only
+git describe --tags --match 'journal-v*' --abbrev=0          # the last release
+git log "$(git describe --tags --match 'journal-v*' --abbrev=0)"..HEAD --oneline -- journal
+./pc release journal patch                                   # or minor / major / X.Y.Z
+```
+
+`./pc release` commits the bump to `journal/package.json`, makes an annotated tag, and **pushes
+nothing**. If the log above is empty there is nothing to release; do not tag.
+
+**4. Push — this is the deploy.** Ask, and say in the question that it deploys. Then push the
+commit and the one tag, by name:
+
+```sh
+git push origin main
+git push origin journal-vX.Y.Z
+```
+
+Name the tag rather than using `--follow-tags`, which pushes every annotated tag reachable from
+the pushed commits — a forgotten local `firmware-v*` or a second `journal-v*` would go with it.
+
+**5. Watch it, and report what actually happened.**
+
+```sh
+gh run list --workflow journal-deploy.yml --limit 3
+gh run watch <run-id> --exit-status
+gh release create journal-vX.Y.Z --generate-notes --title "journal vX.Y.Z"   # ask first
+```
+
+A green run means the hook accepted the revision, not that the new container is serving. Check
+`/api/health` on the public address before saying it is live, and say which one you checked.
+
+### When the run fails, or the deploy was wrong
+
+- **`gates` failed:** nothing was deployed. Fix on a branch, merge, and release the **next**
+  patch. Do not move or re-push the existing tag — a tag that changes meaning under the same name
+  is the thing versions exist to prevent.
+- **`deploy` failed:** usually `HUB_DEPLOY_HOOK` missing or rotated. Fix the secret, then
+  `gh run rerun <run-id> --failed`.
+- **Roll back** by redeploying an earlier tag — `gh workflow run journal-deploy.yml --ref
+  journal-vA.B.C`. It only works for tags cut after the workflow existed; an older ref has no
+  workflow file to run. A rollback does not undo a migration the newer version applied.

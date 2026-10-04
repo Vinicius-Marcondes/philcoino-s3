@@ -1,0 +1,69 @@
+# Deploys the journal to Project Hub. The journal only — nothing here builds,
+# tests or ships the firmware or the web client, and nothing should start to:
+# those are verified by flashing, on the machine that does the flashing.
+# docs/09-git.md says why that line is drawn where it is.
+#
+# A journal-v* tag is the trigger, not a push to main. ./pc release is the one
+# thing that makes those tags, so a deploy is always a stamped version and the
+# version the journal reports is the one that was released. A merge to main
+# that touches journal/ deploys nothing until it is released.
+
+name: journal deploy
+
+on:
+  push:
+    tags: ["journal-v*"]
+  workflow_dispatch:
+
+# Two tags pushed together must not race each other onto the box.
+concurrency:
+  group: journal-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: journal
+
+    # The suite needs a real Postgres: server/test/setup.ts derives a
+    # <name>_test database from DATABASE_URL and creates it from the
+    # maintenance database, so the URL only has to name a server it can reach.
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: journal
+          POSTGRES_PASSWORD: journal
+          POSTGRES_DB: journal
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U journal -d journal"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+
+    env:
+      DATABASE_URL: postgres://journal:journal@localhost:5432/journal
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run test
+
+  deploy:
+    needs: gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to Project Hub
+        run: |
+          curl -fsS -X POST "https://viniciuslab.dev/_hub/hooks/afe352fd-96d5-4192-8b75-e852d90bf927" \
+            -H "Authorization: Bearer ${{ secrets.HUB_DEPLOY_HOOK }}" \
+            -H "Content-Type: application/json" \
+            -d '{"revision":"${{ github.sha }}"}'

@@ -152,10 +152,15 @@ tag, proposes a bump for each, runs the gates, cuts the release and stops before
 pushing. See `.claude/skills/release/SKILL.md`. This document stays authoritative; the
 skill follows it.
 
-There is no CI. Nothing in this repo builds on a push, and a tag triggers nothing — releases are
-cut from the machine that does the flashing, which is the same machine that can verify them.
-`.github/` exists for a pull-request template and **must not** grow a `workflows/`
-directory.
+The firmware and the client have no CI. Nothing builds them on a push, and their tags trigger
+nothing — they are cut from the machine that does the flashing, which is the same machine that can
+verify them.
+
+The journal is the exception, because it is not verified by flashing: it runs on a VPS, and a
+`journal-v*` tag is what deploys it there. `.github/workflows/journal-deploy.yml` runs the
+journal's `check` and `test` and then calls Project Hub's deploy hook with the tagged sha — so
+**pushing a `journal-v*` tag is publishing**, and the release skill's stop-before-pushing applies
+to it with more force than to the others. That one workflow is all `.github/workflows/` may hold.
 
 ## When to bump what
 
