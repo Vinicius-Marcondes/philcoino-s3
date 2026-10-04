@@ -61,9 +61,28 @@ jobs:
     needs: gates
     runs-on: ubuntu-latest
     steps:
+      # The hook URL is a repository VARIABLE (HUB_DEPLOY_URL), the token a
+      # SECRET (HUB_DEPLOY_HOOK). The URL is not the credential, so it stays
+      # readable in the run log, and the hub can move without a commit. Both
+      # reach curl through env rather than ${{ }} pasted into the script.
+      #
+      # An unset variable expands to "", and curl given an empty URL fails with
+      # an error that names neither the variable nor the cause — so say it here.
+      #
+      # --fail-with-body, not -f: the first deploy failed with a bare "502" and
+      # nothing else, because -f throws the response body away. Whatever the hub
+      # says about why it refused is the one useful line in this log.
       - name: Deploy to Project Hub
+        env:
+          HUB_DEPLOY_URL: ${{ vars.HUB_DEPLOY_URL }}
+          HUB_DEPLOY_HOOK: ${{ secrets.HUB_DEPLOY_HOOK }}
+          REVISION: ${{ github.sha }}
         run: |
-          curl -fsS -X POST "https://viniciuslab.dev/_hub/hooks/afe352fd-96d5-4192-8b75-e852d90bf927" \
-            -H "Authorization: Bearer ${{ secrets.HUB_DEPLOY_HOOK }}" \
+          if [ -z "$HUB_DEPLOY_URL" ]; then
+            echo "::error::repository variable HUB_DEPLOY_URL is not set — gh variable set HUB_DEPLOY_URL"
+            exit 1
+          fi
+          curl -sS --fail-with-body -X POST "$HUB_DEPLOY_URL" \
+            -H "Authorization: Bearer $HUB_DEPLOY_HOOK" \
             -H "Content-Type: application/json" \
-            -d '{"revision":"${{ github.sha }}"}'
+            -d "{\"revision\":\"$REVISION\"}"

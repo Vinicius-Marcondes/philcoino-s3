@@ -351,8 +351,8 @@ For Project Hub: health path `/api/health` (open, 2xx in either mode); productio
 public address.
 
 Deploys are driven by a `journal-v*` tag: `.github/workflows/journal-deploy.yml` runs `check` and
-`test`, then POSTs the tagged sha to Project Hub's deploy hook, authorised by the
-`HUB_DEPLOY_HOOK` repository secret. Not yet run — the workflow has never fired.
+`test`, then POSTs the tagged sha to the hook URL in the `HUB_DEPLOY_URL` repository variable,
+authorised by the `HUB_DEPLOY_HOOK` repository secret. Not yet run — the workflow has never fired.
 
 **`journal/` is outside the machine's build.** Its own toolchain, its own compose file. Nothing
 here may ever end up in the SPIFFS image, and the machine's partition budget is not this project's
