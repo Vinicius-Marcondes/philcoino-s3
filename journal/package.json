@@ -13,6 +13,7 @@
     "check": "bun run --cwd shared check && bun run --cwd server check && bun run --cwd client check",
     "db:generate": "bun run --cwd server db:generate",
     "db:migrate": "bun run --cwd server db:migrate",
-    "reingest": "bun run --cwd server reingest"
+    "reingest": "bun run --cwd server reingest",
+    "set-password": "bun run --cwd server set-password"
   }
 }

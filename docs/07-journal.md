@@ -2,7 +2,7 @@
 
 A standalone stack in `journal/` that reads the CSVs the machine's client writes, keeps them, and
 lets the operator record the half of a shot the machine cannot see. Bun + Hono + Postgres behind a
-React SPA, in Docker on a VPS, reachable only over Tailscale.
+React SPA, in Docker on a VPS, public behind Project Hub's Caddy.
 
 **It does not talk to the machine.** Not today and not by accident later — see *The boundary*
 below, which is the part of this document that is a rule rather than a description.
@@ -43,8 +43,20 @@ on the thing that heats water.
 ## The boundary
 
 **`journal/` must never import from `app/src`, and must never call the machine's REST or WebSocket
-API.** It holds no address for it and no credentials. Its only input is a file the operator
+API.** It holds no credentials for it, and its only address for it is a **link the browser
+follows** — the header's "machine ↗", which opens the machine's own UI in a new tab. The journal
+never fetches from that address, proxies to it or embeds it. Its only input is a file the operator
 uploads. `journal/AGENTS.md` states this where it will be read.
+
+> **Why a link and not the machine's UI served from here.** It was asked for, to offload the
+> ESP32. It does not survive contact: the VPS cannot resolve or reach `philcoino-s3.local`, since
+> mDNS never leaves the home LAN; a page served over https from the VPS cannot call `http://` or
+> `ws://` on a LAN address, which browsers block as mixed content and as a public-to-private
+> request; and making it work means the VPS proxying live control of a mains boiler onto the
+> internet. The offload is also close to nil: Vite's hashed assets are cached after the first
+> load, and what costs the ESP32 is the WebSocket telemetry and the REST calls, which would still
+> land on it. The link costs nothing and crosses no rule: navigation is not the journal talking to
+> the machine.
 
 Two rules in the repo look like they forbid this project. Neither does, and both need the argument
 made rather than assumed.
@@ -256,16 +268,46 @@ temperature, each as mean ± σ with a sparkline — and the recent log.
 
 ## Security
 
-Tailscale-only, so this is the second lock rather than the only one. It is not decoration: a
-tailnet has other devices, ACLs are easy to get subtly wrong, and `tailscale serve` publishes to
-the whole tailnet by default.
+The journal began Tailscale-only, with the password as a second lock. It is now **public**, behind
+Project Hub's Caddy, so the password is the only lock and is treated as one.
 
-- One shared password from `JOURNAL_PASSWORD`, compared in constant time, exchanged for a signed
-  HTTP-only cookie. No accounts, no user table — there is one person.
-- **Compose publishes to `127.0.0.1` only.** Never `0.0.0.0`. Postgres is not published at all
-  outside the compose network except a loopback port for the host dev loop.
-- `tailscale serve --bg <port>` puts it on the tailnet with a real certificate and no
-  port-forwarding.
+- **One account, stored.** A single-row `account` table holds the reset address and an argon2id
+  hash (`Bun.password`). `JOURNAL_PASSWORD` and `JOURNAL_EMAIL` seed it on the **first boot only**
+  and are ignored afterwards — the server logs that on every boot, because "I changed `.env` and
+  the old password still works" is otherwise baffling. Still no user table and no registration:
+  there is one person.
+- **Sessions can be revoked.** The signed HTTP-only cookie carries the account's
+  `session_epoch`, and every password change or reset bumps it, so every cookie already issued
+  goes stale at once. A stateless cookie has no other revocation, and a reset that left a stolen
+  session alive for thirty days would miss the case it most exists for. The epoch is read per
+  request, not cached, because `bun run set-password` bumps it from another process. Rotating
+  `SESSION_SECRET` still works too.
+- **The cookie is `Secure` behind the proxy.** Caddy ends TLS and forwards plain http with
+  `X-Forwarded-Proto: https`; the cookie follows that header, since the URL alone would never say
+  https. Its path is the base path, so under path routing it is not sent to sibling apps on the
+  same host.
+- **Reset by email.** "Forgot the password?" sends a single-use link that expires in 30 minutes.
+  Only the token's sha256 is stored. The answer is identical for a known and an unknown address,
+  and the mail is sent without being awaited so the timing does not differ either. Using a link,
+  or changing the password, kills every other outstanding link. **The link is built from
+  `PUBLIC_URL` and never from `Host` or `X-Forwarded-Host`** — a link built from the request is
+  the classic reset-poisoning hole, where a forged host puts a genuine token in the operator's
+  inbox pointing at someone else's server. Without `PUBLIC_URL`, `SMTP_URL` and `MAIL_FROM` the
+  route answers 503 rather than pretending. **Not yet sent through a real SMTP provider**: the
+  flow is tested with a stub transport and the nodemailer path only seen failing against a closed
+  port.
+- **Rate limits**, in memory, per client: ten sign-ins per 15 minutes, three reset requests an hour,
+  and five reset emails an hour across everyone. The client is the **last** `X-Forwarded-For`
+  entry — Project Hub's Caddy sets no trusted proxies, so it appends the peer it saw and anything
+  earlier is whatever the client chose to send.
+- **Account changes ask for the current password**, although the session is already proven: a
+  browser left signed in is not the operator, and the reset address is the key to the account.
+  They refuse with 403, not 401, which the client would read as being signed out.
+- **The way back in when mail is broken:** `bun run set-password` in the container (`docker
+  compose exec app bun run set-password`). It signs everyone out like any other change.
+- **Compose publishes to `127.0.0.1` only.** Never `0.0.0.0`. Self-hosted, a proxy on the same host
+  reaches it on loopback; under Project Hub the mapping is unused and Caddy dials the container on
+  the project network. Postgres is never reachable from outside.
 - `PATCH /api/shots/:id` can only write journal fields. A measurement that came out of the machine
   is not editable.
 
@@ -273,7 +315,7 @@ the whole tailnet by default.
 
 ```sh
 cd journal
-cp .env.example .env          # set JOURNAL_PASSWORD and SESSION_SECRET
+cp .env.example .env          # set JOURNAL_PASSWORD, JOURNAL_EMAIL and SESSION_SECRET
 docker compose up --build     # the whole thing
 
 bun install && bun run dev    # or: client on :5173, server on :3001
@@ -285,18 +327,28 @@ Both published ports are configurable (`APP_HOST_PORT`, `DB_HOST_PORT`) because 
 among the most contended ports on any machine running more than one stack, and docker only
 complains at `up`, after the image has built.
 
-### Under a path prefix
+### Under a path prefix, or on a subdomain
 
-`BASE_PATH` (e.g. `/platform/abc`, no trailing slash) serves the journal under a prefix, for a
-host that **strips** it before forwarding. The server's routes never see it — `/api/...`,
-`/assets/...` and `/` arrive as ever — but the browser does, so the server writes it into
-`index.html` at request time: asset URLs become absolute under it, and `window.__BASE__` carries it
-to `client/src/base.ts`, which the router, the API client and every built href go through. Vite
-builds with `base: "./"` so the bundle assumes no mount point; one image serves any prefix, or none.
-The session cookie stays at path `/`, which covers the prefix.
+Project Hub routes an app one of two ways, and the journal runs under both with the same image.
 
-A host that forwards the prefix *unstripped* is not supported: every route would 404 or fall to
-the SPA.
+**Subdomain** serves it at `/` and sets no `BASE_PATH`. Nothing to do.
+
+**Path** mounts it at `/platform/<id>` and injects `BASE_PATH` with that value. By default it
+forwards the prefix **unstripped**; its `stripPrefix` option takes it off. The server accepts both:
+`stripRequestBase()` in `server/src/spa.ts` removes the prefix from any request that carries it,
+on a whole-segment match, and passes the rest through untouched — which is also what the health
+probe sends, since it dials the container directly. The routes never see the prefix either way.
+
+The browser does see it, so the server writes it into `index.html` at request time: asset URLs
+become absolute under it, and `window.__BASE__` carries it to `client/src/base.ts`, which the
+router, the API client and every built href go through. Vite builds with `base: "./"` so the bundle
+assumes no mount point; one image serves any prefix, or none. The session cookie's path is the
+prefix.
+
+For Project Hub: health path `/api/health` (open, 2xx in either mode); production secrets
+`JOURNAL_PASSWORD`, `JOURNAL_EMAIL`, `SESSION_SECRET`, `PUBLIC_URL`, `SMTP_URL`, `MAIL_FROM`.
+`PUBLIC_URL` must include the prefix in path mode — Project Hub does not tell the app its own
+public address.
 
 **`journal/` is outside the machine's build.** Its own toolchain, its own compose file. Nothing
 here may ever end up in the SPIFFS image, and the machine's partition budget is not this project's

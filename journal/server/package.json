@@ -8,16 +8,19 @@
     "check": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun src/migrate.ts",
-    "reingest": "bun src/reingest.ts"
+    "reingest": "bun src/reingest.ts",
+    "set-password": "bun src/setPassword.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.44.6",
     "hono": "^4.9.10",
+    "nodemailer": "^10.0.14",
     "pg": "^8.23.0",
     "shared": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.4.1",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.5",
     "typescript": "~6.0.3"

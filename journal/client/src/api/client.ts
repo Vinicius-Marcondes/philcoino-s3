@@ -77,6 +77,31 @@ export const api = {
     logout: () => req<{ ok: true }>("/session", { method: "DELETE" }),
   },
 
+  /* Open: for someone who cannot sign in. */
+  password: {
+    forgot: (email: string) =>
+      req<{ ok: true }>("/password/forgot", { method: "POST", body: JSON.stringify({ email }) }),
+    reset: (token: string, password: string) =>
+      req<{ ok: true }>("/password/reset", {
+        method: "POST",
+        body: JSON.stringify({ token, password }),
+      }),
+  },
+
+  account: {
+    get: () => req<{ email: string }>("/account"),
+    setEmail: (email: string, current: string) =>
+      req<{ email: string }>("/account", {
+        method: "PATCH",
+        body: JSON.stringify({ email, current }),
+      }),
+    setPassword: (current: string, next: string) =>
+      req<{ ok: true }>("/account/password", {
+        method: "POST",
+        body: JSON.stringify({ current, next }),
+      }),
+  },
+
   dashboard: () => req<DashboardResponse>("/dashboard"),
 
   shots: {

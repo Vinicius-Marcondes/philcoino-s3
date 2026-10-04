@@ -19,8 +19,8 @@ services:
       - pgdata:/var/lib/postgresql/data
     # Loopback only, and only so `bun run dev` on the host can reach it. The app
     # container talks to `db:5432` over the compose network and does not use
-    # this. On the VPS it stays loopback: nothing about this stack should be
-    # reachable except through `tailscale serve`.
+    # this. On the VPS it stays loopback: the database is never reachable from
+    # outside, whatever fronts the app.
     ports:
       - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
     healthcheck:
@@ -43,19 +43,33 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-journal}:${POSTGRES_PASSWORD:-journal}@db:5432/${POSTGRES_DB:-journal}
+      # Both seed the account on the FIRST boot only; after that the password
+      # lives hashed in the database and these are ignored. See auth.ts.
       JOURNAL_PASSWORD: ${JOURNAL_PASSWORD:?set JOURNAL_PASSWORD in .env}
+      JOURNAL_EMAIL: ${JOURNAL_EMAIL:?set JOURNAL_EMAIL in .env}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
       PORT: "3000"
-      # Empty at a domain root. A platform that mounts this under a path and
-      # strips it before forwarding sets it, e.g. /platform/abc — see
-      # server/src/spa.ts.
+      # Empty at a domain root. A platform that mounts this under a path sets
+      # it, e.g. /platform/abc — stripped before forwarding or not, both work.
+      # See server/src/spa.ts.
       BASE_PATH: ${BASE_PATH:-}
+      # The password reset email. All three or the reset form answers 503;
+      # everything else works without them. PUBLIC_URL is where the journal is
+      # reached from outside, prefix included — the reset link is built from it
+      # and never from the request. See server/src/mail.ts.
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      # The header's link to the machine's own UI. Empty gives
+      # http://philcoino-s3.local; `off` hides it.
+      MACHINE_URL: ${MACHINE_URL:-}
     depends_on:
       db:
         condition: service_healthy
-    # NEVER 0.0.0.0. The only intended route in is `tailscale serve`, which
-    # reaches this on loopback. Publishing wider puts an archive with one shared
-    # password on the public internet.
+    # NEVER 0.0.0.0. Self-hosted, the route in is a proxy on the same host —
+    # `tailscale serve`, or Caddy — reaching this on loopback. Under Project
+    # Hub this mapping is not used at all: its Caddy dials the container on the
+    # project network.
     #
     # The host port is configurable because 8080 is one of the most contended
     # ports on any machine that runs more than one stack — and docker's failure
