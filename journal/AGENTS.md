@@ -335,7 +335,9 @@ A green run means the hook accepted the revision, not that the new container is 
 - **`gates` failed:** nothing was deployed. Fix on a branch, merge, and release the **next**
   patch. Do not move or re-push the existing tag — a tag that changes meaning under the same name
   is the thing versions exist to prevent.
-- **`deploy` failed:** usually `HUB_DEPLOY_HOOK` missing or rotated. Fix the secret, then
+- **`deploy` failed:** read the step's log first — it prints the hub's response body. An unset
+  `HUB_DEPLOY_URL` variable says so by name; a 401/403 is the `HUB_DEPLOY_HOOK` secret missing or
+  rotated; a 5xx is the hub itself. Fix that side, then
   `gh run rerun <run-id> --failed`.
 - **Roll back** by redeploying an earlier tag — `gh workflow run journal-deploy.yml --ref
   journal-vA.B.C`. It only works for tags cut after the workflow existed; an older ref has no

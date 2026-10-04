@@ -122,8 +122,8 @@ something nobody reads.
 
 One workflow exists: `.github/workflows/journal-deploy.yml`. A `journal-v*` tag runs the
 journal's `check` and `test` against a throwaway Postgres and, if both pass, calls Project
-Hub's deploy hook with the tagged sha. The hook's token is the `HUB_DEPLOY_HOOK` repository
-secret.
+Hub's deploy hook with the tagged sha. The hook's address is the `HUB_DEPLOY_URL` repository
+variable; its token is the `HUB_DEPLOY_HOOK` repository secret.
 
 That is the whole of it. Nothing builds on a push to a branch, a `firmware-v*` or `app-v*`
 tag triggers nothing, and **no second workflow may join this one** — see
