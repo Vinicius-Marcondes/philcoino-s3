@@ -45,6 +45,15 @@ url.pathname = `/${testDb}`;
  * this. There is now no handle in the process pointing at the app's data. */
 process.env["DATABASE_URL"] = url.toString();
 
+/* The same move for the cookie-signing secret, for a quieter reason. auth.ts
+ * refuses an unset SESSION_SECRET and the .env.example value alike, so the
+ * auth tests passed only where a developer had already put a real secret in
+ * .env — and answered 500 on a fresh clone and on the CI runner, which is
+ * where this was found. Set unconditionally rather than defaulted: a suite
+ * that signs with the operator's own secret is reading production config it
+ * has no business with, and one that depends on it is not reproducible. */
+process.env["SESSION_SECRET"] = "journal-test-suite-session-secret";
+
 /* CREATE DATABASE cannot run inside a transaction and has no IF NOT EXISTS, so
  * it is asked for only when absent, from the maintenance database. */
 const admin = new URL(url);
