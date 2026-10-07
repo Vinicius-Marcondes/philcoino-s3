@@ -8,10 +8,11 @@
  *
  * A copy of app/src/components/RecipeChart.tsx, which this project may not
  * import. Same palette tokens, so a recipe draws identically in both. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import uPlot from "uplot";
 import { previewRecipe, type Recipe, type RecipePreview } from "shared";
 
+import { useResolvedTheme } from "../theme.js";
 import { token } from "./series.js";
 
 /** Recipe targets and limits are validated to 10 bar and 15 ml/s. A fixed
@@ -31,7 +32,7 @@ function stepBands(preview: RecipePreview) {
     ctx.beginPath();
     ctx.rect(u.bbox.left, top, u.bbox.width, height);
     ctx.clip();
-    ctx.font = `${Math.round(10 * px)}px system-ui, sans-serif`;
+    ctx.font = `${Math.round(10 * px)}px "Geist Mono Variable", ui-monospace, monospace`;
     ctx.textBaseline = "top";
     preview.steps.forEach((s, i) => {
       const x0 = u.valToPos(s.t0, "x", true), x1 = u.valToPos(s.t1, "x", true);
@@ -73,27 +74,23 @@ function stepBands(preview: RecipePreview) {
 
 export function RecipeChart({ recipe, height = 220 }: { recipe: Recipe; height?: number }) {
   const holder = useRef<HTMLDivElement>(null);
-  const [theme, setTheme] = useState(0);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => setTheme(n => n + 1);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+  /* Rebuilt when the theme changes, by hand or by the OS — see ShotChart. */
+  const theme = useResolvedTheme();
   const preview = previewRecipe(recipe);
 
   useEffect(() => {
     const el = holder.current;
     if (!el) return;
-    const axis = token("--pc-dim"), grid = token("--pc-line");
+    const axis = token("--pc-faint"), grid = token("--pc-line");
+    const font = '10px "Geist Mono Variable", ui-monospace, monospace';
     const pressure = token("--pc-chart-pressure"), flow = token("--pc-chart-pumpflow");
     const chart = new uPlot({
       width: el.clientWidth || 320,
       height,
       scales: { x: { time: false }, y: { range: [0, FULL_SCALE] } },
       axes: [
-        { stroke: axis, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid }, values: (_u, s) => s.map(v => `${v}s`) },
-        { stroke: axis, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid } },
+        { stroke: axis, font, grid: { stroke: grid, width: 1, dash: [2, 4] }, ticks: { show: false }, values: (_u, s) => s.map(v => `${v}s`) },
+        { stroke: axis, font, grid: { stroke: grid, width: 1, dash: [2, 4] }, ticks: { show: false } },
       ],
       series: [
         { label: "t" },

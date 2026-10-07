@@ -2,27 +2,33 @@ import { useEffect, useMemo, useState } from "react";
 import type { ShotSamples, ShotSummary } from "shared";
 
 import { api } from "../api/client.js";
+import { linkProps } from "../router.js";
 import { ShotChart, type ChartLayer } from "../components/ShotChart.js";
 import { SERIES, SHOT_TOKENS } from "../components/series.js";
 import {
+  buttonClass,
   Card,
+  Chip,
   cx,
+  Empty,
   ErrorNote,
   formatWhen,
-  Link,
   Num,
+  PageHeader,
+  Segmented,
   Spinner,
   Stars,
 } from "../components/Common.js";
+import * as I from "../components/Icons.js";
 
 type Align = "start" | "first_drop";
 
 /** A shot's colour, from its position in the FULL list.
  *
- * Everything that draws a swatch goes through this — the chips, the chart
- * layers, the table, the notes cards — so hiding a shot cannot make two of them
- * disagree. The index is into `shots`, never into whatever subset is currently
- * on the chart. */
+ * Everything that draws a swatch goes through this — the cards, the chart
+ * layers, the table — so hiding a shot cannot make two of them disagree. The
+ * index is into `shots`, never into whatever subset is currently on the
+ * chart. */
 const colourOf = (i: number): string => SHOT_TOKENS[i % SHOT_TOKENS.length]!;
 
 export function Compare({ ids }: { ids: string[] }) {
@@ -63,13 +69,15 @@ export function Compare({ ids }: { ids: string[] }) {
   if (ids.length === 0) {
     return (
       <Card>
-        <div className="p-8 text-center text-sm text-dim">
-          Pick two to four shots on the{" "}
-          <Link to="/shots" className="text-accent">
-            shots
-          </Link>{" "}
-          page and press compare.
-        </div>
+        <Empty
+          action={
+            <a {...linkProps("/shots")} className={buttonClass("plain")}>
+              Go to shots
+            </a>
+          }
+        >
+          Tick two to four shots in the list and press Compare.
+        </Empty>
       </Card>
     );
   }
@@ -77,163 +85,123 @@ export function Compare({ ids }: { ids: string[] }) {
   if (shots === null) return <Spinner />;
 
   return (
-    <div className="space-y-4">
-      <Card
-        title={`${shots.length} shots`}
-        right={
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex gap-1">
-              {SERIES.map((s) => {
-                const on = visible.includes(s.key);
-                return (
-                  <button
-                    key={s.key}
-                    onClick={() =>
-                      setVisible((v) => (on ? v.filter((k) => k !== s.key) : [...v, s.key]))
-                    }
-                    className={cx(
-                      "rounded px-1.5 py-0.5 text-[11px] transition-colors",
-                      on ? "bg-accent/10 text-accent" : "text-dim hover:text-text",
-                    )}
-                  >
-                    {s.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex overflow-hidden rounded-lg border border-line text-[11px]">
-              {(
-                [
-                  ["start", "from t=0"],
-                  ["first_drop", "at first drop"],
-                ] as const
-              ).map(([k, label]) => (
+    <div className="flex flex-col gap-5">
+      <a {...linkProps("/shots")} className="inline-flex items-center gap-1.5 self-start text-[13px] text-dim hover:text-text">
+        <I.ChevronLeft size={14} />
+        Shots
+      </a>
+      <PageHeader title={`Comparing ${shots.length === 2 ? "two" : shots.length === 3 ? "three" : shots.length === 4 ? "four" : shots.length} shots`} />
+
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))]">
+        {shots.map((s, i) => {
+          const off = hidden.has(s.id);
+          return (
+            <div
+              key={s.id}
+              className={cx(
+                "flex flex-col gap-2 rounded-xl border border-line bg-card px-4 py-3.5 shadow-raised transition-opacity",
+                off && "opacity-50",
+              )}
+              style={{ borderTop: `3px solid var(${colourOf(i)})` }}
+            >
+              <div className="flex items-center gap-2">
+                <a {...linkProps(`/shots/${s.id}`)} className="truncate text-sm font-semibold hover:text-accent">
+                  {formatWhen(s.pulled_at)}
+                </a>
+                <Stars n={s.rating} size={11} />
                 <button
-                  key={k}
-                  onClick={() => setAlign(k)}
-                  className={cx(
-                    "px-2 py-1 transition-colors",
-                    align === k ? "bg-accent text-white" : "text-dim hover:text-text",
-                  )}
+                  type="button"
+                  onClick={() => toggleShot(s.id)}
+                  aria-pressed={!off}
+                  aria-label={off ? "Show this shot" : "Hide this shot"}
+                  title={off ? "Show this shot" : "Hide this shot"}
+                  className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-dim hover:bg-sunken hover:text-text"
                 >
-                  {label}
+                  {/* Kept visible when hidden, just faded: the card is how you
+                    * know which one you are turning back on. */}
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
+                    {off && <path d="M3 3l18 18" />}
+                  </svg>
                 </button>
-              ))}
+              </div>
+              <div className="font-mono text-[13px] text-dim">
+                <Num v={s.duration_s} dp={1} unit=" s" /> · <Num v={s.yield_g} dp={1} unit=" g" />
+                {s.grind !== null && <> · grind {s.grind}</>}
+              </div>
             </div>
-          </div>
-        }
-      >
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2">
-          {shots.map((s, i) => {
-            const off = hidden.has(s.id);
+          );
+        })}
+      </div>
+
+      <section aria-label="Overlaid traces" className="rounded-[14px] border border-line bg-card shadow-raised">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3.5">
+          {SERIES.map((s) => {
+            const on = visible.includes(s.key);
             return (
-              <button
-                key={s.id}
-                onClick={() => toggleShot(s.id)}
-                title={off ? "show this shot" : "hide this shot"}
-                className={cx(
-                  "flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition-colors",
-                  off ? "border-line text-dim" : "border-line bg-card hover:border-dim",
-                )}
+              <Chip
+                key={s.key}
+                on={on}
+                onClick={() =>
+                  setVisible((v) => (on ? v.filter((k) => k !== s.key) : [...v, s.key]))
+                }
               >
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                  style={{
-                    background: `var(${colourOf(i)})`,
-                    /* Kept visible when hidden, just faded: the swatch is how
-                     * you know which one you are turning back on. */
-                    opacity: off ? 0.3 : 1,
-                  }}
-                />
-                <span className={cx(off && "line-through opacity-70")}>
-                  #{i + 1} {formatWhen(s.pulled_at)}
-                </span>
-                {s.grind !== null && <span className="text-dim">grind {s.grind}</span>}
-                {s.rating !== null && <span className="text-warn">{s.rating}★</span>}
-              </button>
+                {s.label}
+              </Chip>
             );
           })}
-          {hidden.size > 0 && (
-            <button
-              onClick={() => setHidden(new Set())}
-              className="ml-1 text-xs text-accent hover:underline"
-            >
-              show all
-            </button>
-          )}
+          <span className="flex-1" />
+          <Segmented
+            label="Align"
+            size="sm"
+            value={align}
+            onChange={setAlign}
+            options={[
+              { value: "start", label: "From t = 0" },
+              { value: "first_drop", label: "At first drop" },
+            ]}
+          />
         </div>
-
-        <div className="p-3">
+        <div className="p-3 sm:p-4">
           <ShotChart layers={layers} visible={visible} height={380} colorBy="shot" />
         </div>
-        <p className="border-t border-line px-4 py-2 text-xs text-dim">
+        <p className="border-t border-line px-5 py-3 text-xs leading-relaxed text-dim">
           Colour is the shot; the line style is the channel. Aligning at first drop shifts each
           curve so the moment coffee arrived sits at zero — the fair comparison when the shots ran
           different preinfusions.
         </p>
-      </Card>
+      </section>
 
-      <Card title="side by side">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-dim">
-                <th className="px-4 py-2 font-medium">shot</th>
-                <th className="px-2 py-2 font-medium">bean</th>
-                <th className="px-2 py-2 font-medium">grind</th>
-                <th className="px-2 py-2 font-medium">dose</th>
-                <th className="px-2 py-2 font-medium">yield</th>
-                <th className="px-2 py-2 font-medium">ratio</th>
-                <th className="px-2 py-2 font-medium">time</th>
-                <th className="px-2 py-2 font-medium">1st drop</th>
-                <th className="px-2 py-2 font-medium">peak bar</th>
-                <th className="px-2 py-2 font-medium">avg bar</th>
-                <th className="px-2 py-2 font-medium">brew °C</th>
-                <th className="px-2 py-2 font-medium">rating</th>
-              </tr>
-            </thead>
-            <tbody>
+      <section aria-label="Side by side" className="overflow-x-auto rounded-[14px] border border-line bg-card shadow-raised">
+        <table className="w-full min-w-[720px] border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-line">
+              <th className="label px-5 py-3 text-left text-[10px] font-normal" />
               {shots.map((s, i) => (
-                <tr
-                  key={s.id}
-                  /* Dimmed to match the chip, so the table and the chart never
-                   * disagree about what is currently drawn. */
-                  className={cx(
-                    "border-b border-line last:border-0",
-                    hidden.has(s.id) && "opacity-40",
-                  )}
-                >
-                  <td className="px-4 py-2">
-                    <span className="flex items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ background: `var(${colourOf(i)})` }}
-                      />
-                      <Link to={`/shots/${s.id}`}>{formatWhen(s.pulled_at)}</Link>
-                    </span>
-                  </td>
-                  <td className="px-2 py-2 text-dim">{s.coffee?.name ?? "—"}</td>
-                  <td className="px-2 py-2 tnum">{s.grind ?? "—"}</td>
-                  <td className="px-2 py-2 tnum"><Num v={s.dose_g} dp={1} /></td>
-                  <td className="px-2 py-2 tnum">
-                    <Num v={s.yield_g} dp={1} />
-                    {s.scale_disturbed_after && <span className="text-warn">*</span>}
-                  </td>
-                  <td className="px-2 py-2 tnum text-dim">
-                    {s.ratio === null ? "—" : `1:${s.ratio.toFixed(1)}`}
-                  </td>
-                  <td className="px-2 py-2 tnum"><Num v={s.duration_s} dp={1} /></td>
-                  <td className="px-2 py-2 tnum"><Num v={s.first_drop_s} dp={1} /></td>
-                  <td className="px-2 py-2 tnum"><Num v={s.peak_bar} dp={1} /></td>
-                  <td className="px-2 py-2 tnum"><Num v={s.avg_extract_bar} dp={1} /></td>
-                  <td className="px-2 py-2 tnum"><Num v={s.brew_c_mean} dp={1} /></td>
-                  <td className="px-2 py-2"><Stars n={s.rating} className="text-xs" /></td>
-                </tr>
+                <th key={s.id} className={cx("px-4 py-3 text-right text-[13px] font-medium", hidden.has(s.id) && "opacity-40")}>
+                  <span className="mr-2 inline-block h-[3px] w-2.5 rounded-full align-middle" style={{ background: `var(${colourOf(i)})` }} />
+                  {formatWhen(s.pulled_at)}
+                </th>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+            </tr>
+          </thead>
+          <tbody>
+            {ROWS.map((r) => (
+              <tr key={r.label} className="border-b border-line last:border-0">
+                <td className="px-5 py-2.5 text-[13px] text-dim">{r.label}</td>
+                {shots.map((s) => (
+                  /* Dimmed to match the card, so the table and the chart never
+                   * disagree about what is currently drawn. */
+                  <td key={s.id} className={cx("px-4 py-2.5 text-right font-mono text-[13px]", hidden.has(s.id) && "opacity-40")}>
+                    {r.cell(s)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
 
       <div className="grid gap-4 md:grid-cols-2">
         {shots.map((s, i) => (
@@ -242,16 +210,13 @@ export function Compare({ ids }: { ids: string[] }) {
             className={cx(hidden.has(s.id) && "opacity-40")}
             title={
               <span className="flex items-center gap-2">
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ background: `var(${colourOf(i)})` }}
-                />
+                <span className="h-[3px] w-3 rounded-full" style={{ background: `var(${colourOf(i)})` }} />
                 {formatWhen(s.pulled_at)}
               </span>
             }
           >
-            <p className="px-4 py-3 text-sm">
-              {s.notes ?? <span className="italic text-dim">no notes on this one</span>}
+            <p className="whitespace-pre-line px-5 py-4 text-sm leading-relaxed">
+              {s.notes ?? <span className="italic text-faint">No notes on this one.</span>}
             </p>
           </Card>
         ))}
@@ -259,6 +224,30 @@ export function Compare({ ids }: { ids: string[] }) {
     </div>
   );
 }
+
+/** The side-by-side table, one figure per row so the shots line up as columns
+ *  — reading across a row is the comparison. */
+const ROWS: { label: string; cell: (s: ShotSummary) => React.ReactNode }[] = [
+  { label: "Bean", cell: (s) => <span className="font-sans">{s.coffee?.name ?? "—"}</span> },
+  { label: "Grind", cell: (s) => s.grind ?? <span className="text-faint">—</span> },
+  { label: "Dose", cell: (s) => <Num v={s.dose_g} dp={1} unit=" g" /> },
+  {
+    label: "Yield",
+    cell: (s) => (
+      <>
+        <Num v={s.yield_g} dp={1} unit=" g" />
+        {s.scale_disturbed_after && <span className="text-warn">*</span>}
+      </>
+    ),
+  },
+  { label: "Ratio", cell: (s) => (s.ratio === null ? <span className="text-faint">—</span> : `1:${s.ratio.toFixed(1)}`) },
+  { label: "Time", cell: (s) => <Num v={s.duration_s} dp={1} unit=" s" /> },
+  { label: "First drop", cell: (s) => <Num v={s.first_drop_s} dp={1} unit=" s" /> },
+  { label: "Peak pressure", cell: (s) => <Num v={s.peak_bar} dp={1} unit=" bar" /> },
+  { label: "Avg extraction", cell: (s) => <Num v={s.avg_extract_bar} dp={1} unit=" bar" /> },
+  { label: "Brew temp", cell: (s) => <Num v={s.brew_c_mean} dp={1} unit=" °C" /> },
+  { label: "Rating", cell: (s) => <Stars n={s.rating} size={12} /> },
+];
 
 /** Just the number.
  *

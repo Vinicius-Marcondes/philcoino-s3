@@ -1,17 +1,20 @@
 @import "tailwindcss";
 
-/* The palette, COPIED from app/src/index.css rather than imported.
+/* The philcoino design system, v1 — "a precise instrument".
  *
- * These two projects build separately and always will — journal/AGENTS.md
- * explains why that boundary is absolute — so this is a copy with all the drift
- * risk a copy carries. It is worth it for one reason: a shot curve has to look
- * the same here as it does on the machine. Comparing a trace on this page
- * against one remembered from the kitchen is the whole point, and a different
- * blue would quietly break it.
+ * Cool neutrals, one signal accent, hairline rules, and every figure set in a
+ * monospace. This file is written to be lifted whole into app/src/index.css
+ * when the machine's UI takes the same look; until then the two DIVERGE on the
+ * UI tokens below and AGREE on the chart series, which is the half that has to
+ * agree. See "The palette" in journal/AGENTS.md.
  *
- * If you change a colour, change it in both files.
+ * The token NAMES are the ones app/ already uses (--pc-bg, --pc-card, --pc-line,
+ * --pc-text, --pc-dim, --pc-accent), so that lift is a value change and not a
+ * rename across every component. The additions — surface-2, sunken,
+ * line-strong, faint, the -ink state colours, the two shadows — are what the
+ * old palette lacked to draw depth and to keep small coloured text legible.
  *
- * What is NOT copied is the sizing. app/ is a control panel glanced at while
+ * What is NOT shared is the sizing. app/ is a control panel glanced at while
  * standing up with a cup in the other hand, so its type is deliberately large.
  * This is a desk tool read sitting down, and it can be denser.
  */
@@ -19,77 +22,147 @@
 @theme inline {
   --color-bg: var(--pc-bg);
   --color-card: var(--pc-card);
+  --color-surface-2: var(--pc-surface-2);
+  --color-sunken: var(--pc-sunken);
   --color-line: var(--pc-line);
+  --color-line-strong: var(--pc-line-strong);
   --color-text: var(--pc-text);
   --color-dim: var(--pc-dim);
+  --color-faint: var(--pc-faint);
   --color-accent: var(--pc-accent);
+  --color-accent-hover: var(--pc-accent-hover);
+  --color-accent-ink: var(--pc-accent-ink);
 
-  /* Shared across themes on purpose, as in app/: green/amber/red mean the same
-   * thing in both, and re-tinting them per theme makes them harder to learn. */
-  --color-ok: #35b37e;
-  --color-warn: #e0a030;
-  --color-bad: #e0533d;
+  /* State: the SAME hue in both themes, as before — green, amber and red mean
+   * one thing each and re-hueing them per theme makes them harder to learn. What
+   * changes per theme is lightness, the same way the chart series are lifted.
+   * The -ink variants exist because #D98A0B is a fine dot and an illegible
+   * 12 px word on white; text uses ink, fills and marks use the base. */
+  --color-ok: var(--pc-ok);
+  --color-ok-ink: var(--pc-ok-ink);
+  --color-warn: var(--pc-warn);
+  --color-warn-ink: var(--pc-warn-ink);
+  --color-bad: var(--pc-bad);
+  --color-bad-ink: var(--pc-bad-ink);
 
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  --shadow-raised: var(--pc-shadow);
+  --shadow-pop: var(--pc-shadow-pop);
+
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* The chart series colours. Read from JS by NAME through getComputedStyle,
  * because uPlot strokes a canvas and a canvas cannot be given a class — the one
  * sanctioned exception to "no colour in a .ts file", same as in app/. Kept out
- * of @theme inline because nothing generates a utility class from them. */
+ * of @theme inline because nothing generates a utility class from them.
+ *
+ * COPIED, byte for byte, into app/src/index.css. A shot curve has to look the
+ * same here as on the machine: comparing a trace on this page against one
+ * remembered from the kitchen is the point, and a different blue breaks it.
+ * Pressure is the brand blue on purpose — it is the series the machine exists
+ * to control. */
 :root {
-  --pc-chart-pressure: #0a6cd8;
-  --pc-chart-flow: #2a9d5c;
-  --pc-chart-pumpflow: #0f9aa8;
-  --pc-chart-weight: #7a4fd0;
-  --pc-chart-temp: #e05a1e;
-  --pc-chart-pump: #8a8a95;
-  --pc-chart-heater: #c98a12;
+  --pc-chart-pressure: #2f5bea;
+  --pc-chart-flow: #139e73;
+  --pc-chart-pumpflow: #0a93b8;
+  --pc-chart-weight: #8a4fe0;
+  --pc-chart-temp: #e0532a;
+  --pc-chart-pump: #8b929e;
+  --pc-chart-heater: #c48a0c;
 
   /* Compare assigns one of these per SHOT, by position, so four traces of the
-   * same series stay apart. Distinct from the series hues above: on the compare
-   * screen the shot is what needs telling apart, not the channel. */
-  --pc-shot-1: #0a6cd8;
-  --pc-shot-2: #e05a1e;
-  --pc-shot-3: #2a9d5c;
-  --pc-shot-4: #7a4fd0;
+   * same series stay apart. Blue and orange first: they differ in lightness as
+   * well as hue, so the first two shots survive colour-blindness. */
+  --pc-shot-1: #2f5bea;
+  --pc-shot-2: #e0532a;
+  --pc-shot-3: #139e73;
+  --pc-shot-4: #8a4fe0;
 }
 
 :root {
-  --pc-bg: #f6f6f8;
+  --pc-bg: #f3f4f6;
   --pc-card: #ffffff;
-  --pc-line: #e2e2e8;
-  --pc-text: #16161a;
-  --pc-dim: #6c6c78;
-  --pc-accent: #0a6cd8;
+  --pc-surface-2: #f8f9fb;
+  --pc-sunken: #eef0f3;
+  --pc-line: #e3e6eb;
+  --pc-line-strong: #cbd0d8;
+  --pc-text: #0d1117;
+  --pc-dim: #59616e;
+  --pc-faint: #8b929e;
+  --pc-accent: #3355e0;
+  --pc-accent-hover: #2846c4;
+  --pc-accent-ink: #ffffff;
+
+  --pc-ok: #1f9d6b;
+  --pc-ok-ink: #137350;
+  --pc-warn: #d98a0b;
+  --pc-warn-ink: #8f5a00;
+  --pc-bad: #d9443a;
+  --pc-bad-ink: #b0302a;
+
+  --pc-shadow: 0 1px 2px rgb(13 17 23 / 5%), 0 0 0 1px rgb(13 17 23 / 2%);
+  --pc-shadow-pop: 0 12px 32px -8px rgb(13 17 23 / 18%), 0 2px 6px rgb(13 17 23 / 6%);
 }
 
-/* Follows the OS, no toggle — the same call app/ makes, and for a tool used in
- * the same two rooms it should agree. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --pc-bg: #101012;
-    --pc-card: #1a1a1e;
-    --pc-line: #2a2a30;
-    --pc-text: #f2f2f5;
-    --pc-dim: #8a8a95;
-    --pc-accent: #4ea1ff;
+/* Dark, by attribute rather than by media query, so the operator can choose.
+ * src/theme.ts sets data-theme on <html> — "dark" when picked, or when picked
+ * "System" and the OS is dark — and index.html sets it before first paint.
+ * One copy of the dark values: the attribute is always present, so nothing
+ * here needs a prefers-color-scheme fallback. app/ still follows the OS with
+ * a media query, and would take src/theme.ts with the rest of this file. */
+:root[data-theme="dark"] {
+  --pc-bg: #0a0c0f;
+  --pc-card: #121519;
+  --pc-surface-2: #171b20;
+  --pc-sunken: #0e1114;
+  --pc-line: #22272e;
+  --pc-line-strong: #323944;
+  --pc-text: #e7eaef;
+  --pc-dim: #949ca9;
+  --pc-faint: #6a7280;
+  --pc-accent: #7c93ff;
+  --pc-accent-hover: #97a9ff;
+  /* Dark text on the lifted accent: white on #7c93ff is 2.9:1. */
+  --pc-accent-ink: #0a0c0f;
 
-    /* Lifted, not inverted. The same hues against #1a1a1e need more lightness
-     * to carry as a thin line. */
-    --pc-chart-pressure: #4ea1ff;
-    --pc-chart-flow: #45c98a;
-    --pc-chart-pumpflow: #35c2d4;
-    --pc-chart-weight: #a98bff;
-    --pc-chart-temp: #ff8a4d;
-    --pc-chart-pump: #8a8a95;
-    --pc-chart-heater: #e8b040;
+  --pc-ok: #3cc48c;
+  --pc-ok-ink: #5bd6a2;
+  --pc-warn: #e8a23a;
+  --pc-warn-ink: #f0b85e;
+  --pc-bad: #f0645a;
+  --pc-bad-ink: #ff8279;
 
-    --pc-shot-1: #4ea1ff;
-    --pc-shot-2: #ff8a4d;
-    --pc-shot-3: #45c98a;
-    --pc-shot-4: #a98bff;
-  }
+  --pc-shadow: 0 0 0 1px rgb(255 255 255 / 2%);
+  --pc-shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 60%), 0 0 0 1px rgb(255 255 255 / 4%);
+
+  /* Lifted, not inverted. The same hues against #121519 need more lightness
+   * to carry as a thin line. */
+  --pc-chart-pressure: #7c93ff;
+  --pc-chart-flow: #3cc995;
+  --pc-chart-pumpflow: #3fc2e0;
+  --pc-chart-weight: #b794ff;
+  --pc-chart-temp: #ff8757;
+  --pc-chart-pump: #8b929e;
+  --pc-chart-heater: #e8b23f;
+
+  --pc-shot-1: #7c93ff;
+  --pc-shot-2: #ff8757;
+  --pc-shot-3: #3cc995;
+  --pc-shot-4: #b794ff;
+}
+
+/* The small uppercase mono label that names every figure and section. One
+ * class rather than five utilities at sixty call sites, because the letter
+ * spacing is the part that makes it read as an instrument legend and the part
+ * most likely to drift if it is retyped. */
+@utility label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pc-dim);
 }
 
 /* uPlot hard-codes a slate crosshair and a black drag-select, neither reachable
@@ -105,14 +178,15 @@
   background: color-mix(in srgb, var(--pc-accent) 14%, transparent);
 }
 
-/* The legend, compacted. uPlot ships it at 14px with line-height 1.5 and 4px of
- * padding per cell; app/ measured that wrapping nine series to five rows on a
- * phone. Less critical on a desk, but nine series is still nine. */
 .uplot {
   line-height: 1.3;
   font-family: inherit;
 }
 
+/* The legend, compacted. uPlot ships it at 14px with line-height 1.5 and 4px of
+ * padding per cell; app/ measured that wrapping nine series to five rows on a
+ * phone. The chip row above each chart is the real legend now, but uPlot's
+ * stays as the per-shot key on compare. */
 .u-legend {
   font-size: 11px;
   color: var(--pc-dim);
@@ -150,15 +224,15 @@
   /* Translated rather than set through top/left: the plugin writes this on
    * every mousemove, and a transform does not force layout. */
   transform: translate(0, 0);
-  min-width: 8rem;
-  padding: 6px 8px;
+  min-width: 9rem;
+  padding: 8px 10px;
   border: 1px solid var(--pc-line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--pc-card);
   color: var(--pc-text);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  box-shadow: var(--pc-shadow-pop);
   font-size: 11px;
-  line-height: 1.45;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
   /* The tag sits inside .u-over, which owns the cursor and drag-select. Letting
    * it take pointer events would make it eat the drag the moment it appeared
@@ -168,16 +242,17 @@
 }
 
 .pc-tip-head {
-  margin-bottom: 3px;
-  padding-bottom: 3px;
+  margin-bottom: 4px;
+  padding-bottom: 4px;
   border-bottom: 1px solid var(--pc-line);
   color: var(--pc-dim);
+  font-family: var(--font-mono);
 }
 
 .pc-tip-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   color: var(--pc-dim);
 }
 
@@ -201,14 +276,20 @@
 
 .pc-tip-val {
   margin-left: auto;
-  padding-left: 10px;
+  padding-left: 12px;
+  font-family: var(--font-mono);
 }
 
 @layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
   body {
     background-color: var(--pc-bg);
     color: var(--pc-text);
-    font-feature-settings: "tnum" 1;
+    font-family: var(--font-sans);
   }
 
   /* Figures line up in columns. Almost every number on this page sits in a
@@ -223,6 +304,11 @@
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     user-select: none;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
   }
 
   :focus-visible {
@@ -231,7 +317,21 @@
   }
 
   ::placeholder {
-    color: var(--pc-dim);
-    opacity: 0.7;
+    color: var(--pc-faint);
+    opacity: 1;
+  }
+
+  /* <details> chevrons are drawn by hand; the native marker would sit next to
+   * them in Safari. */
+  summary {
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  input[type="checkbox"] {
+    accent-color: var(--pc-accent);
   }
 }

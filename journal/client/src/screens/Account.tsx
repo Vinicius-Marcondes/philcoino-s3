@@ -6,24 +6,14 @@
  * copy to fall out of step.
  */
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 import { api, ApiError } from "../api/client.js";
+import { Gate } from "../components/Gate.js";
 import { linkProps, navigate } from "../router.js";
-import { Button, Card, ErrorNote } from "../components/Common.js";
-
-const INPUT = "w-full rounded-lg border border-line bg-card px-3 py-2 text-sm";
+import { Button, Card, ErrorNote, Field, INPUT, PageHeader } from "../components/Common.js";
 
 const reason = (e: unknown) => (e instanceof ApiError ? e.message : "something went wrong");
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 text-xs text-dim">
-      {label}
-      {children}
-    </label>
-  );
-}
 
 /** Choose a new password from a reset link. */
 export function Reset({ token: fromUrl, onIn }: { token: string; onIn: () => void }) {
@@ -41,18 +31,12 @@ export function Reset({ token: fromUrl, onIn }: { token: string; onIn: () => voi
   const [busy, setBusy] = useState(false);
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 px-6">
-      <div>
-        <h1 className="text-lg font-semibold">new password</h1>
-        <p className="mt-1 text-sm text-dim">
-          At least 12 characters. Every other signed-in browser is signed out.
-        </p>
-      </div>
+    <Gate subtitle="At least 12 characters. Every other signed-in browser is signed out.">
       {token === "" ? (
         <ErrorNote>This page needs the link from the reset email.</ErrorNote>
       ) : (
         <form
-          className="flex flex-col gap-2"
+          className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (password !== again) return setError("The two do not match.");
@@ -68,40 +52,43 @@ export function Reset({ token: fromUrl, onIn }: { token: string; onIn: () => voi
               .finally(() => setBusy(false));
           }}
         >
-          <input
-            type="password"
-            autoFocus
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="new password"
-            className={INPUT}
-          />
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={again}
-            onChange={(e) => setAgain(e.target.value)}
-            placeholder="again"
-            className={INPUT}
-          />
-          <Button type="submit" kind="accent" disabled={busy || password === ""}>
-            set password
+          <Field label="New password">
+            <input
+              type="password"
+              autoFocus
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={`${INPUT} h-11`}
+            />
+          </Field>
+          <Field label="Again">
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={again}
+              onChange={(e) => setAgain(e.target.value)}
+              className={`${INPUT} h-11`}
+            />
+          </Field>
+          <Button type="submit" kind="accent" size="lg" disabled={busy || password === ""}>
+            Set password
           </Button>
         </form>
       )}
       {error !== null && <ErrorNote>{error}</ErrorNote>}
-      <a {...linkProps("/")} className="text-xs text-dim hover:text-text">
-        back to sign in
+      <a {...linkProps("/")} className="self-center text-[13px] text-dim hover:text-text">
+        Back to sign in
       </a>
-    </div>
+    </Gate>
   );
 }
 
 /** Change the password, or the address resets are sent to. */
 export function Account() {
   return (
-    <div className="mx-auto flex max-w-md flex-col gap-4">
+    <div className="mx-auto flex max-w-xl flex-col gap-5">
+      <PageHeader title="Account" description="One password, one address for resets. Changing the password signs every other browser out." />
       <PasswordCard />
       <EmailCard />
     </div>
@@ -116,9 +103,9 @@ function PasswordCard() {
   const [busy, setBusy] = useState(false);
 
   return (
-    <Card title="password">
+    <Card heading="Password">
       <form
-        className="flex flex-col gap-3 p-4"
+        className="flex flex-col gap-4 p-5"
         onSubmit={(e) => {
           e.preventDefault();
           if (next !== again) return setNote({ ok: false, text: "The two do not match." });
@@ -136,20 +123,20 @@ function PasswordCard() {
             .finally(() => setBusy(false));
         }}
       >
-        <Field label="current">
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={INPUT} />
+        <Field label="Current">
+          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={`${INPUT} h-10`} />
         </Field>
-        <Field label="new — at least 12 characters">
-          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className={INPUT} />
+        <Field label="New" hint="At least 12 characters.">
+          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className={`${INPUT} h-10`} />
         </Field>
-        <Field label="new, again">
-          <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={INPUT} />
+        <Field label="New, again">
+          <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={`${INPUT} h-10`} />
         </Field>
         <div className="flex items-center gap-3">
           <Button type="submit" kind="accent" disabled={busy || current === "" || next === ""}>
-            change password
+            Change password
           </Button>
-          {note !== null && (note.ok ? <span className="text-xs text-dim">{note.text}</span> : <ErrorNote>{note.text}</ErrorNote>)}
+          {note !== null && (note.ok ? <span className="text-[13px] text-ok-ink">{note.text}</span> : <ErrorNote>{note.text}</ErrorNote>)}
         </div>
       </form>
     </Card>
@@ -170,9 +157,9 @@ function EmailCard() {
   }, []);
 
   return (
-    <Card title="reset address">
+    <Card heading="Reset address">
       <form
-        className="flex flex-col gap-3 p-4"
+        className="flex flex-col gap-4 p-5"
         onSubmit={(e) => {
           e.preventDefault();
           setBusy(true);
@@ -188,17 +175,17 @@ function EmailCard() {
             .finally(() => setBusy(false));
         }}
       >
-        <Field label="where a reset link is sent">
-          <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={INPUT} />
+        <Field label="Email" hint="Where a reset link is sent.">
+          <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={`${INPUT} h-10`} />
         </Field>
-        <Field label="current password">
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={INPUT} />
+        <Field label="Current password">
+          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={`${INPUT} h-10`} />
         </Field>
         <div className="flex items-center gap-3">
           <Button type="submit" kind="accent" disabled={busy || email === "" || current === ""}>
-            save
+            Save
           </Button>
-          {note !== null && (note.ok ? <span className="text-xs text-dim">{note.text}</span> : <ErrorNote>{note.text}</ErrorNote>)}
+          {note !== null && (note.ok ? <span className="text-[13px] text-ok-ink">{note.text}</span> : <ErrorNote>{note.text}</ErrorNote>)}
         </div>
       </form>
     </Card>

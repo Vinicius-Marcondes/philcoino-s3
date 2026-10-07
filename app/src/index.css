@@ -39,15 +39,19 @@
  * They are separate from the UI palette rather than reused from it: a 1.5 px
  * line on a card needs more saturation than a block of chrome does, and seven
  * of them have to stay apart from each other on a 512 px panel. Kept out of
- * @theme inline on purpose — nothing generates a utility class from them. */
+ * @theme inline on purpose — nothing generates a utility class from them.
+ *
+ * COPIED from journal/client/src/index.css, which now owns the design system;
+ * the journal's rebrand retuned these and the rest of this file follows when
+ * this UI takes the same look. A trace has to read the same on both pages. */
 :root {
-  --pc-chart-pressure: #0a6cd8;
-  --pc-chart-flow: #2a9d5c;
-  --pc-chart-pumpflow: #0f9aa8;
-  --pc-chart-weight: #7a4fd0;
-  --pc-chart-temp: #e05a1e;
-  --pc-chart-pump: #8a8a95;
-  --pc-chart-heater: #c98a12;
+  --pc-chart-pressure: #2f5bea;
+  --pc-chart-flow: #139e73;
+  --pc-chart-pumpflow: #0a93b8;
+  --pc-chart-weight: #8a4fe0;
+  --pc-chart-temp: #e0532a;
+  --pc-chart-pump: #8b929e;
+  --pc-chart-heater: #c48a0c;
 }
 
 :root {
@@ -73,13 +77,13 @@
 
     /* Lifted, not inverted. The same hues against #1a1a1e need more lightness
      * to carry as a thin line. */
-    --pc-chart-pressure: #4ea1ff;
-    --pc-chart-flow: #45c98a;
-    --pc-chart-pumpflow: #35c2d4;
-    --pc-chart-weight: #a98bff;
-    --pc-chart-temp: #ff8a4d;
-    --pc-chart-pump: #8a8a95;
-    --pc-chart-heater: #e8b040;
+    --pc-chart-pressure: #7c93ff;
+    --pc-chart-flow: #3cc995;
+    --pc-chart-pumpflow: #3fc2e0;
+    --pc-chart-weight: #b794ff;
+    --pc-chart-temp: #ff8757;
+    --pc-chart-pump: #8b929e;
+    --pc-chart-heater: #e8b23f;
   }
 }
 
