@@ -44,7 +44,7 @@ on the thing that heats water.
 
 **`journal/` must never import from `app/src`, and must never call the machine's REST or WebSocket
 API.** It holds no credentials for it, and its only address for it is a **link the browser
-follows** — the header's "machine ↗", which opens the machine's own UI in a new tab. The journal
+follows** — the header's "Machine ↗", which opens the machine's own UI in a new tab. The journal
 never fetches from that address, proxies to it or embeds it. Its only input is a file the operator
 uploads. `journal/AGENTS.md` states this where it will be read.
 
@@ -233,24 +233,42 @@ shot_samples   (shot_id, t_s) PK, phase, the 17 numeric columns, extra jsonb
 
 ## The screens
 
-Seven routes, and the palette is **copied** from `app/src/index.css` — same `--pc-*` tokens, same
-lifted dark values. Copied rather than imported, because these build separately; the reason to
-accept the drift risk is that a curve has to look the same here as it does in the kitchen.
+Seven routes. Four are places — **Home, Shots, Beans, Recipes** — and sit in the header (a bottom
+bar on a phone); **Import** is an action and is the one filled button beside them. Account, the
+build number, sign-out and the **Light / Dark / System** appearance switch live behind the round
+account button (the sign-in page carries the switch on its own). System is the default; a choice
+is kept in this browser's `localStorage` and nowhere else.
 
-- **Dashboard** — the dial-in loop, below.
-- **Shots** — grouped by day, multi-select up to four, into compare.
-- **Shot** — the full chart, the derived figures, the journal editor, and the machine config that
-  was in force when the shot *started*.
+**The design system lives in `journal/client/src/index.css`** — "a precise instrument": cool
+neutrals, one blue accent, Geist for words and Geist Mono for every figure and label, bundled
+rather than fetched because the machine's UI will take the same files and has no internet. The
+token *names* are the ones `app/` already uses, so moving the machine to this look is a change of
+values, not a rename. Until it moves, the two **disagree on the UI tokens and agree on the chart
+series**: `--pc-chart-*` is copied byte for byte into `app/src/index.css`, because a curve has to
+look the same here as it does in the kitchen. Copied rather than imported, because these build
+separately.
+
+- **Home** — the shots still waiting for notes first, because taste fades and that is the one job
+  here with a clock on it; then the dial-in loop below, the last shot, repeatability and recent.
+- **Shots** — a sticky filter bar (search with `/`, bean, all / needs notes / rated), grouped by
+  day; ticking up to four opens a compare tray that shows each shot in the colour compare will
+  draw it in.
+- **Shot** — the full chart with series chips, then the journal editor beside the derived figures,
+  then the recipe and the machine config that was in force when the shot *started*, folded away.
+  The editor tracks unsaved changes, saves with ⌘S, and J/K (or "Next shot") step through the
+  list without going back to it.
 - **Compare** — two to four shots on one set of axes, **coloured by shot** with the channel as line
   style, because on that screen the shot is what needs telling apart. An alignment toggle switches
   between t=0 and first drop: two shots that both took 6 s to first drop but ran 4 s and 9 s of
   preinfusion are not comparable from zero, and overlaying them that way makes one look slow when
   it was only started earlier.
-- **Upload** — drag-drop, one file or a folder's worth, with a per-file result.
-- **Coffees** — bags, roast dates, archive. Every field of a saved bag can be edited, because a
-  bag with shots on it cannot be deleted and entered again.
-- **Recipes** — file library, step details and the recipe graph, exports, and links to matching
-  shots. A shot's executed recipe draws the same graph.
+- **Import** (`/upload`) — drag-drop, one file or a folder's worth, with a per-file result and a
+  straight route into writing the new shots up.
+- **Beans** (`/coffees`) — bags as cards with days off roast, open / finished. Every field of a
+  saved bag can be edited, because a bag with shots on it cannot be deleted and entered again.
+- **Recipes** — file library as a list beside the chosen recipe: step details and the recipe
+  graph, export, and a link to the shots that used it. A shot's executed recipe draws the same
+  graph.
 
 ### The dial-in loop
 

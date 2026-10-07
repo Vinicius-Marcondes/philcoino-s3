@@ -173,18 +173,34 @@ tidied the reader back into a strict match.
 - **A `layers` array literal in JSX rebuilds the chart every render.** Keep the identity stable
   (module const, or `useMemo` whose deps genuinely do not churn).
 
-## The palette is copied from `app/`, deliberately
+## The palette: the chart series are copied from `app/`, the rest leads it
 
-`client/src/index.css` carries the same `--pc-*` tokens and the same `--pc-chart-*` series
-colours as `app/src/index.css`, including the lifted dark values. **Copied, not imported** —
-these two build separately and always will.
+`client/src/index.css` holds the design system — tokens, the `label` utility, the uPlot chrome —
+and `client/src/components/Common.tsx` the component recipes built on it. Both are written to move
+into `app/` when the machine's UI is rebranded, which is why they use `app/`'s token **names**
+(`--pc-bg`, `--pc-card`, `--pc-line`, `--pc-text`, `--pc-dim`, `--pc-accent`) and name no colour
+outside the stylesheet.
+
+Until then the two files **disagree on the UI tokens and must agree on `--pc-chart-*`**, copied
+byte for byte, light and dark. **Copied, not imported** — these two build separately and always
+will. Change a series colour in one and you change it in both, in the same commit, or accept that
+a curve looks different depending on which page you are on — which defeats the point of comparing
+them.
 
 So the rule from `app/AGENTS.md` holds here too: **no hex code in a `.ts` or `.tsx` file.** The
 one sanctioned exception is the chart reading `--pc-chart-*` by name through `getComputedStyle`,
 because uPlot strokes a canvas and a canvas cannot be given a class.
 
-If you change a colour, change it in both files or accept that a curve looks different depending
-on which page you are on — which defeats the point of comparing them.
+**The theme is an attribute, not a media query.** `client/src/theme.ts` sets `data-theme` on
+`<html>` from the operator's choice (or the OS, on System), and a few lines in
+`client/index.html` set it before first paint so a reload never flashes the wrong palette. Those
+lines and `resolve()` in `theme.ts` must agree, and both read the `pc-theme` key. The dark values
+exist once, under `:root[data-theme="dark"]`. The charts rebuild on `useResolvedTheme()` — uPlot
+reads colours once, so a chart keyed only on the OS media query would keep the old palette after
+a switch by hand. `app/` still follows the OS alone.
+
+The fonts (Geist, Geist Mono) are **bundled** from `@fontsource-variable`, not linked from a font
+CDN: the machine has no internet, and the system has to work there unchanged.
 
 ## This project is outside the machine's build
 

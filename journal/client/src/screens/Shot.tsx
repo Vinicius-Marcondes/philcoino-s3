@@ -1,21 +1,36 @@
-import { RecipeDetails } from "../components/RecipeDetails.js";
-import { useEffect, useMemo, useState } from "react";
-import type { Coffee, ShotDetail, ShotSamples } from "shared";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { Coffee, ShotDetail, ShotSamples, ShotSummary } from "shared";
 
 import { api, type CoffeeWithCount } from "../api/client.js";
-import { navigate } from "../router.js";
+import { linkProps, navigate } from "../router.js";
+import { RecipeDetails } from "../components/RecipeDetails.js";
 import { ShotChart, type ChartLayer } from "../components/ShotChart.js";
 import { SERIES, SHOT_TOKENS } from "../components/series.js";
 import {
   Button,
-  Card,
+  buttonClass,
+  Callout,
+  Chip,
   cx,
   EndBadge,
   ErrorNote,
-  formatWhen,
+  Field,
+  FigureRow,
+  formatDay,
+  Kbd,
+  Menu,
   Num,
+  Readout,
+  Scale,
+  Select,
   Spinner,
+  StarInput,
+  Tag,
+  TextArea,
+  TextInput,
+  toast,
 } from "../components/Common.js";
+import * as I from "../components/Icons.js";
 
 export function Shot({ id }: { id: string }) {
   const [shot, setShot] = useState<ShotDetail | null>(null);
@@ -25,6 +40,7 @@ export function Shot({ id }: { id: string }) {
   const [visible, setVisible] = useState<string[]>(
     SERIES.filter((s) => s.on).map((s) => s.key),
   );
+  const near = useNeighbours(id);
 
   useEffect(() => {
     setShot(null);
@@ -63,41 +79,85 @@ export function Shot({ id }: { id: string }) {
   if (error !== null) return <ErrorNote>{error}</ErrorNote>;
   if (shot === null) return <Spinner />;
 
+  const saveRecipe = () => {
+    if (shot.recipe === null) return;
+    void api.recipes
+      .save(shot.recipe)
+      .then((r) =>
+        toast(r.imported > 0 ? "Recipe saved to the library" : "That recipe is already in the library"),
+      )
+      .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), "bad"));
+  };
+
   return (
-    <div className="space-y-4">
-      <section className="rounded-xl border border-line bg-card p-4 space-y-2">
-        <h2 className="text-sm font-medium">Recipe used</h2>
-        {shot.recipe ? <><RecipeDetails recipe={shot.recipe}/><button className="text-sm text-accent" onClick={()=>void api.recipes.save(shot.recipe!).then(()=>alert("Recipe saved to library")).catch(e=>setError(String(e)))}>Save to recipe library</button></> : <p className="text-sm text-dim">Recipe information unavailable for this shot.</p>}
-      </section>
-      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="text-lg font-semibold">{formatWhen(shot.pulled_at)}</h1>
-        <EndBadge ended={shot.ended} />
-        {shot.sim && (
-          <span className="rounded bg-warn/10 px-1.5 py-0.5 text-[11px] text-warn">
-            simulated
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-3 text-[13px]">
+        <a {...linkProps("/shots")} className="inline-flex items-center gap-1.5 text-dim hover:text-text">
+          <I.ChevronLeft size={14} />
+          Shots
+        </a>
+        <span className="text-line-strong">/</span>
+        <span className="text-dim">{formatDay(shot.pulled_at)}</span>
+        <span className="flex-1" />
+        <NeighbourLink to={near.newer} label="Newer" kbd="K" dir="left" />
+        <NeighbourLink to={near.older} label="Older" kbd="J" dir="right" />
+      </div>
+
+      <div className="flex flex-wrap items-end gap-4">
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.025em] sm:text-[28px]">
+              {shot.pulled_at === null
+                ? "Undated shot"
+                : new Date(shot.pulled_at).toLocaleString(undefined, {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+            </h1>
+            <EndBadge ended={shot.ended} />
+            {shot.sim && <Tag>simulated</Tag>}
+            {shot.truncated && <Tag tone="warn">truncated at the sample cap</Tag>}
+          </div>
+          <span className="break-all font-mono text-xs text-faint">
+            {[
+              shot.filename,
+              shot.firmware_version === null ? null : `firmware ${shot.firmware_version}`,
+              shot.app_version === null ? null : `app ${shot.app_version}`,
+            ]
+              .filter((x) => x !== null)
+              .join(" · ")}
           </span>
-        )}
-        {shot.truncated && (
-          <span className="rounded bg-warn/10 px-1.5 py-0.5 text-[11px] text-warn">
-            truncated at the sample cap
-          </span>
-        )}
-        <span className="font-mono text-xs text-dim">{shot.filename}</span>
-        <div className="ml-auto flex gap-2">
-          <a href={api.shots.rawUrl(shot.id)} download>
-            <Button>download CSV</Button>
-          </a>
-          <Button
-            kind="danger"
-            onClick={() => {
-              if (!window.confirm("Delete this shot and its samples?")) return;
-              void api.shots.remove(shot.id).then(() => navigate("/shots"));
-            }}
-          >
-            delete
-          </Button>
         </div>
-      </header>
+        <div className="ml-auto flex gap-2">
+          <a href={api.shots.rawUrl(shot.id)} download className={buttonClass("plain")}>
+            <I.Download size={14} />
+            CSV
+          </a>
+          <Menu
+            label="More actions"
+            items={[
+              ...(shot.recipe !== null
+                ? [{ label: "Save recipe to the library", onSelect: saveRecipe }]
+                : []),
+              ...(shot.recipe !== null ? (["divider"] as const) : []),
+              {
+                label: "Delete this shot…",
+                danger: true,
+                onSelect: () => {
+                  if (!window.confirm("Delete this shot and its samples?")) return;
+                  void api.shots.remove(shot.id).then(() => {
+                    toast("Shot deleted");
+                    navigate("/shots");
+                  });
+                },
+              },
+            ]}
+          />
+        </div>
+      </div>
 
       {/* Derived from the field, never from a stored sentence — which is why
         * this clears the moment a date is saved. `warnings` below is written
@@ -106,127 +166,246 @@ export function Shot({ id }: { id: string }) {
         /* A statement, not a caution: the operator set this and it is correct.
          * It stays amber-free so a corrected shot does not keep looking like a
          * problem that was never fixed. */
-        <div className="rounded-lg border border-line px-3 py-2 text-sm text-dim">
-          This date was set by hand — the file did not carry a usable one.
-        </div>
+        <Callout>This date was set by hand — the file did not carry a usable one.</Callout>
       ) : shot.pulled_at_source !== "filename" ? (
-        <div className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm text-warn">
+        <Callout kind="warn">
           {shot.pulled_at_source === "mtime"
             ? "This date came from the file's modified time, not its name — it may be wrong."
-            : "This shot has no date. Set one below."}
-        </div>
+            : "This shot has no date. Set one in your notes below."}
+        </Callout>
       ) : null}
 
       {shot.scale_disturbed_after && (
-        <div className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm text-warn">
-          The scale read <strong>{shot.net_g?.toFixed(1)} g</strong> when this file was saved,
-          which is {shot.delivered_g === null || shot.net_g === null
+        <Callout kind="warn">
+          The scale read <strong className="font-mono font-medium">{shot.net_g?.toFixed(1)} g</strong>{" "}
+          when this file was saved, which is{" "}
+          {shot.delivered_g === null || shot.net_g === null
             ? "well"
             : `${(shot.delivered_g - shot.net_g).toFixed(0)} g`}{" "}
-          below what the pump poured — the cup had left the scale. The yield above is the weight
-          at the cut instead.
-          {shot.net_at === null && (
-            <> This file predates the fix that captures the weight when the shot ends.</>
-          )}
-        </div>
+          below what the pump poured — the cup had left the scale. The yield shows the weight at
+          the cut instead.
+          {shot.net_at === null && <> This file predates the fix that captures the weight when the shot ends.</>}
+        </Callout>
       )}
 
       {shot.warnings.map((w) => (
-        <div
-          key={w}
-          className="rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-sm text-warn"
-        >
+        <Callout key={w} kind="warn">
           {w}
-        </div>
+        </Callout>
       ))}
 
-      <Card
-        title="the shot"
-        right={
-          <div className="flex flex-wrap gap-1">
-            {SERIES.map((s) => {
-              const on = visible.includes(s.key);
-              return (
-                <button
-                  key={s.key}
-                  onClick={() =>
-                    setVisible((v) =>
-                      on ? v.filter((k) => k !== s.key) : [...v, s.key],
-                    )
-                  }
-                  className={cx(
-                    "rounded px-1.5 py-0.5 text-[11px] transition-colors",
-                    on ? "bg-accent/10 text-accent" : "text-dim hover:text-text",
-                  )}
-                >
-                  {s.label}
-                </button>
-              );
-            })}
-          </div>
-        }
+      <section
+        aria-label="Shot trace"
+        className="rounded-[14px] border border-line bg-card shadow-raised"
       >
-        <div className="p-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3.5">
+          {SERIES.map((s) => {
+            const on = visible.includes(s.key);
+            return (
+              <Chip
+                key={s.key}
+                on={on}
+                swatch={s.token}
+                dashed={s.dash !== undefined}
+                onClick={() =>
+                  setVisible((v) => (on ? v.filter((k) => k !== s.key) : [...v, s.key]))
+                }
+              >
+                {s.label}
+              </Chip>
+            );
+          })}
+          <span className="ml-auto hidden text-xs text-faint lg:inline">
+            drag to zoom · double-click to reset
+          </span>
+        </div>
+        <div className="p-3 sm:p-4">
           {samples === null ? (
             <Spinner label="reading samples" />
           ) : (
-            <ShotChart layers={layers} visible={visible} height={340} colorBy="series" />
+            <ShotChart layers={layers} visible={visible} height={360} colorBy="series" />
           )}
         </div>
-      </Card>
+      </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="what happened">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 px-4 py-3 text-sm sm:grid-cols-3">
-            <Figure label="duration" v={shot.duration_s} dp={2} unit="s" />
-            <Figure label="yield" v={shot.yield_g} dp={2} unit="g" />
-            {/* Both kept in view, because this is the screen where the
-              * difference should be legible: `delivered` is the weight at the
-              * cut, `net` is what the scale read. */}
-            <Figure label="at the cut" v={shot.delivered_g} dp={2} unit="g" />
-            <Figure label="scale said" v={shot.net_g} dp={2} unit="g" />
-            <Figure label="peak pressure" v={shot.peak_bar} dp={2} unit="bar" />
-            <Figure label="avg extract" v={shot.avg_extract_bar} dp={2} unit="bar" />
-            <Figure label="peak flow" v={shot.peak_flow_gs} dp={2} unit="g/s" />
-            <Figure label="first drop" v={shot.first_drop_s} dp={2} unit="s" />
-            <Figure label="preinfusion" v={shot.preinfusion_s} dp={2} unit="s" />
-            <Figure label="extraction" v={shot.extract_s} dp={2} unit="s" />
-            <Figure label="brew temp" v={shot.brew_c_mean} dp={2} unit="°C" />
-            <Figure label="temp spread" v={shot.brew_c_sd} dp={3} unit="°C" />
-            <Figure label="samples" v={shot.sample_count} dp={0} />
-          </dl>
-          <p className="border-t border-line px-4 py-2 text-xs text-dim">
-            Pressure and flow figures are averaged over the extraction phase only — the soak runs
-            with the pump off on purpose, and including it describes no part of the shot.
-          </p>
-        </Card>
-
-        <Journal shot={shot} coffees={coffees} onSaved={setShot} />
+      <div className="flex flex-wrap items-start gap-5">
+        <Journal
+          shot={shot}
+          coffees={coffees}
+          onSaved={setShot}
+          onNext={near.older === null ? undefined : () => navigate(`/shots/${near.older}`)}
+        />
+        <Figures shot={shot} />
       </div>
+
+      <Fold
+        title="Recipe"
+        summary={
+          shot.recipe === null ? (
+            "not recorded in this file"
+          ) : (
+            <span className="font-mono">
+              {shot.recipe.name} · {shot.recipe.brew_c} °C · {shot.recipe.target_g} g ·{" "}
+              {shot.recipe.steps.length} steps
+            </span>
+          )
+        }
+        right={
+          shot.recipe !== null && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                saveRecipe();
+              }}
+              className={buttonClass("ghost", "sm")}
+            >
+              Save to library
+            </button>
+          )
+        }
+      >
+        {shot.recipe === null ? (
+          <p className="text-sm text-dim">Recipe information is unavailable for this shot.</p>
+        ) : (
+          <RecipeDetails recipe={shot.recipe} />
+        )}
+      </Fold>
 
       <Config shot={shot} />
     </div>
   );
 }
 
-function Figure({
-  label,
-  v,
-  dp,
-  unit,
-}: {
-  label: string;
-  v: number | null;
-  dp: number;
-  unit?: string;
-}) {
+/* --------------------------------------------------------- neighbours -- */
+
+/** The shots either side of this one in the list, for Newer/Older and J/K.
+ *
+ * From the same list the Shots page shows, newest first, so "older" is the
+ * next row down. Fetched per shot rather than handed over from the list: a shot
+ * opened from Home, a link or a fresh tab has no list behind it. */
+function useNeighbours(id: string): { newer: string | null; older: string | null } {
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    void api.shots
+      .list({ limit: "500" })
+      .then((r) => setIds(r.shots.map((s: ShotSummary) => s.id)))
+      .catch(() => undefined);
+  }, []);
+
+  const at = ids.indexOf(id);
+  const newer = at > 0 ? ids[at - 1]! : null;
+  const older = at >= 0 && at < ids.length - 1 ? ids[at + 1]! : null;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return;
+      if (e.key === "j" && older !== null) navigate(`/shots/${older}`);
+      if (e.key === "k" && newer !== null) navigate(`/shots/${newer}`);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [newer, older]);
+
+  return { newer, older };
+}
+
+function isTyping(t: EventTarget | null): boolean {
   return (
-    <div>
-      <dt className="text-[11px] uppercase tracking-wider text-dim">{label}</dt>
-      <dd className="tnum font-medium">
-        <Num v={v} dp={dp} unit={unit === undefined ? undefined : ` ${unit}`} />
-      </dd>
-    </div>
+    t instanceof HTMLInputElement ||
+    t instanceof HTMLTextAreaElement ||
+    t instanceof HTMLSelectElement ||
+    (t instanceof HTMLElement && t.isContentEditable)
+  );
+}
+
+function NeighbourLink({
+  to,
+  label,
+  kbd,
+  dir,
+}: {
+  to: string | null;
+  label: string;
+  kbd: string;
+  dir: "left" | "right";
+}) {
+  const body = (
+    <>
+      {dir === "left" && <I.ChevronLeft size={12} />}
+      {dir === "right" && <Kbd className="hidden sm:inline">{kbd}</Kbd>}
+      {label}
+      {dir === "left" && <Kbd className="hidden sm:inline">{kbd}</Kbd>}
+      {dir === "right" && <I.ChevronRight size={12} />}
+    </>
+  );
+  const cls = "inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line px-2.5";
+  if (to === null) {
+    return (
+      <span className={cx(cls, "text-faint opacity-50")} aria-disabled="true">
+        {body}
+      </span>
+    );
+  }
+  return (
+    <a {...linkProps(`/shots/${to}`)} className={cx(cls, "text-dim hover:border-line-strong hover:text-text")}>
+      {body}
+    </a>
+  );
+}
+
+/* --------------------------------------------------------------- figures -- */
+
+function Figures({ shot }: { shot: ShotDetail }) {
+  return (
+    <section className="min-w-0 flex-[2_1_340px] rounded-[14px] border border-line bg-card shadow-raised">
+      <header className="border-b border-line px-5 py-3.5">
+        <h2 className="text-[15px] font-semibold">What happened</h2>
+      </header>
+      <Readout
+        className="mx-5 mt-4"
+        items={[
+          { label: "Time", v: shot.duration_s, dp: 1, unit: "s" },
+          { label: "Yield", v: shot.yield_g, dp: 1, unit: "g" },
+          { label: "Peak", v: shot.peak_bar, dp: 2, unit: "bar" },
+        ]}
+      />
+      <dl className="px-5 pb-2 pt-1">
+        {/* Both kept in view, because this is the screen where the difference
+          * should be legible: `delivered` is the weight at the cut, `net` is
+          * what the scale read. */}
+        <FigureRow label="At the cut">
+          <Num v={shot.delivered_g} dp={2} unit=" g" />
+        </FigureRow>
+        <FigureRow label="Scale said">
+          <span className={cx(shot.scale_disturbed_after && "text-warn-ink")}>
+            <Num v={shot.net_g} dp={2} unit=" g" />
+          </span>
+        </FigureRow>
+        <FigureRow label="Avg extraction pressure">
+          <Num v={shot.avg_extract_bar} dp={2} unit=" bar" />
+        </FigureRow>
+        <FigureRow label="Peak flow">
+          <Num v={shot.peak_flow_gs} dp={2} unit=" g/s" />
+        </FigureRow>
+        <FigureRow label="First drop">
+          <Num v={shot.first_drop_s} dp={2} unit=" s" />
+        </FigureRow>
+        <FigureRow label="Preinfusion · extraction">
+          <Num v={shot.preinfusion_s} dp={1} /> · <Num v={shot.extract_s} dp={1} unit=" s" />
+        </FigureRow>
+        <FigureRow label="Brew temp">
+          <Num v={shot.brew_c_mean} dp={2} /> ± <Num v={shot.brew_c_sd} dp={3} unit=" °C" />
+        </FigureRow>
+        <FigureRow label="Samples">
+          <Num v={shot.sample_count} dp={0} />
+        </FigureRow>
+      </dl>
+      <p className="border-t border-line px-5 py-3 text-xs leading-relaxed text-dim">
+        Pressure and flow figures cover the extraction only — the soak runs with the pump off on
+        purpose, and including it describes no part of the shot.
+      </p>
+    </section>
   );
 }
 
@@ -236,24 +415,37 @@ function Journal({
   shot,
   coffees,
   onSaved,
+  onNext,
 }: {
   shot: ShotDetail;
   coffees: Coffee[];
   onSaved: (s: ShotDetail) => void;
+  onNext?: () => void;
 }) {
   /* Local draft, committed on save rather than per keystroke. Not for the
    * reason app/'s Settings does it — nothing here writes NVS — but because a
    * PATCH per character would make the notes field fight the network. */
   const [draft, setDraft] = useState(() => fromShot(shot));
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
-  useEffect(() => setDraft(fromShot(shot)), [shot]);
+  useEffect(() => {
+    setDraft(fromShot(shot));
+  }, [shot]);
+  /* A new shot starts clean: "Saved" belongs to the one just left. */
+  useEffect(() => setState("idle"), [shot.id]);
+
+  /* Dirty is measured against the shot, not tracked per edit, so typing a
+   * value and typing it back reads as clean — which it is. */
+  const dirty = useMemo(() => {
+    const base = fromShot(shot);
+    return (Object.keys(base) as (keyof Draft)[]).some((k) => base[k] !== draft[k]);
+  }, [shot, draft]);
 
   const set = (k: keyof Draft, v: string) => {
     setDraft((d) => ({ ...d, [k]: v }));
     setState("idle");
   };
 
-  const save = () => {
+  const save = useCallback(() => {
     setState("saving");
     void api.shots
       .patch(shot.id, {
@@ -273,26 +465,60 @@ function Journal({
       .then((s) => {
         onSaved(s);
         setState("saved");
+      })
+      .catch((e: unknown) => {
+        setState("idle");
+        toast(e instanceof Error ? e.message : "That did not save.", "bad");
       });
-  };
+  }, [shot, draft, onSaved]);
+
+  /* ⌘S / Ctrl+S saves from anywhere on the page, including mid-sentence in
+   * the notes — the browser's own "save page" is never what is meant here. */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (dirty) save();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dirty, save]);
+
+  /* Closing the tab on a half-written note asks first. Navigating inside the
+   * journal does not — that is a pushState, and the browser offers no hook. */
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   return (
-    <Card
-      title="journal"
-      right={
-        <span className="text-xs text-dim">
-          {state === "saving" ? "saving…" : state === "saved" ? "saved" : ""}
-        </span>
-      }
+    <section
+      aria-labelledby="journal"
+      className="min-w-0 flex-[3_1_560px] rounded-[14px] border border-line bg-card shadow-raised"
     >
-      <div className="space-y-3 px-4 py-3">
-        <label className="block">
-          <span className="text-[11px] uppercase tracking-wider text-dim">bean</span>
-          <select
-            value={draft.coffee_id}
-            onChange={(e) => set("coffee_id", e.target.value)}
-            className="mt-1 w-full rounded-lg border border-line bg-card px-2 py-1.5 text-sm"
-          >
+      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-5 py-3.5">
+        <h2 id="journal" className="text-[15px] font-semibold">
+          Your notes
+        </h2>
+        <span className="text-[13px] text-dim">What the machine can't measure.</span>
+      </header>
+
+      <div className="flex flex-col gap-5 p-5">
+        {shot.pulled_at === null && (
+          <Field label="When was this pulled?" tone="warn">
+            <TextInput
+              type="datetime-local"
+              value={draft.pulled_at}
+              onChange={(e) => set("pulled_at", e.target.value)}
+            />
+          </Field>
+        )}
+
+        <Field label="Bean">
+          <Select value={draft.coffee_id} onChange={(e) => set("coffee_id", e.target.value)}>
             <option value="">—</option>
             {coffees.map((c) => (
               <option key={c.id} value={c.id}>
@@ -300,90 +526,100 @@ function Journal({
                 {c.roaster === null ? "" : ` · ${c.roaster}`}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
 
-        <div className="grid grid-cols-3 gap-2">
-          <Field label="dose" unit="g" value={draft.dose_g} onChange={(v) => set("dose_g", v)} />
-          <Field label="grind" value={draft.grind} onChange={(v) => set("grind", v)} />
-          <div>
-            <span className="text-[11px] uppercase tracking-wider text-dim">ratio</span>
-            <div className="mt-1 py-1.5 text-sm tnum text-dim">
+        <div className="grid grid-cols-3 gap-3">
+          {/* `inputMode` rather than type="number": a spinner on a grind
+            * setting is clutter, and type="number" silently refuses a comma
+            * decimal on some locales' keyboards. */}
+          <Field label="Dose">
+            <TextInput
+              inputMode="decimal"
+              mono
+              unit="g"
+              value={draft.dose_g}
+              onChange={(e) => set("dose_g", e.target.value)}
+            />
+          </Field>
+          <Field label="Grind">
+            <TextInput
+              inputMode="decimal"
+              mono
+              value={draft.grind}
+              onChange={(e) => set("grind", e.target.value)}
+            />
+          </Field>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="label">Ratio</span>
+            <span className="flex h-10 items-center font-mono text-sm text-dim">
               {shot.ratio === null ? "—" : `1 : ${shot.ratio.toFixed(2)}`}
+            </span>
+          </div>
+        </div>
+
+        <Field label="Grind note">
+          <TextInput
+            value={draft.grind_note}
+            placeholder="18 clicks, half past 2 — anything the number can't carry"
+            onChange={(e) => set("grind_note", e.target.value)}
+          />
+        </Field>
+
+        <div className="flex flex-wrap gap-x-8 gap-y-4 rounded-xl border border-line bg-surface-2 p-4">
+          <div className="flex flex-col gap-1.5">
+            <span className="label">Overall</span>
+            <div className="-ml-1.5">
+              <StarInput value={draft.rating} onChange={(v) => set("rating", v)} />
             </div>
           </div>
-        </div>
-
-        <Field
-          label="grind note"
-          value={draft.grind_note}
-          onChange={(v) => set("grind_note", v)}
-          text
-          placeholder="18 clicks, half past 2 — anything the number cannot carry"
-        />
-
-        <div>
-          <span className="text-[11px] uppercase tracking-wider text-dim">rating</span>
-          <div className="mt-1 flex gap-1">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button
-                key={n}
-                onClick={() => set("rating", draft.rating === String(n) ? "" : String(n))}
-                className={cx(
-                  "text-xl leading-none transition-colors",
-                  Number(draft.rating) >= n ? "text-warn" : "text-line hover:text-dim",
-                )}
-              >
-                ★
-              </button>
-            ))}
-            {draft.rating !== "" && (
-              <button
-                onClick={() => set("rating", "")}
-                className="ml-2 self-center text-xs text-dim hover:text-text"
-              >
-                clear
-              </button>
-            )}
+          <div className="flex min-w-[260px] flex-1 flex-col gap-2">
+            <Scale label="Acidity" value={draft.acidity} onChange={(v) => set("acidity", v)} />
+            <Scale label="Bitterness" value={draft.bitterness} onChange={(v) => set("bitterness", v)} />
+            <Scale label="Body" value={draft.body} onChange={(v) => set("body", v)} />
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <Scale label="acidity" value={draft.acidity} onChange={(v) => set("acidity", v)} />
-          <Scale label="bitterness" value={draft.bitterness} onChange={(v) => set("bitterness", v)} />
-          <Scale label="body" value={draft.body} onChange={(v) => set("body", v)} />
-        </div>
-
-        <label className="block">
-          <span className="text-[11px] uppercase tracking-wider text-dim">notes</span>
-          <textarea
+        <Field label="Tasting notes">
+          <TextArea
             value={draft.notes}
             onChange={(e) => set("notes", e.target.value)}
             rows={9}
-            placeholder="how did it taste?"
-            className="mt-1 w-full resize-y rounded-lg border border-line bg-card px-2 py-1.5 text-sm"
+            placeholder="How did it taste? What would you change next time?"
+            className="text-[15px]"
           />
-        </label>
-
-        {shot.pulled_at === null && (
-          <label className="block">
-            <span className="text-[11px] uppercase tracking-wider text-warn">
-              when was this pulled?
-            </span>
-            <input
-              type="datetime-local"
-              value={draft.pulled_at}
-              onChange={(e) => set("pulled_at", e.target.value)}
-              className="mt-1 w-full rounded-lg border border-line bg-card px-2 py-1.5 text-sm"
-            />
-          </label>
-        )}
-
-        <Button kind="accent" onClick={save} disabled={state === "saving"}>
-          save
-        </Button>
+        </Field>
       </div>
-    </Card>
+
+      {/* Sticky to the bottom of the viewport while the form is on screen, so
+          the save is never a scroll away from the field just typed in. */}
+      <footer className="sticky bottom-[72px] flex flex-wrap items-center gap-3 rounded-b-[14px] border-t border-line bg-card/95 px-5 py-3 backdrop-blur md:bottom-0">
+        <span
+          className={cx(
+            "h-[7px] w-[7px] rounded-full",
+            dirty ? "bg-warn" : state === "saved" ? "bg-ok" : "bg-line-strong",
+          )}
+        />
+        <span className="text-[13px] text-dim" role="status">
+          {state === "saving" ? "Saving…" : dirty ? "Unsaved changes" : state === "saved" ? "Saved" : "Up to date"}
+        </span>
+        <span className="flex-1" />
+        {dirty && (
+          <Button kind="ghost" onClick={() => setDraft(fromShot(shot))}>
+            Discard
+          </Button>
+        )}
+        {!dirty && onNext !== undefined && (
+          <Button onClick={onNext}>
+            Next shot <I.ChevronRight size={12} />
+          </Button>
+        )}
+        <Button kind="accent" onClick={save} disabled={!dirty || state === "saving"}>
+          Save notes
+          <span className="hidden font-mono text-[10px] opacity-70 sm:inline">⌘S</span>
+        </Button>
+      </footer>
+    </section>
   );
 }
 
@@ -417,118 +653,81 @@ function fromShot(s: ShotDetail): Draft {
   };
 }
 
-function Field({
-  label,
-  unit,
-  value,
-  onChange,
-  text,
-  placeholder,
+/* ----------------------------------------------------------------- folds -- */
+
+/** A section that starts closed. Native <details>, so it is keyboard- and
+ *  find-in-page-friendly for free. */
+function Fold({
+  title,
+  summary,
+  right,
+  children,
+  defaultOpen,
 }: {
-  label: string;
-  unit?: string;
-  value: string;
-  onChange: (v: string) => void;
-  text?: boolean;
-  placeholder?: string;
+  title: string;
+  summary: ReactNode;
+  right?: ReactNode;
+  children: ReactNode;
+  defaultOpen?: boolean;
 }) {
   return (
-    <label className="block">
-      <span className="text-[11px] uppercase tracking-wider text-dim">
-        {label}
-        {unit !== undefined && <span className="ml-1 normal-case">({unit})</span>}
-      </span>
-      <input
-        /* `inputMode` rather than type="number": a spinner on a grind setting is
-         * clutter, and type="number" silently refuses a comma decimal on some
-         * locales' keyboards. */
-        inputMode={text === true ? "text" : "decimal"}
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-lg border border-line bg-card px-2 py-1.5 text-sm tnum"
-      />
-    </label>
+    <details
+      open={defaultOpen}
+      className="group rounded-[14px] border border-line bg-card shadow-raised"
+    >
+      <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4">
+        <span className="text-dim transition-transform group-open:rotate-90">
+          <I.ChevronRight size={14} />
+        </span>
+        <span className="text-[15px] font-semibold">{title}</span>
+        <span className="text-[13px] text-dim">{summary}</span>
+        {right !== undefined && <span className="ml-auto">{right}</span>}
+      </summary>
+      <div className="border-t border-line px-5 py-4">{children}</div>
+    </details>
   );
 }
-
-function Scale({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div>
-      <span className="text-[11px] uppercase tracking-wider text-dim">{label}</span>
-      <div className="mt-1 flex gap-0.5">
-        {[1, 2, 3, 4, 5].map((n) => (
-          <button
-            key={n}
-            onClick={() => onChange(value === String(n) ? "" : String(n))}
-            className={cx(
-              "h-6 flex-1 rounded text-[11px] transition-colors",
-              value === String(n)
-                ? "bg-accent text-white"
-                : "border border-line text-dim hover:border-dim",
-            )}
-          >
-            {n}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ---------------------------------------------------------------- config -- */
 
 function Config({ shot }: { shot: ShotDetail }) {
-  const [open, setOpen] = useState(false);
+  const count = shot.config === null ? 0 : Object.keys(shot.config).length;
   return (
-    <Card
-      title="the machine's settings for this shot"
-      right={
-        <button onClick={() => setOpen((o) => !o)} className="text-xs text-dim hover:text-text">
-          {open ? "hide" : "show"}
-        </button>
+    <Fold
+      title="Machine settings"
+      summary={
+        shot.config === null
+          ? "not captured · file preamble"
+          : `captured when the shot started · ${count} values · file preamble`
       }
     >
-      {open && (
-        <div className="px-4 py-3">
-          <p className="mb-3 text-xs text-dim">
-            Captured when the shot <strong>started</strong>, not when the file was saved — so a
-            setting changed while looking at the finished curve does not rewrite what this says.
-          </p>
-          {shot.config === null ? (
-            <p className="text-sm text-dim">
-              The config had not been fetched when this shot began, so the file does not carry it.
-            </p>
-          ) : (
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
-              {Object.entries(shot.config)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-2 border-b border-line py-1">
-                    <dt className="truncate font-mono text-dim">{k}</dt>
-                    <dd className="tnum font-mono">{v}</dd>
-                  </div>
-                ))}
-            </dl>
-          )}
-          <details className="mt-4">
-            <summary className="cursor-pointer text-xs text-dim">the file's preamble</summary>
-            <pre className="mt-2 overflow-x-auto rounded-lg border border-line bg-bg p-3 text-[11px] leading-relaxed">
-              {shot.preamble.map((l) => `# ${l}`).join("\n")}
-              {"\n"}
-              {shot.header}
-            </pre>
-          </details>
-        </div>
+      <p className="mb-4 text-xs leading-relaxed text-dim">
+        Captured when the shot <strong className="font-medium text-text">started</strong>, not when
+        the file was saved — so a setting changed while looking at the finished curve does not
+        rewrite what this says.
+      </p>
+      {shot.config === null ? (
+        <p className="text-sm text-dim">
+          The config had not been fetched when this shot began, so the file does not carry it.
+        </p>
+      ) : (
+        <dl className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+          {Object.entries(shot.config)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-3 border-b border-line py-1.5 text-xs">
+                <dt className="truncate font-mono text-dim">{k}</dt>
+                <dd className="font-mono">{v}</dd>
+              </div>
+            ))}
+        </dl>
       )}
-    </Card>
+      <details className="mt-5">
+        <summary className="cursor-pointer text-xs text-dim hover:text-text">The file's preamble</summary>
+        <pre className="mt-2 overflow-x-auto rounded-[10px] border border-line bg-surface-2 p-3 font-mono text-[11px] leading-relaxed">
+          {shot.preamble.map((l) => `# ${l}`).join("\n")}
+          {"\n"}
+          {shot.header}
+        </pre>
+      </details>
+    </Fold>
   );
 }

@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import uPlot from "uplot";
 import type { ShotSamples } from "shared";
 
+import { useResolvedTheme } from "../theme.js";
 import { tooltipPlugin, type TipSeries } from "./chartTooltip.js";
 
 import {
@@ -124,10 +125,11 @@ export function ShotChart({ layers, visible, height, colorBy }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<uPlot | null>(null);
   const [width, setWidth] = useState(0);
-  /* Bumped when the OS appearance flips. uPlot reads its colours once at
-   * construction, so the instance is rebuilt rather than mutated — the same
-   * approach app/src/components/ShotChart.tsx takes. */
-  const [theme, setTheme] = useState(0);
+  /* The theme on screen, chosen or inherited from the OS. uPlot reads its
+   * colours once at construction, so the instance is rebuilt rather than
+   * mutated when it changes — the same approach app/src/components/ShotChart.tsx
+   * takes for the OS alone. */
+  const theme = useResolvedTheme();
 
   useEffect(() => {
     const el = box.current;
@@ -138,13 +140,6 @@ export function ShotChart({ layers, visible, height, colorBy }: Props) {
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const bump = () => setTheme((n) => n + 1);
-    mq.addEventListener("change", bump);
-    return () => mq.removeEventListener("change", bump);
   }, []);
 
   const layerKeys = layers.map((l) => l.key).join("|");
@@ -185,14 +180,18 @@ export function ShotChart({ layers, visible, height, colorBy }: Props) {
       scale: t.spec.scale,
     });
 
-    const axisColor = token("--pc-dim");
+    const axisColor = token("--pc-faint");
     const gridColor = token("--pc-line");
+    /* The figures on the axes are set in the same mono as every other figure
+     * on the page. A canvas cannot inherit a font, so it is named here — the
+     * family only, never a colour. */
+    const font = '10px "Geist Mono Variable", ui-monospace, monospace';
 
     const axis = {
       stroke: axisColor,
-      grid: { stroke: gridColor, width: 1 },
-      ticks: { stroke: gridColor, width: 1 },
-      font: "11px ui-sans-serif, system-ui, sans-serif",
+      grid: { stroke: gridColor, width: 1, dash: [2, 4] },
+      ticks: { show: false },
+      font,
     };
 
     const opts: uPlot.Options = {
@@ -201,7 +200,10 @@ export function ShotChart({ layers, visible, height, colorBy }: Props) {
       /* Off: several shots on one chart is exactly when a shared cursor across
        * traces of different lengths reads as noise. */
       cursor: { show: true, y: false },
-      legend: { show: true, live: false },
+      /* One shot: the chip row above the chart is the legend, and uPlot's
+       * would say it twice. Several: uPlot's rows are the only place the line
+       * style is keyed against the series name, so they stay. */
+      legend: { show: colorBy === "shot", live: false },
       scales: {
         x: { time: false },
         /* FIXED. A scale that resizes itself between shots makes two shots
@@ -221,7 +223,7 @@ export function ShotChart({ layers, visible, height, colorBy }: Props) {
         pct: { range: [0, 100] },
       },
       axes: [
-        { ...axis, label: "seconds", labelSize: 20, labelFont: "11px ui-sans-serif, system-ui, sans-serif" },
+        { ...axis, label: "seconds", labelSize: 20, labelFont: font },
         { ...axis, scale: "bar", side: 3 },
         { ...axis, scale: "c", side: 1, grid: { show: false } },
       ],
