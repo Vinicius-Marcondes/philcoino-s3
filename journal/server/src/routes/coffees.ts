@@ -68,6 +68,14 @@ coffeeRoutes.post("/", async (c) => {
 coffeeRoutes.patch("/:id", async (c) => {
   const body = (await c.req.json()) as Record<string, unknown>;
   const patch = patchFrom(body);
+  /* patchFrom() reads "" as null, which is right for every other field and
+   * wrong for this one: name is NOT NULL, so a blanked name would reach
+   * Postgres and come back as a 500 rather than the 400 POST gives. */
+  if ("name" in body) {
+    const name = String(body["name"] ?? "").trim();
+    if (name === "") return c.json({ error: "a coffee needs a name" }, 400);
+    patch["name"] = name;
+  }
   if (Object.keys(patch).length === 0) return c.json({ error: "nothing to change" }, 400);
 
   const updated = await db
