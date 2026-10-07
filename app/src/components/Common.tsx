@@ -2,15 +2,16 @@ import type { ReactNode } from "react";
 
 import { cx } from "../cx";
 import { useMachine, type Connection } from "../store/machine";
+import * as I from "./Icons";
 
 /* Amber is only for the first attempt, when we genuinely do not know yet. Once
  * an attempt has failed the machine is not answering, and saying so in red is
  * more useful than an optimistic amber that never resolves. */
 const DOT: Record<Connection, string> = {
-  open: "bg-ok",
-  connecting: "bg-warn",
-  retrying: "bg-bad",
-  offline: "bg-bad",
+  open: "bg-ok ring-ok/15",
+  connecting: "bg-warn ring-warn/15",
+  retrying: "bg-bad ring-bad/15",
+  offline: "bg-bad ring-bad/15",
 };
 
 /** The spinner that used to be RN's ActivityIndicator. A bordered circle with
@@ -20,42 +21,104 @@ function Spinner() {
     <span
       role="status"
       aria-label="connecting"
-      className="size-4 shrink-0 animate-spin rounded-full border-2 border-dim border-t-transparent"
+      className="size-4 shrink-0 animate-spin rounded-full border-2 border-line-strong border-t-accent"
     />
   );
 }
 
 /** Header with the connection dot. It reflects REAL socket state and never goes
  *  green optimistically — a control panel that lies about being connected is
- *  worse than one that says nothing. */
-export function Header({ title }: { title?: string }) {
+ *  worse than one that says nothing.
+ *
+ *  Live passes no title and gets the mark and the host; every other screen
+ *  passes its name, and the host moves to the right where the dot still sits
+ *  beside it. `right` is a status chip a screen may add (Live's mode). */
+export function Header({ title, right }: { title?: string; right?: ReactNode }) {
   const host = useMachine((s) => s.host);
   const connection = useMachine((s) => s.connection);
   const sim = useMachine((s) => s.telemetry?.sim ?? false);
+
+  const dot = (
+    <span className={cx("size-2 shrink-0 rounded-full ring-[3px]", DOT[connection])} />
+  );
+  const off = connection === "retrying" || connection === "offline";
 
   return (
     /* env(safe-area-inset-top) is what replaced SafeAreaView. It is added to the
      * padding rather than setting it, so the header keeps its own 12px on a
      * screen with no notch and on a desktop browser. */
-    <header className="flex shrink-0 items-center gap-2.5 border-b border-line px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-      <span className={cx("size-2.5 shrink-0 rounded-full", DOT[connection])} />
-      {/* min-w-0 is required for truncate to do anything inside a flex row —
-          without it the span refuses to shrink below its content. */}
-      <span className="min-w-0 flex-1 truncate text-[15px] tabular-nums">{title ?? host}</span>
+    <header className="flex min-h-[52px] shrink-0 items-center gap-2.5 border-b border-line px-4 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] md:px-6">
+      {title === undefined ? (
+        <>
+          <span className="shrink-0 text-text md:hidden">
+            <I.Mark />
+          </span>
+          {dot}
+          {/* min-w-0 is required for truncate to do anything inside a flex
+              row — without it the span refuses to shrink below its content. */}
+          <span className="min-w-0 truncate font-mono text-[13px] text-dim">{host}</span>
+          <span className="flex-1" />
+        </>
+      ) : (
+        <>
+          <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold">{title}</h1>
+          {dot}
+          <span className="hidden min-w-0 truncate font-mono text-[13px] text-dim sm:inline">
+            {host}
+          </span>
+        </>
+      )}
       {connection === "connecting" ? <Spinner /> : null}
       {/* A machine that is switched off is a STATE, not an error — it belongs
           in the status line, not in a banner that has to be dismissed. */}
-      {connection === "retrying" || connection === "offline" ? (
-        <span className="shrink-0 text-[13px] font-semibold text-bad">machine off</span>
+      {off ? (
+        <span className="shrink-0 rounded-full bg-bad/10 px-2.5 py-1 text-[12px] font-semibold text-bad-ink">
+          machine off
+        </span>
       ) : null}
       {/* A plausible 93 C that is actually a simulation is dangerous on a
-          machine that heats water, so this is loud rather than subtle. */}
+          machine that heats water, so this is loud rather than subtle. Black
+          in both themes on purpose: it sits on amber either way. */}
       {sim ? (
-        <span className="shrink-0 rounded bg-warn px-2 py-[3px] text-[11px] font-bold text-black">
+        <span className="shrink-0 rounded-md bg-warn px-2 py-1 font-mono text-[11px] font-medium tracking-[0.1em] text-black">
           SIMULATED
         </span>
       ) : null}
+      {!off && right}
     </header>
+  );
+}
+
+/** A status chip for the header: a word with a dot. */
+export function Chip({
+  children,
+  tone = "accent",
+  solid,
+}: {
+  children: ReactNode;
+  tone?: "accent" | "hot" | "bad" | "dim";
+  solid?: boolean;
+}) {
+  return (
+    <span
+      className={cx(
+        "inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium",
+        solid
+          ? tone === "bad"
+            ? "bg-stop text-stop-ink"
+            : "bg-accent text-accent-ink"
+          : tone === "accent"
+            ? "bg-accent/10 text-accent"
+            : tone === "hot"
+              ? "bg-hot/10 text-hot-ink"
+              : tone === "bad"
+                ? "bg-bad/10 text-bad-ink"
+                : "bg-sunken text-dim",
+      )}
+    >
+      {tone !== "dim" && <span className="size-1.5 rounded-full bg-current" />}
+      {children}
+    </span>
   );
 }
 
@@ -66,21 +129,60 @@ export function Screen({ children }: { children: ReactNode }) {
   return <div className="flex min-h-0 flex-1 flex-col bg-bg">{children}</div>;
 }
 
-export function Body({ children }: { children: ReactNode }) {
+export function Body({ children, wide }: { children: ReactNode; wide?: boolean }) {
+  /* Wide screens keep the one-column panels at a phone-like measure, centred:
+   * a 28-field settings list stretched to 1200 px is harder to read, not
+   * easier. Only Live asks for the width, for its two columns. */
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4 pb-10">
-      {children}
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div
+        className={cx(
+          "mx-auto flex w-full flex-col gap-3 p-4 pb-10",
+          wide === true ? "max-w-5xl" : "max-w-lg",
+        )}
+      >
+        {children}
+      </div>
     </div>
   );
 }
 
-export function Card({ children }: { children: ReactNode }) {
+/** The raised panel. `title` renders the mono legend at its head. */
+export function Card({
+  children,
+  title,
+  className,
+}: {
+  children: ReactNode;
+  title?: ReactNode;
+  className?: string;
+}) {
   /* A div is display:block, so the column direction and gap that RN's View gave
    * for free have to be asked for here. Same everywhere below. */
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-card p-3.5">
+    <section
+      className={cx(
+        "flex flex-col gap-3 rounded-2xl border border-line bg-card p-4 shadow-raised",
+        className,
+      )}
+    >
+      {title !== undefined ? <h2 className="label">{title}</h2> : null}
       {children}
-    </div>
+    </section>
+  );
+}
+
+/** A paragraph of explanation under a control. */
+export function Hint({ children, tone }: { children: ReactNode; tone?: "hot" | "warn" }) {
+  return (
+    <p
+      className={cx(
+        "text-xs/[18px]",
+        tone === "hot" ? "text-hot-ink" : tone === "warn" ? "text-warn-ink" : "text-dim",
+      )}
+    >
+      {children}
+    </p>
   );
 }
 
@@ -90,29 +192,150 @@ export function Button({
   tone = "normal",
   disabled,
   big,
+  reason,
 }: {
   label: string;
   onClick: () => void;
-  tone?: "normal" | "danger" | "go";
+  /* normal = the accent action; plain = outlined, for the secondary one; go and
+   * danger are the shot control and Clear fault, and nothing else. */
+  tone?: "normal" | "plain" | "danger" | "go";
   disabled?: boolean;
   big?: boolean;
+  /* Why a disabled big button is disabled, said INSIDE it. The button keeps its
+   * size and place either way: a control that disappears or moves when the
+   * state changes moves the target under a thumb that is already travelling. */
+  reason?: string;
 }) {
+  const dead = disabled === true && big === true;
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       className={cx(
-        "shrink-0 text-center font-semibold text-white transition-opacity",
+        "shrink-0 text-center font-semibold transition-[opacity,background-color]",
         /* Was Pressable's style={({pressed}) => …}. active: is the browser's
          * equivalent and needs no state. */
-        "active:opacity-75 disabled:opacity-35",
-        big ? "rounded-2xl py-[26px] text-[26px] font-bold tracking-wide" : "rounded-[10px] px-4 py-3 text-base",
-        tone === "danger" ? "bg-bad" : tone === "go" ? "bg-ok" : "bg-accent",
+        "active:opacity-80",
+        big
+          ? "h-16 w-full rounded-2xl text-[17px] tracking-[0.04em]"
+          : "min-h-11 rounded-xl px-4 py-2.5 text-[15px]",
+        dead
+          ? "border-[1.5px] border-dashed border-line-strong bg-transparent text-[15px] font-medium tracking-normal text-faint"
+          : tone === "danger"
+            ? "bg-stop text-stop-ink ring-4 ring-bad/10"
+            : tone === "go"
+              ? "bg-go text-go-ink"
+              : tone === "plain"
+                ? "border border-line-strong bg-card text-text hover:border-dim"
+                : "bg-accent text-accent-ink hover:bg-accent-hover",
+        !dead && "disabled:opacity-40",
       )}
     >
-      {label}
+      {dead && reason !== undefined ? `${label} · ${reason}` : label}
     </button>
+  );
+}
+
+/** One of several, as a track with a raised thumb. `hot` outlines the chosen
+ *  option in the heat colour — Steam, so the mode reads from across a room. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  disabled,
+  big,
+}: {
+  value: T | null;
+  options: readonly { value: T; label: ReactNode; hot?: boolean; title?: string }[];
+  onChange: (v: T) => void;
+  label: string;
+  disabled?: boolean;
+  big?: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={cx(
+        "grid shrink-0 gap-0 border border-line bg-sunken",
+        big ? "rounded-[14px] p-1" : "rounded-[10px] p-[3px]",
+        disabled === true && "opacity-40",
+      )}
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={on}
+            aria-label={o.title}
+            title={o.title}
+            disabled={disabled}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              "inline-flex items-center justify-center gap-1.5 whitespace-nowrap capitalize transition-colors",
+              big ? "h-11 rounded-[10px] text-[15px]" : "h-8 rounded-[7px] text-[13px]",
+              on
+                ? o.hot === true
+                  ? "bg-card font-semibold text-hot-ink shadow-[inset_0_0_0_1.5px_var(--pc-hot)]"
+                  : "bg-card font-semibold text-text shadow-raised"
+                : "text-dim hover:text-text",
+            )}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A live bar: name, reading, fill. `target` (0–100) draws a tick where the
+ *  value is meant to be, so "8.6 of 9 bar" reads as a gap without arithmetic.
+ *  `silent` is a transducer that is not reporting — hatched, never an empty
+ *  bar, because an idle machine also reads 0 and the two must not look alike. */
+export function Bar({
+  label,
+  value,
+  pct,
+  fill,
+  target,
+  silent,
+}: {
+  label: ReactNode;
+  value: string;
+  pct: number;
+  fill: string;
+  target?: number;
+  silent?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex justify-between gap-3 text-[13px]">
+        <span className="text-dim">{label}</span>
+        <span className={cx("font-mono tabular-nums", silent === true && "text-faint")}>{value}</span>
+      </div>
+      {silent === true ? (
+        <div className="h-1.5 rounded-full bg-[repeating-linear-gradient(90deg,var(--pc-sunken)_0_6px,transparent_6px_10px)]" />
+      ) : (
+        <div className="relative h-1.5 rounded-full bg-sunken">
+          <div
+            className={cx("h-1.5 rounded-full transition-[width] duration-100", fill)}
+            style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
+          />
+          {target !== undefined && target > 0 ? (
+            <span
+              className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-text"
+              style={{ left: `${Math.max(0, Math.min(100, target))}%` }}
+            />
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -123,13 +346,20 @@ export function ErrorBanner() {
   const clear = useMachine((x) => x.clearError);
   if (!err) return null;
   return (
-    <button
-      type="button"
-      onClick={clear}
-      className="mx-4 shrink-0 rounded-[10px] bg-bad p-3 text-left text-white active:opacity-75"
-    >
-      <span className="block text-sm font-semibold">{err}</span>
-      <span className="mt-0.5 block text-[11px] opacity-80">tap to dismiss</span>
-    </button>
+    <div className="mx-auto w-full max-w-lg shrink-0 px-4 pt-3">
+      <button
+        type="button"
+        onClick={clear}
+        className="flex w-full items-start gap-2.5 rounded-xl bg-bad/10 p-3 text-left text-bad-ink active:opacity-75"
+      >
+        <span className="mt-0.5 shrink-0">
+          <I.Warning />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{err}</span>
+          <span className="mt-0.5 block text-[11px] opacity-80">tap to dismiss</span>
+        </span>
+      </button>
+    </div>
   );
 }

@@ -243,10 +243,11 @@ is kept in this browser's `localStorage` and nowhere else.
 neutrals, one blue accent, Geist for words and Geist Mono for every figure and label, bundled
 rather than fetched because the machine's UI will take the same files and has no internet. The
 token *names* are the ones `app/` already uses, so moving the machine to this look is a change of
-values, not a rename. Until it moves, the two **disagree on the UI tokens and agree on the chart
-series**: `--pc-chart-*` is copied byte for byte into `app/src/index.css`, because a curve has to
-look the same here as it does in the kitchen. Copied rather than imported, because these build
-separately.
+values, not a rename — and the machine has since moved (`docs/04-app.md`, "The look"): the two
+now share the tokens, the fonts and the theme switch, and the `--pc-chart-*` series stay copied
+byte for byte, because a curve has to look the same here as it does in the kitchen. Copied rather
+than imported, because these build separately; what differs is the machine's larger type and its
+three extra colours for heat and the shot control.
 
 - **Home** — the shots still waiting for notes first, because taste fades and that is the one job
   here with a clock on it; then the dial-in loop below, the last shot, repeatability and recent.

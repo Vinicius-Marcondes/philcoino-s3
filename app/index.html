@@ -14,13 +14,28 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
     />
 
-    <!-- The machine is used in a kitchen, often in the dark: follow the system
-         rather than picking one. These two match the --color-bg tokens in
-         index.css and must be kept in step with them by hand. -->
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f8" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101012" />
+    <!-- These two match --pc-bg in index.css (light :root, dark
+         [data-theme="dark"]) and must be kept in step with them by hand. They
+         follow the OS, not the in-app choice: a browser chrome colour is the
+         one thing the page cannot repaint without a reload. -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f4f6" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0c0f" />
 
     <title>Philcoino</title>
+
+    <!-- The theme, applied before the bundle so a reload never paints the OS
+         theme and then flips. Same rule as resolve() in src/theme.ts, which
+         takes over once it loads: "light" or "dark" if chosen, else the OS. -->
+    <script>
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem("philcoino.theme"); } catch (e) {}
+        if (t !== "light" && t !== "dark")
+          t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+        document.documentElement.style.colorScheme = t;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

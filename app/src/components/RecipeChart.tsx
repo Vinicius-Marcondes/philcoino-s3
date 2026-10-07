@@ -5,12 +5,13 @@
  * Rebuilt whole on every change rather than fed through setData — it is a few
  * hundred points drawn when an edit settles, not a 10 Hz stream, and a rebuild
  * is what picks up a new step count, a new x range and a new set of bands. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
 import type { Recipe } from "../recipes";
 import { previewRecipe, type RecipePreview } from "../recipePreview";
+import { useResolvedTheme } from "../theme";
 
 /** Recipe targets and limits are validated to 10 bar and 15 ml/s. A fixed
  *  axis, as on the shot graph, so two recipes can be compared by eye. */
@@ -32,7 +33,7 @@ function stepBands(preview: RecipePreview) {
     ctx.beginPath();
     ctx.rect(u.bbox.left, top, u.bbox.width, height);
     ctx.clip();
-    ctx.font = `${Math.round(10 * px)}px system-ui, sans-serif`;
+    ctx.font = `${Math.round(10 * px)}px "Geist Mono", ui-monospace, monospace`;
     ctx.textBaseline = "top";
     preview.steps.forEach((s, i) => {
       const x0 = u.valToPos(s.t0, "x", true), x1 = u.valToPos(s.t1, "x", true);
@@ -74,27 +75,23 @@ function stepBands(preview: RecipePreview) {
 
 export function RecipeChart({ recipe, height = 220 }: { recipe: Recipe; height?: number }) {
   const holder = useRef<HTMLDivElement>(null);
-  const [theme, setTheme] = useState(0);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => setTheme(n => n + 1);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+  /* Rebuilt when the theme changes, by hand or by the OS — see ShotChart. */
+  const theme = useResolvedTheme();
   const preview = previewRecipe(recipe);
 
   useEffect(() => {
     const el = holder.current;
     if (!el) return;
-    const axis = token("--pc-dim"), grid = token("--pc-line");
+    const axis = token("--pc-faint"), grid = token("--pc-line");
+    const font = '10px "Geist Mono", ui-monospace, monospace';
     const pressure = token("--pc-chart-pressure"), flow = token("--pc-chart-pumpflow");
     const chart = new uPlot({
       width: el.clientWidth || 320,
       height,
       scales: { x: { time: false }, y: { range: [0, FULL_SCALE] } },
       axes: [
-        { stroke: axis, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid }, values: (_u, s) => s.map(v => `${v}s`) },
-        { stroke: axis, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid } },
+        { stroke: axis, font, grid: { stroke: grid, width: 1, dash: [2, 4] }, ticks: { show: false }, values: (_u, s) => s.map(v => `${v}s`) },
+        { stroke: axis, font, grid: { stroke: grid, width: 1, dash: [2, 4] }, ticks: { show: false } },
       ],
       series: [
         { label: "t" },
@@ -116,12 +113,16 @@ export function RecipeChart({ recipe, height = 220 }: { recipe: Recipe; height?:
   }, [recipe, theme, height]);
 
   return <figure className="space-y-2">
-    <div ref={holder} className="w-full" />
+    {/* The frame is around the holder, not on it: uPlot sizes itself from the
+        holder's clientWidth, and padding there would push the plot past it. */}
+    <div className="rounded-xl border border-line bg-surface-2 p-2">
+      <div ref={holder} className="w-full" />
+    </div>
     <figcaption className="text-xs text-dim">
       The plan, not a prediction. Hatched steps end on a condition the puck decides, so their width is
       nominal. A measured start is drawn from the previous step’s target.
       <ol className="mt-1 list-decimal pl-5">{preview.steps.map((s, i) =>
-        <li key={i}><span className="text-text">{s.name}</span> — until {s.exit}</li>)}</ol>
+        <li key={i}><span className="text-text">{s.name}</span> — until <span className="font-mono">{s.exit}</span></li>)}</ol>
     </figcaption>
   </figure>;
 }

@@ -251,8 +251,34 @@ over-engineered and are not:
   screen do it, for exactly the same reason.
 
 The palette used to be a third source of this churn, as a `useColorScheme()` hook feeding inline
-style objects. It is now CSS custom properties in `src/index.css`, so dark mode costs zero
+style objects. It is now CSS custom properties in `src/index.css`, so a theme change costs zero
 renders and no component reads a colour.
+
+### The look
+
+Since the rebrand the panel uses the journal's design system — "a precise instrument": cool
+neutrals, one blue accent, Geist for words and Geist Mono for every figure — copied into
+`src/index.css`, not imported. Two things are the machine's own. The **type scale**: a reading
+is 68–72 px, because this is glanced at standing up with a cup in the other hand. And three
+colours: `hot` for heat (orange, so a steaming boiler never reads as a fault), and `go` / `stop`
+for the shot control alone.
+
+What the rebrand did **not** change, because none of it is style:
+
+- **START / STOP sits in one pinned slot** under the scrolling column, never scrolled away and
+  never moved by a card appearing above it. Disabled, it keeps its size and says why inside
+  itself ("START SHOT · switch to brew"). A latched fault puts Clear fault in the same slot.
+- **No chart on Live**, on any width. The laptop layout has room for one and still does not —
+  see `app/AGENTS.md`.
+- The connection dot, "machine off", SIMULATED, and a silent transducer reading "—" behave as
+  before. The pressure bar is hatched only when telemetry is arriving without a pressure; before
+  the first frame nothing is known, and it says nothing.
+
+Settings keeps the everyday sections open (Temperature, Shot, Pressure, Display) and folds the
+commissioning ones — steam fill, both calibrations, pump, both PID sets, connection — under
+"Advanced & calibration", so a setpoint is not a scroll past the PID gains. Display carries the
+Light / Dark / System switch (`src/theme.ts`, browser-only). From `md` up the tab bar moves to
+the top and Live takes two columns; the other screens keep a phone-width measure.
 
 ## The shot graph
 
@@ -677,8 +703,8 @@ outstanding** — they need the machine doing something rather than sitting idle
 > self-inflicted client, not a normal one — but it is exactly the pool exhaustion the check exists
 > for. It is also a reminder that a half-open socket costs a slot until it times out.
 
-Also worth a glance, since it is cheap: both palettes render (flip the OS appearance setting
-rather than trusting the CSS), and the connection dot cycles red "machine off" → amber
+Also worth a glance, since it is cheap: both palettes render (Settings → Display → Light and
+Dark, and System with the OS appearance flipped, rather than trusting the CSS), and the connection dot cycles red "machine off" → amber
 "connecting" → red when the machine is switched off, rather than sticking on amber.
 
 ## Tooling

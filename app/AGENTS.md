@@ -96,15 +96,30 @@ What it means for edits here:
 - **The palette is CSS custom properties in `src/index.css`, not a hook.** It used to be
   `useTheme()`, which meant ~60 sites merging colours as inline objects and a re-render on a
   screen that already re-renders at 10 Hz. Nothing should read colour values in JS; use the
-  `bg-*` / `text-*` / `border-*` utilities. Dark mode follows `prefers-color-scheme` and costs
-  zero renders. Keep the two `theme-color` meta tags in `index.html` in step with the tokens.
+  `bg-*` / `text-*` / `border-*` utilities. A theme switch costs zero renders. Keep the two
+  `theme-color` meta tags in `index.html` in step with the tokens.
+
+  **The palette is the journal's design system, copied.** `src/index.css` carries the tokens,
+  the `label` utility and the uPlot chrome from `journal/client/src/index.css` — same token
+  names, same values, same `--pc-chart-*` series byte for byte — plus three of this panel's own:
+  `hot` (heat: steam, the heater bar — orange, never red), and `go` / `stop` (the shot control and
+  Clear fault, and nothing else). **Copied, not imported**: `journal/` must never enter this
+  bundle. Change a series colour here and change it there in the same commit; a curve has to read
+  the same on both pages. The *sizing* is not shared — readouts here are glance-sized.
 
   **`components/ShotChart.tsx` is the one exception, and it is bounded.** uPlot strokes a
   canvas, and a canvas cannot be given a class — so it reads the `--pc-chart-*` tokens by NAME
-  through `getComputedStyle` at construction, and rebuilds the instance when
-  `prefers-color-scheme` flips. The values still live only in `index.css`, which is the part of
+  through `getComputedStyle` at construction, and rebuilds the instance when the theme on screen
+  changes — `useResolvedTheme()`, not the OS media query, which would leave the old palette up
+  after a switch by hand. The values still live only in `index.css`, which is the part of
   this rule that was ever load-bearing. Do not widen it: nothing else may read a colour, and no
   hex code belongs in a `.ts` or `.tsx` file.
+- **The theme is an attribute, not a media query.** `src/theme.ts` sets `data-theme` on `<html>`
+  from a Light / Dark / System choice in Settings → Display, kept in `localStorage` under
+  `philcoino.theme` (a display preference, so never a config field — see above). The inline
+  script in `index.html` sets it before first paint so a reload never flashes the wrong palette;
+  it and `resolve()` in `theme.ts` must agree. The dark values exist once, under
+  `:root[data-theme="dark"]`.
 - **`ShotChart` never re-renders while a shot is running.** It renders one empty div and writes
   every sample straight into uPlot with `setData`, subscribing to `store/chart.ts` through a
   plain listener rather than a hook. That is `LiveWeight` taken to its conclusion, on the screen
@@ -200,6 +215,13 @@ Typecheck is the only automated gate: `bun run tsc` (or `./pc check`) must stay 
 `strict`. There are no tests in this directory, so anything you change is verified by running it.
 
 Four runtime dependencies now: `react`, `react-dom`, `zustand` and `uplot`. uPlot ships JS and
-CSS only — no fonts, no wasm, no worker chunk — which matters because **`web_ui.c` serves from a
-fixed content-type table**. After adding any dependency, check `firmware/web/` still contains
-nothing but `.js.gz`, `.css.gz`, `.html.gz` and the favicon.
+CSS only — no wasm, no worker chunk — which matters because **`web_ui.c` serves from a fixed
+content-type table**. After adding any dependency, check `firmware/web/` still contains nothing
+but `.js.gz`, `.css.gz`, `.html.gz`, the favicon and the two fonts.
+
+**The fonts are files in `src/fonts/`, not a dependency.** Geist and Geist Mono, Latin subset
+only, copied from the journal's `@fontsource-variable` packages with their licence
+(`src/fonts/OFL.txt`). The packages ship every subset — cyrillic, vietnamese, latin-ext — and the
+machine has a 2 MB partition and no use for them; the two Latin files are ~52 KB together.
+`.woff2` is in `web_ui.c`'s table as `font/woff2`, and `build-web.sh` leaves it uncompressed, as
+it does images. Measured at the rebrand: 174 KB across 7 files, 8 % of the partition.

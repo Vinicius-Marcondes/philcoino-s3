@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import * as I from "./components/Icons";
 import { cx } from "./cx";
 import { Recipes } from "./screens/Recipes";
 import { Live } from "./screens/Live";
@@ -8,10 +9,10 @@ import { Settings } from "./screens/Settings";
 import { useMachine } from "./store/machine";
 
 const TABS = [
-  { path: "/", label: "Live" },
-  { path: "/recipes", label: "Recipes" },
-  { path: "/scale", label: "Scale" },
-  { path: "/settings", label: "Settings" },
+  { path: "/", label: "Live", icon: I.Live },
+  { path: "/recipes", label: "Recipes", icon: I.Profile },
+  { path: "/scale", label: "Scale", icon: I.Scale },
+  { path: "/settings", label: "Settings", icon: I.Sliders },
 ] as const;
 
 /* Four flat routes, no parameters, no nesting — so this is the whole router.
@@ -60,26 +61,53 @@ export function App() {
   const active = TABS.some((tt) => tt.path === path) ? path : "/";
 
   return (
-    /* max-w-lg so the panel does not stretch across a desktop browser. h-dvh
-     * (not h-screen) because mobile Safari's toolbars change the viewport and
-     * dvh is the one that tracks it. */
-    <div className="mx-auto flex h-dvh max-w-lg flex-col">
+    /* h-dvh (not h-screen) because mobile Safari's toolbars change the viewport
+     * and dvh is the one that tracks it. The column is full width; each screen
+     * centres its own content (Body), so Live can take two columns on a laptop
+     * while the one-column screens keep a phone-like measure. */
+    <div className="flex h-dvh flex-col bg-bg">
       {screen}
-      <nav className="flex shrink-0 border-t border-line bg-card pb-[env(safe-area-inset-bottom)]">
-        {TABS.map((tab) => (
-          <button
-            key={tab.path}
-            type="button"
-            onClick={() => navigate(tab.path)}
-            aria-current={active === tab.path ? "page" : undefined}
-            className={cx(
-              "flex-1 py-2.5 text-[13px] font-semibold",
-              active === tab.path ? "text-accent" : "text-dim",
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* One tab bar. On a phone it sits at the bottom where a thumb is; from
+          md up `order-first` lifts the same element into a top bar with the
+          mark, the way the journal's header reads on a laptop. */}
+      <nav
+        aria-label="Primary"
+        className={cx(
+          "flex shrink-0 border-t border-line bg-card pb-[env(safe-area-inset-bottom)]",
+          "md:order-first md:items-center md:gap-1 md:border-t-0 md:border-b md:px-6 md:pb-0",
+        )}
+      >
+        <span className="mr-5 hidden items-center gap-2.5 text-text md:flex">
+          <I.Mark />
+          <span className="inline-flex items-baseline gap-1">
+            <span className="text-[15px] font-semibold leading-none tracking-[-0.02em]">philcoino</span>
+            <span className="label text-[14px] leading-none">machine</span>
+          </span>
+        </span>
+        {TABS.map((tab) => {
+          const on = active === tab.path;
+          return (
+            <button
+              key={tab.path}
+              type="button"
+              onClick={() => navigate(tab.path)}
+              aria-current={on ? "page" : undefined}
+              className={cx(
+                "relative flex flex-1 flex-col items-center justify-center gap-1 pb-1.5 pt-2.5 text-[11px]",
+                "md:h-[60px] md:flex-none md:flex-row md:gap-2 md:px-3 md:py-0 md:text-sm",
+                on ? "font-semibold text-accent md:text-text" : "text-dim hover:text-text",
+              )}
+            >
+              <span className="md:hidden">
+                <tab.icon size={22} />
+              </span>
+              {tab.label}
+              {on ? (
+                <span className="absolute inset-x-3 -bottom-px hidden h-0.5 rounded-full bg-accent md:block" />
+              ) : null}
+            </button>
+          );
+        })}
       </nav>
     </div>
   );
