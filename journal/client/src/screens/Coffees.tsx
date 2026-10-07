@@ -175,7 +175,7 @@ function CoffeeForm({
           <textarea
             value={f.notes}
             onChange={(e) => set("notes", e.target.value)}
-            rows={2}
+            rows={6}
             className="mt-1 w-full resize-y rounded-lg border border-line bg-card px-2 py-1.5 text-sm"
           />
         </label>
