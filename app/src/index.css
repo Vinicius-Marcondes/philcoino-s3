@@ -1,49 +1,100 @@
 @import "tailwindcss";
 
-/* One place for colour and type. The machine is used standing in a kitchen,
- * often glanced at rather than read, so sizes are deliberately large and the
- * palette is deliberately dull — colour is reserved for state that matters.
+/* The philcoino design system — "a precise instrument" — at glance size.
  *
- * This replaces the old useTheme() hook. That hook read useColorScheme() and
- * every themed colour therefore arrived as an inline style object merged into
- * the element's base style, which meant ~60 merge sites and a subscription that
- * re-ran on a screen telemetry already re-renders at 10 Hz. As custom
- * properties the browser does the switching, no component reads the palette,
- * and dark mode costs zero renders. */
+ * The tokens, the component shapes and the theme switch come from the journal
+ * (journal/client/src/index.css), which designed them to be lifted into this
+ * file. COPIED, not imported: the two build separately and always will, and
+ * nothing from journal/ may enter this bundle. The names are this app's own
+ * (--pc-bg, --pc-card, …), which is why the lift was a change of values.
+ *
+ * What is NOT copied is the sizing. The machine is used standing in a kitchen,
+ * glanced at with a cup in the other hand, so its readouts are two to three
+ * times the journal's and the screens set those sizes themselves.
+ *
+ * This replaced the old useTheme() hook. That hook read useColorScheme() and
+ * every themed colour arrived as an inline style object merged into the
+ * element's base style — ~60 merge sites and a subscription that re-ran on a
+ * screen telemetry already re-renders at 10 Hz. As custom properties the
+ * browser does the switching, no component reads the palette, and a theme
+ * change costs zero renders. */
+
+/* Bundled, Latin subset only. The machine has no internet, so a font CDN is
+ * not an option; and the web partition is 2 MB, so the cyrillic, vietnamese
+ * and latin-ext files the font packages ship are left out (~52 KB for both
+ * faces, against ~130 KB for every subset). A glyph outside this range — none
+ * of this UI's text needs one — falls back to the system face rather than
+ * failing. web_ui.c already serves .woff2 as font/woff2. Licence: fonts/OFL.txt. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./fonts/geist-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./fonts/geist-mono-latin.woff2") format("woff2");
+}
 
 @theme inline {
   --color-bg: var(--pc-bg);
   --color-card: var(--pc-card);
+  --color-surface-2: var(--pc-surface-2);
+  --color-sunken: var(--pc-sunken);
   --color-line: var(--pc-line);
+  --color-line-strong: var(--pc-line-strong);
   --color-text: var(--pc-text);
   --color-dim: var(--pc-dim);
+  --color-faint: var(--pc-faint);
   --color-accent: var(--pc-accent);
+  --color-accent-hover: var(--pc-accent-hover);
+  --color-accent-ink: var(--pc-accent-ink);
 
-  /* State colours are shared across themes on purpose: green/amber/red mean the
-   * same thing in both, and re-tinting them per theme makes them harder to
-   * learn. So they are declared here rather than in the media query below. */
-  --color-ok: #35b37e;
-  --color-warn: #e0a030;
-  --color-bad: #e0533d;
-  --color-hot: #ff6b3d;
+  /* State: the SAME hue in both themes — green, amber and red mean one thing
+   * each, and re-hueing them per theme makes them harder to learn. Lightness
+   * is lifted in dark, the same way the chart series are. The -ink variants
+   * are for text: a fine dot of #d98a0b is an illegible 12 px word on white. */
+  --color-ok: var(--pc-ok);
+  --color-ok-ink: var(--pc-ok-ink);
+  --color-warn: var(--pc-warn);
+  --color-warn-ink: var(--pc-warn-ink);
+  --color-bad: var(--pc-bad);
+  --color-bad-ink: var(--pc-bad-ink);
+
+  /* The machine's own three. HOT is heat — steam, the heater bar — and is
+   * deliberately orange, not red: red on this panel means STOP or a fault, and
+   * a steaming boiler is neither. GO and STOP are the shot control and nothing
+   * else, darker than ok/bad so their label clears 4.5:1. */
+  --color-hot: var(--pc-hot);
+  --color-hot-ink: var(--pc-hot-ink);
+  --color-go: var(--pc-go);
+  --color-go-ink: var(--pc-go-ink);
+  --color-stop: var(--pc-stop);
+  --color-stop-ink: var(--pc-stop-ink);
+
+  --shadow-raised: var(--pc-shadow);
+  --shadow-pop: var(--pc-shadow-pop);
+
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* The shot graph's series colours.
  *
  * These are the ONE set of tokens read from JavaScript, because uPlot strokes a
  * canvas and a canvas cannot be given a class. ShotChart reads them by name
- * through getComputedStyle at construction and rebuilds the chart when the OS
- * appearance flips — so the values themselves still live only here, which is
- * the part of the rule in app/AGENTS.md that was ever load-bearing.
+ * through getComputedStyle at construction and rebuilds when the theme flips —
+ * so the values themselves still live only here, which is the part of the rule
+ * in app/AGENTS.md that was ever load-bearing.
  *
- * They are separate from the UI palette rather than reused from it: a 1.5 px
- * line on a card needs more saturation than a block of chrome does, and seven
- * of them have to stay apart from each other on a 512 px panel. Kept out of
- * @theme inline on purpose — nothing generates a utility class from them.
- *
- * COPIED from journal/client/src/index.css, which now owns the design system;
- * the journal's rebrand retuned these and the rest of this file follows when
- * this UI takes the same look. A trace has to read the same on both pages. */
+ * COPIED byte for byte from journal/client/src/index.css. A trace has to read
+ * the same on both pages: comparing a curve in the journal against one
+ * remembered from the kitchen is the point. Change one, change both. */
 :root {
   --pc-chart-pressure: #2f5bea;
   --pc-chart-flow: #139e73;
@@ -55,36 +106,96 @@
 }
 
 :root {
-  --pc-bg: #f6f6f8;
+  --pc-bg: #f3f4f6;
   --pc-card: #ffffff;
-  --pc-line: #e2e2e8;
-  --pc-text: #16161a;
-  --pc-dim: #6c6c78;
-  --pc-accent: #0a6cd8;
+  --pc-surface-2: #f8f9fb;
+  --pc-sunken: #eef0f3;
+  --pc-line: #e3e6eb;
+  --pc-line-strong: #cbd0d8;
+  --pc-text: #0d1117;
+  --pc-dim: #59616e;
+  --pc-faint: #8b929e;
+  --pc-accent: #3355e0;
+  --pc-accent-hover: #2846c4;
+  --pc-accent-ink: #ffffff;
+
+  --pc-ok: #1f9d6b;
+  --pc-ok-ink: #137350;
+  --pc-warn: #d98a0b;
+  --pc-warn-ink: #8f5a00;
+  --pc-bad: #d9443a;
+  --pc-bad-ink: #b0302a;
+
+  --pc-hot: #e8590c;
+  --pc-hot-ink: #b54106;
+  --pc-go: #13804f;
+  --pc-go-ink: #ffffff;
+  --pc-stop: #c93a30;
+  --pc-stop-ink: #ffffff;
+
+  --pc-shadow: 0 1px 2px rgb(13 17 23 / 5%), 0 0 0 1px rgb(13 17 23 / 2%);
+  --pc-shadow-pop: 0 12px 32px -8px rgb(13 17 23 / 18%), 0 2px 6px rgb(13 17 23 / 6%);
 }
 
-/* Follows the OS rather than offering a toggle: the kitchen is dark or it is
- * not, and one fewer setting on a control panel is a win. Keep these in step
- * with the theme-color meta tags in index.html by hand. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --pc-bg: #101012;
-    --pc-card: #1a1a1e;
-    --pc-line: #2a2a30;
-    --pc-text: #f2f2f5;
-    --pc-dim: #8a8a95;
-    --pc-accent: #4ea1ff;
+/* Dark, by attribute rather than by media query, so the operator can choose.
+ * src/theme.ts sets data-theme on <html> — "dark" when picked, or when picked
+ * "System" and the OS is dark — and index.html sets it before first paint.
+ * One copy of the dark values: the attribute is always present, so nothing
+ * here needs a prefers-color-scheme fallback. Keep the theme-color meta tags
+ * in index.html in step with --pc-bg by hand. */
+:root[data-theme="dark"] {
+  --pc-bg: #0a0c0f;
+  --pc-card: #121519;
+  --pc-surface-2: #171b20;
+  --pc-sunken: #0e1114;
+  --pc-line: #22272e;
+  --pc-line-strong: #323944;
+  --pc-text: #e7eaef;
+  --pc-dim: #949ca9;
+  --pc-faint: #6a7280;
+  --pc-accent: #7c93ff;
+  --pc-accent-hover: #97a9ff;
+  /* Dark text on the lifted accent: white on #7c93ff is 2.9:1. */
+  --pc-accent-ink: #0a0c0f;
 
-    /* Lifted, not inverted. The same hues against #1a1a1e need more lightness
-     * to carry as a thin line. */
-    --pc-chart-pressure: #7c93ff;
-    --pc-chart-flow: #3cc995;
-    --pc-chart-pumpflow: #3fc2e0;
-    --pc-chart-weight: #b794ff;
-    --pc-chart-temp: #ff8757;
-    --pc-chart-pump: #8b929e;
-    --pc-chart-heater: #e8b23f;
-  }
+  --pc-ok: #3cc48c;
+  --pc-ok-ink: #5bd6a2;
+  --pc-warn: #e8a23a;
+  --pc-warn-ink: #f0b85e;
+  --pc-bad: #f0645a;
+  --pc-bad-ink: #ff8279;
+
+  --pc-hot: #ff7a3d;
+  --pc-hot-ink: #ff9a68;
+  --pc-go: #3cc48c;
+  --pc-go-ink: #0a0c0f;
+  --pc-stop: #f0645a;
+  --pc-stop-ink: #0a0c0f;
+
+  --pc-shadow: 0 0 0 1px rgb(255 255 255 / 2%);
+  --pc-shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 60%), 0 0 0 1px rgb(255 255 255 / 4%);
+
+  /* Lifted, not inverted. The same hues against #121519 need more lightness
+   * to carry as a thin line. */
+  --pc-chart-pressure: #7c93ff;
+  --pc-chart-flow: #3cc995;
+  --pc-chart-pumpflow: #3fc2e0;
+  --pc-chart-weight: #b794ff;
+  --pc-chart-temp: #ff8757;
+  --pc-chart-pump: #8b929e;
+  --pc-chart-heater: #e8b23f;
+}
+
+/* The small uppercase mono label that names every readout and section — the
+ * instrument's legend. One class rather than five utilities everywhere, because
+ * the letter spacing is the part most likely to drift if it is retyped. */
+@utility label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pc-dim);
 }
 
 /* uPlot's own stylesheet hard-codes exactly two colours — a slate crosshair and
@@ -107,10 +218,12 @@
  * canvas, so none of this touches the plot itself. */
 .uplot {
   line-height: 1.3;
+  font-family: inherit;
 }
 
 .u-legend {
   font-size: 11px;
+  color: var(--pc-dim);
 }
 
 .u-legend th {
@@ -140,14 +253,24 @@
     /* Landscape on iOS Safari otherwise inflates the type and breaks the
      * deliberately-chosen glance sizes. */
     -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   body {
     background-color: var(--pc-bg);
     color: var(--pc-text);
+    font-family: var(--font-sans);
     /* No rubber-band scroll past the ends. This is a fixed panel, and the
      * bounce reads as the page having come loose. */
     overscroll-behavior: none;
+  }
+
+  /* Every figure on this panel sits beside another one, and proportional digits
+   * make two readings of different width look like different magnitudes. */
+  .tabular-nums,
+  table {
+    font-variant-numeric: tabular-nums;
   }
 
   /* React Native gave all of this for free and a browser does not: a tap on a
@@ -158,13 +281,36 @@
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     user-select: none;
+    cursor: pointer;
   }
 
-  /* Real keyboard focus, which the native app never needed and the browser now
-   * makes worth having. :focus-visible, so a mouse press does not leave a ring
+  button:disabled {
+    cursor: default;
+  }
+
+  /* Real keyboard focus. :focus-visible, so a mouse press does not leave a ring
    * sitting on the button afterwards. */
   :focus-visible {
     outline: 2px solid var(--pc-accent);
     outline-offset: 2px;
+  }
+
+  ::placeholder {
+    color: var(--pc-faint);
+    opacity: 1;
+  }
+
+  /* <details> chevrons are drawn by hand; the native marker would sit beside
+   * them in Safari. */
+  summary {
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  input[type="checkbox"] {
+    accent-color: var(--pc-accent);
   }
 }

@@ -22,6 +22,7 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
 import type { ShotPhase } from "../api/types";
+import { useResolvedTheme } from "../theme";
 import {
   chartSnapshot,
   SERIES,
@@ -111,7 +112,7 @@ function phaseBands(u: uPlot) {
   ctx.beginPath();
   ctx.rect(left, top, width, height);
   ctx.clip();
-  ctx.font = `${Math.round(10 * devicePixelRatio)}px system-ui, sans-serif`;
+  ctx.font = `${Math.round(10 * devicePixelRatio)}px "Geist Mono", ui-monospace, monospace`;
   ctx.textBaseline = "top";
 
   for (let i = 0; i < x.length; i++) {
@@ -163,14 +164,10 @@ export function ShotChart({
 
   /* Rebuilt rather than mutated when the palette changes: it is a rare event,
    * and swapping nine strokes plus both axes in place and forcing a redraw is
-   * more code than throwing the instance away. */
-  const [theme, setTheme] = useState(0);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => setTheme((n) => n + 1);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+   * more code than throwing the instance away. Keyed on the theme ON SCREEN —
+   * picked in Settings or inherited from the OS — not on the OS query alone,
+   * which would leave the old palette up after a switch by hand. */
+  const theme = useResolvedTheme();
 
   /* Only the switched-on series reach uPlot at all, rather than being handed
    * over with `show: false`. uPlot renders a hidden series as a greyed legend
@@ -187,8 +184,11 @@ export function ShotChart({
     const el = holder.current;
     if (!el || visible.length === 0) return;
 
-    const axisStroke = token("--pc-dim");
+    const axisStroke = token("--pc-faint");
     const gridStroke = token("--pc-line");
+    /* The figures on the axes in the same mono as every other figure on the
+     * panel. A canvas cannot inherit a font, so it is named — never a colour. */
+    const font = '10px "Geist Mono", ui-monospace, monospace';
 
     const chart = new uPlot(
       {
@@ -215,25 +215,28 @@ export function ShotChart({
         axes: [
           {
             stroke: axisStroke,
-            grid: { stroke: gridStroke, width: 1 },
-            ticks: { stroke: gridStroke },
+            font,
+            grid: { stroke: gridStroke, width: 1, dash: [2, 4] },
+            ticks: { show: false },
             values: (_u, splits) => splits.map((s) => `${s}s`),
           },
           {
             scale: "bar",
             side: 3,
             stroke: axisStroke,
-            grid: { stroke: gridStroke, width: 1 },
-            ticks: { stroke: gridStroke },
+            font,
+            grid: { stroke: gridStroke, width: 1, dash: [2, 4] },
+            ticks: { show: false },
           },
           {
             scale: "c",
             side: 1,
             stroke: axisStroke,
+            font,
             /* One grid is enough; two sets of horizontal lines at different
              * spacings is just noise. */
             grid: { show: false },
-            ticks: { stroke: gridStroke },
+            ticks: { show: false },
             /* Decimals keyed to the tick spacing uPlot actually chose. Rounding
              * to whole degrees looked fine at 200 px and fell apart in the
              * expanded view, where a 7 °C range over 660 px earns fourteen
@@ -308,11 +311,11 @@ export function ShotChart({
     <>
       <div ref={holder} className="w-full" />
       {visible.length === 0 ? (
-        <span className="text-xs/[17px] text-dim">
+        <span className="text-xs/[18px] text-dim">
           Every series is switched off. Turn one back on under Settings → Shot graph.
         </span>
       ) : hasData || !waitingHint ? null : (
-        <span className="text-xs/[17px] text-dim">
+        <span className="text-xs/[18px] text-dim">
           Waiting for a shot. Recording starts when one does and stops when it ends. Nothing is
           stored: the curve lasts until the next shot, and a reload loses it — save it as CSV
           first.

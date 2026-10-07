@@ -1,11 +1,13 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { Config, PumpCalResult } from "../api/types";
-import { Body, Button, Card, ErrorBanner, Header, Screen } from "../components/Common";
+import { Body, Button, Card, ErrorBanner, Header, Hint, Screen, Segmented } from "../components/Common";
+import * as I from "../components/Icons";
 import { cx } from "../cx";
 import { formatDecimal, parseDecimal } from "../format";
 import { SERIES, useChartPrefs } from "../store/chart";
 import { DEFAULT_HOST, useMachine } from "../store/machine";
+import { useTheme, type ThemePref } from "../theme";
 import { APP_VERSION } from "../version";
 
 type Key = keyof Config;
@@ -40,7 +42,7 @@ const CalWindow = memo(function CalWindow() {
   const grams = useMachine((x) => x.telemetry?.pump_cal?.g_measured ?? 0);
   const bar = useMachine((x) => x.telemetry?.pump_cal?.mean_bar ?? 0);
   return (
-    <p className="text-xs/[17px] tabular-nums text-dim">
+    <p className="font-mono text-xs/[18px] tabular-nums text-dim">
       {formatDecimal(seconds, 1)} s · {strokes} strokes · {formatDecimal(ml, 2)} ml modelled ·{" "}
       {formatDecimal(grams, 2)} g measured · {formatDecimal(bar, 2)} bar
     </p>
@@ -100,10 +102,10 @@ const Field = memo(function Field({
   }, [formattedValue]);
 
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
-        <label className="block text-[15px]">{label}</label>
-        {hint ? <span className="mt-0.5 block text-xs/[17px] text-dim">{hint}</span> : null}
+        <label className={cx("block text-[15px]", !editable && "text-dim")}>{label}</label>
+        {hint ? <span className="mt-0.5 block text-xs/[18px] text-dim">{hint}</span> : null}
       </div>
       <input
         value={text}
@@ -119,12 +121,15 @@ const Field = memo(function Field({
           else setText(formattedValue);
         }}
         inputMode={inputModeFor(signed)}
+        aria-label={label}
         className={cx(
-          "w-[92px] shrink-0 rounded-lg border border-line px-2.5 py-2 text-right text-base tabular-nums",
-          editable ? "bg-bg text-text" : "bg-transparent text-dim",
+          "h-10 w-[92px] shrink-0 rounded-[10px] border px-2.5 text-right font-mono text-[15px] tabular-nums outline-none focus:border-accent",
+          editable ? "border-line bg-surface-2 text-text" : "border-dashed border-line bg-transparent text-faint",
         )}
       />
-      {suffix ? <span className="w-[22px] shrink-0 text-sm text-dim">{suffix}</span> : null}
+      {suffix ? (
+        <span className="w-[42px] shrink-0 font-mono text-xs text-faint">{suffix}</span>
+      ) : null}
     </div>
   );
 });
@@ -152,10 +157,10 @@ function Toggle({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <span className={cx("block text-[15px]", disabled && "text-dim")}>{label}</span>
-        {hint ? <span className="mt-0.5 block text-xs/[17px] text-dim">{hint}</span> : null}
+        {hint ? <span className="mt-0.5 block text-xs/[18px] text-dim">{hint}</span> : null}
       </div>
       <button
         type="button"
@@ -165,14 +170,14 @@ function Toggle({
         disabled={disabled}
         onClick={() => onChange(!value)}
         className={cx(
-          "relative h-8 w-[52px] shrink-0 rounded-full transition-colors",
-          value ? "bg-accent" : "bg-line",
+          "relative h-7 w-12 shrink-0 rounded-full transition-colors",
+          value ? "bg-accent" : "bg-line-strong",
           disabled && "opacity-35",
         )}
       >
         <span
           className={cx(
-            "absolute top-1 size-6 rounded-full bg-white shadow transition-[left]",
+            "absolute top-1 size-5 rounded-full bg-white shadow transition-[left]",
             value ? "left-6" : "left-1",
           )}
         />
@@ -205,24 +210,15 @@ function Choice({
   return (
     <div>
       <span className={cx("block text-[15px]", !editable && "text-dim")}>{label}</span>
-      {hint ? <span className="mt-0.5 block text-xs/[17px] text-dim">{hint}</span> : null}
-      <div className="mt-2 flex gap-1.5" role="group" aria-label={label}>
-        {options.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={value === o.value}
-            disabled={!editable}
-            onClick={() => onChange(o.value)}
-            className={cx(
-              "flex-1 rounded-lg px-2 py-1.5 text-[13px] transition-colors",
-              value === o.value ? "bg-accent text-white" : "bg-line",
-              !editable && "opacity-35",
-            )}
-          >
-            {o.label}
-          </button>
-        ))}
+      {hint ? <span className="mt-0.5 block text-xs/[18px] text-dim">{hint}</span> : null}
+      <div className="mt-2">
+        <Segmented
+          label={label}
+          value={value === undefined ? null : String(value)}
+          options={options.map((o) => ({ value: String(o.value), label: o.label }))}
+          onChange={(v) => onChange(Number(v))}
+          disabled={!editable}
+        />
       </div>
     </div>
   );
@@ -238,9 +234,9 @@ const RAMP_CURVES = [
 
 /** One row of the About card: a label and a figure that may not be known yet. */
 const Row = ({ label, value }: { label: string; value: string | null }) => (
-  <div className="flex items-baseline gap-2.5">
-    <span className="min-w-0 flex-1 text-[15px]">{label}</span>
-    <span className="shrink-0 text-[13px] tabular-nums text-dim">{value ?? "\u2014"}</span>
+  <div className="flex items-baseline gap-3 py-2.5">
+    <dt className="min-w-0 flex-1 text-sm text-dim">{label}</dt>
+    <dd className="shrink-0 font-mono text-[13px] tabular-nums">{value ?? "\u2014"}</dd>
   </div>
 );
 
@@ -262,17 +258,18 @@ const About = memo(function About() {
   const ota = useMachine((x) => x.ota);
 
   return (
-    <Card>
-      <h2 className="text-[17px] font-semibold">About</h2>
-      <p className="text-xs/[17px] text-dim">
+    <Card title="About">
+      <dl className="-my-1 divide-y divide-line">
+        <Row label="UI build" value={APP_VERSION} />
+        <Row label="Firmware" value={ota?.version ?? null} />
+        <Row label="Built" value={ota?.built ?? null} />
+        <Row label="ESP-IDF" value={ota?.idf ?? null} />
+        <Row label="Running slot" value={ota?.running ?? null} />
+      </dl>
+      <Hint>
         The UI and the firmware are flashed separately and can drift apart. If these disagree
         with what you last deployed, reload the page with the cache disabled.
-      </p>
-      <Row label="UI build" value={APP_VERSION} />
-      <Row label="Firmware" value={ota?.version ?? null} />
-      <Row label="Built" value={ota?.built ?? null} />
-      <Row label="ESP-IDF" value={ota?.idf ?? null} />
-      <Row label="Running slot" value={ota?.running ?? null} />
+      </Hint>
     </Card>
   );
 });
@@ -383,53 +380,30 @@ export function Settings() {
       <Header title="Settings" />
       <ErrorBanner />
       <Body>
-        <Card>
-          <h2 className="text-[17px] font-semibold">Connection</h2>
-          <p className="text-xs/[17px] text-dim">
-            The machine serves this page, so the browser already knows the right host and this
-            rarely needs touching. A raw IP address is a reliable fallback if the .local name
-            does not resolve on your network — mDNS is the client's business, not the machine's.
-          </p>
-          <div className="flex items-center gap-2.5">
-            <label className="min-w-0 flex-1 text-[15px]">Host</label>
-            <input
-              value={hostText}
-              onChange={(e) => setHostText(e.target.value)}
-              onBlur={() => hostText !== host && setHost(hostText)}
-              autoCapitalize="none"
-              autoCorrect="off"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={DEFAULT_HOST}
-              className="w-[190px] shrink-0 rounded-lg border border-line bg-bg px-2.5 py-2 text-base tabular-nums placeholder:text-dim"
-            />
-          </div>
-        </Card>
-
-        <Card>
-          <h2 className="text-[17px] font-semibold">Temperature</h2>
+        <Card title="Temperature">
           <Field label="Brew setpoint" value={cfg?.brew_setpoint_c} onCommit={commit("brew_setpoint_c")} suffix="°C" />
           <Field label="Steam setpoint" value={cfg?.steam_setpoint_c} onCommit={commit("steam_setpoint_c")} suffix="°C" />
-          <Field
-            label="Brew offset"
-            hint="Both probes read boiler metal, not water. Subtracted from the raw reading before anything else sees it, so go NEGATIVE when the probe reads low. ±20 °C."
-            value={cfg?.brew_offset_c}
-            onCommit={commit("brew_offset_c")}
-            suffix="°C"
-            signed
-          />
-          <Field
-            label="Steam offset"
-            hint="The same, for the top probe."
-            value={cfg?.steam_offset_c}
-            onCommit={commit("steam_offset_c")}
-            suffix="°C"
-            signed
-          />
+          <Sub title="Probe offsets">
+            <Field
+              label="Brew offset"
+              hint="Both probes read boiler metal, not water. Subtracted from the raw reading before anything else sees it, so go NEGATIVE when the probe reads low. ±20 °C."
+              value={cfg?.brew_offset_c}
+              onCommit={commit("brew_offset_c")}
+              suffix="°C"
+              signed
+            />
+            <Field
+              label="Steam offset"
+              hint="The same, for the top probe."
+              value={cfg?.steam_offset_c}
+              onCommit={commit("steam_offset_c")}
+              suffix="°C"
+              signed
+            />
+          </Sub>
         </Card>
 
-        <Card>
-          <h2 className="text-[17px] font-semibold">Shot</h2>
+        <Card title="Shot">
           <Toggle
             label="Preinfusion"
             hint="Wets the puck at low power before extraction proper."
@@ -469,14 +443,13 @@ export function Settings() {
           />
         </Card>
 
-        <Card>
-          <h2 className="text-[17px] font-semibold">Pressure</h2>
-          <p className="text-xs/[17px] text-dim">
+        <Card title="Pressure">
+          <Hint>
             Holds a target pressure through the shot instead of a fixed pump percentage. With
             this off, both phases run open-loop on their percentages above.
-          </p>
+          </Hint>
           {noSensor ? (
-            <p className="text-xs/[17px] text-dim">
+            <p className="text-xs/[18px] text-dim">
               No transducer reading right now — pressure control stays off until there is one.
               The machine still brews normally.
             </p>
@@ -500,6 +473,7 @@ export function Settings() {
             editable={pressureOn}
             suffix="bar"
           />
+          <Sub title="Targets, ramps & flow limits">
           <Field
             label="Preinfusion target"
             hint="Lower, to wet the puck without channelling."
@@ -571,134 +545,56 @@ export function Settings() {
             onCommit={commit("pump_flow_at_zero")}
             suffix="ml"
           />
+          </Sub>
         </Card>
 
-        <Card>
-          <h2 className="text-[17px] font-semibold">Flow calibration</h2>
-          <p className="text-xs/[17px] text-dim">
-            Measures one window and works out the flow per stroke that would have made the model
-            agree with the scale. It never runs the pump — you start the water, this only watches.
+        <Card title="Display">
+          <Hint>This browser only — none of these is sent to the machine.</Hint>
+          <ThemeChoice />
+          <Toggle
+            label="Show the graph"
+            hint={
+              shotActive
+                ? "Locked while a shot is running. Turning it on mid-extraction would draw half a curve that looks exactly like a whole one."
+                : "Recording starts when a shot starts and stops when it ends."
+            }
+            value={graphOn}
+            disabled={shotActive}
+            onChange={setGraphOn}
+          />
+          <Sub title="Graph series">
+          <p className="text-xs/[18px] text-dim">
+            Plots the extraction on the Live screen. Nothing is stored anywhere: the curve lasts
+            as long as the page does, and reloading loses it. It is there to be read, to be
+            screenshotted, and — once the shot has finished — to be saved as a CSV from the graph
+            screen itself. That file is a copy handed to this browser, not a record the machine
+            keeps.
           </p>
-          <p className="text-xs/[17px] text-dim">
-            Jug on the drip tray, no portafilter, pump on. Nothing leaves the group until the
-            shower spring cracks around 6 bar, so that is where this fits — near where a shot
-            actually lives. Open the window once the flow is steady, and close it BEFORE stopping
-            the pump so the water in flight cancels across both ends.
-          </p>
-          {calOpen ? <CalWindow /> : null}
-          <Button
-            label={calOpen ? "Close window and fit" : "Open window"}
-            tone={calOpen ? "go" : "normal"}
-            disabled={calBusy}
-            onClick={() => void toggleCal()}
-          />
-          {cal ? (
-            <>
-              <p className="text-xs/[17px] tabular-nums text-dim">
-                {formatDecimal(cal.seconds, 1)} s · {cal.strokes} strokes ·{" "}
-                {formatDecimal(cal.ml_modelled, 2)} ml modelled against{" "}
-                {formatDecimal(cal.g_measured, 2)} g measured ·{" "}
-                {formatDecimal(cal.mean_bar, 2)} bar mean
-              </p>
-              {cal.model_changed ? (
-                <p className="text-xs/[17px] text-dim">
-                  Flow per stroke changed while that window was open, so those millilitres come
-                  from two different models and no single figure explains them. Run it again.
-                </p>
-              ) : cal.suggest === null ? (
-                <p className="text-xs/[17px] text-dim">
-                  No strokes in that window — the pump never ran.
-                </p>
-              ) : (
-                <>
-                  <p className="text-sm/5 tabular-nums">
-                    Fits {formatDecimal(cal.suggest, 4)} ml, at {formatDecimal(cal.mean_bar, 2)} bar.
-                  </p>
-                  {cal.g_measured <= 0 ? (
-                    <p className="text-xs/[17px] text-dim">
-                      The scale gained nothing over that window, so this is not a measurement of
-                      anything. Check the jug is on the cell and that it was tared.
-                    </p>
-                  ) : null}
-                  <Button
-                    label={calSaved ? "Saved" : "Save as flow per stroke"}
-                    disabled={calSaved}
-                    onClick={() => void saveCal()}
-                  />
-                </>
-              )}
-              {calClamped ? (
-                <p className="text-xs/[17px] tabular-nums text-dim">
-                  Stored {formatDecimal(cfg?.pump_flow_at_zero, 4)}, not{" "}
-                  {formatDecimal(cal.suggest, 4)} — the firmware clamped it to the range the
-                  ported curve expects. That gap is a disagreement about this pump, not a
-                  rounding, and it is worth chasing before trusting the trace.
-                </p>
-              ) : null}
-            </>
-          ) : null}
+          {/* Unlocked during a shot, unlike the switch above, and the asymmetry
+              is deliberate: every series is captured whenever the graph is on,
+              so these only change what is DRAWN, never what was recorded. */}
+          {SERIES.map((spec) => (
+            <Toggle
+              key={spec.key}
+              label={`${spec.label} (${spec.unit})`}
+              hint={spec.hint}
+              value={graphShow[spec.key]}
+              onChange={(on) => setGraphShow(spec.key, on)}
+            />
+          ))}
+          </Sub>
         </Card>
 
-        <Card>
-          <h2 className="text-[17px] font-semibold">Pressure calibration</h2>
-          <p className="text-xs/[17px] text-dim">
-            Neither needs a reference gauge. Set the zero from the live millivolts with the
-            machine at rest, and the scale from the divider's measured resistors.
-          </p>
-          <p className="text-xs/[17px] tabular-nums text-dim">Reading now: {pressureMv ?? "—"} mV</p>
-          <Field
-            label="Zero"
-            hint="Millivolts at the ADC with no pressure. Set it to the reading above."
-            value={cfg?.pressure_offset_mv}
-            onCommit={commit("pressure_offset_mv")}
-            suffix="mV"
-            signed
-          />
-          <Field
-            label="Scale"
-            hint="Millivolts per bar. 290.06 x R2/(R1+R2) for the divider you actually built."
-            value={cfg?.pressure_scale_mv_bar}
-            onCommit={commit("pressure_scale_mv_bar")}
-            suffix="mV/bar"
-          />
-          <Field
-            label="Pressure offset"
-            hint="Added after the electrical conversion. If the sensor reads 6 bar and the group gauge reads 5, set -1.0. The corrected value drives pressure control and telemetry."
-            value={cfg?.pressure_offset_bar}
-            onCommit={commit("pressure_offset_bar")}
-            suffix="bar"
-            signed
-          />
-        </Card>
+        <h2 className="label mx-1 mt-3">Advanced &amp; calibration</h2>
 
-        <Card>
-          <h2 className="text-[17px] font-semibold">Pump</h2>
-          <Field
-            label="Minimum"
-            hint="Below this the ULKA buzzes without moving water. Under pressure control anything under it rounds down to OFF — and a flow limit asks for about 28 % at rest, so with this at 50 the pump never starts and the shot aborts. Set it to 0 before using a flow limit or a ramp."
-            value={cfg?.pump_min_pct}
-            onCommit={commit("pump_min_pct")}
-            suffix="%"
-          />
-          <Field
-            label="Cap"
-            hint="Fixed at 90. The firmware clamps this independently in the dimmer driver — this display is a convenience, not the limit."
-            value={cfg?.pump_cap_pct}
-            onCommit={() => undefined}
-            editable={false}
-            suffix="%"
-          />
-        </Card>
-
-        <Card>
-          <h2 className="text-[17px] font-semibold">Steam water fill</h2>
-          <p className="text-xs/[17px] text-dim">
+        <Fold title="Steam water fill" summary={fillOn ? `on · ${formatDecimal(cfg?.steam_fill_max_s, 0)} s` : "off"}>
+          <p className="text-xs/[18px] text-dim">
             While steaming, injects a trickle of water so a 100 ml boiler does not run its level
             down. It cannot raise steam pressure — cold water lowers it briefly — what it buys is
             keeping the element submerged and having water left to boil.
           </p>
           {noSensor ? (
-            <p className="text-xs/[17px] text-dim">
+            <p className="text-xs/[18px] text-dim">
               No transducer reading right now, so nothing will be injected. The trigger is a
               pressure reading and there is deliberately no timer fallback.
             </p>
@@ -741,53 +637,131 @@ export function Settings() {
             editable={fillOn}
             suffix="s"
           />
-        </Card>
+        </Fold>
 
-        <Card>
-          <h2 className="text-[17px] font-semibold">Shot graph</h2>
-          <p className="text-xs/[17px] text-dim">
-            Plots the extraction on the Live screen. Nothing is stored anywhere: the curve lasts
-            as long as the page does, and reloading loses it. It is there to be read, to be
-            screenshotted, and — once the shot has finished — to be saved as a CSV from the graph
-            screen itself. That file is a copy handed to this browser, not a record the machine
-            keeps.
+        <Fold title="Flow calibration">
+          <p className="text-xs/[18px] text-dim">
+            Measures one window and works out the flow per stroke that would have made the model
+            agree with the scale. It never runs the pump — you start the water, this only watches.
           </p>
-          <Toggle
-            label="Show the graph"
-            hint={
-              shotActive
-                ? "Locked while a shot is running. Turning it on mid-extraction would draw half a curve that looks exactly like a whole one."
-                : "Recording starts when a shot starts and stops when it ends."
-            }
-            value={graphOn}
-            disabled={shotActive}
-            onChange={setGraphOn}
+          <p className="text-xs/[18px] text-dim">
+            Jug on the drip tray, no portafilter, pump on. Nothing leaves the group until the
+            shower spring cracks around 6 bar, so that is where this fits — near where a shot
+            actually lives. Open the window once the flow is steady, and close it BEFORE stopping
+            the pump so the water in flight cancels across both ends.
+          </p>
+          {calOpen ? <CalWindow /> : null}
+          <Button
+            label={calOpen ? "Close window and fit" : "Open window"}
+            tone={calOpen ? "go" : "normal"}
+            disabled={calBusy}
+            onClick={() => void toggleCal()}
           />
-          {/* Unlocked during a shot, unlike the switch above, and the asymmetry
-              is deliberate: every series is captured whenever the graph is on,
-              so these only change what is DRAWN, never what was recorded. */}
-          {SERIES.map((spec) => (
-            <Toggle
-              key={spec.key}
-              label={`${spec.label} (${spec.unit})`}
-              hint={spec.hint}
-              value={graphShow[spec.key]}
-              onChange={(on) => setGraphShow(spec.key, on)}
-            />
-          ))}
-        </Card>
+          {cal ? (
+            <>
+              <p className="font-mono text-xs/[18px] tabular-nums text-dim">
+                {formatDecimal(cal.seconds, 1)} s · {cal.strokes} strokes ·{" "}
+                {formatDecimal(cal.ml_modelled, 2)} ml modelled against{" "}
+                {formatDecimal(cal.g_measured, 2)} g measured ·{" "}
+                {formatDecimal(cal.mean_bar, 2)} bar mean
+              </p>
+              {cal.model_changed ? (
+                <p className="text-xs/[18px] text-dim">
+                  Flow per stroke changed while that window was open, so those millilitres come
+                  from two different models and no single figure explains them. Run it again.
+                </p>
+              ) : cal.suggest === null ? (
+                <p className="text-xs/[18px] text-dim">
+                  No strokes in that window — the pump never ran.
+                </p>
+              ) : (
+                <>
+                  <p className="font-mono text-sm/5 tabular-nums">
+                    Fits {formatDecimal(cal.suggest, 4)} ml, at {formatDecimal(cal.mean_bar, 2)} bar.
+                  </p>
+                  {cal.g_measured <= 0 ? (
+                    <p className="text-xs/[18px] text-dim">
+                      The scale gained nothing over that window, so this is not a measurement of
+                      anything. Check the jug is on the cell and that it was tared.
+                    </p>
+                  ) : null}
+                  <Button
+                    label={calSaved ? "Saved" : "Save as flow per stroke"}
+                    disabled={calSaved}
+                    onClick={() => void saveCal()}
+                  />
+                </>
+              )}
+              {calClamped ? (
+                <p className="font-mono text-xs/[18px] tabular-nums text-dim">
+                  Stored {formatDecimal(cfg?.pump_flow_at_zero, 4)}, not{" "}
+                  {formatDecimal(cal.suggest, 4)} — the firmware clamped it to the range the
+                  ported curve expects. That gap is a disagreement about this pump, not a
+                  rounding, and it is worth chasing before trusting the trace.
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </Fold>
 
-        <Card>
-          <h2 className="text-[17px] font-semibold">PID — brew</h2>
+        <Fold title="Pressure calibration" summary={pressureMv === null ? undefined : `${pressureMv} mV now`}>
+          <p className="text-xs/[18px] text-dim">
+            Neither needs a reference gauge. Set the zero from the live millivolts with the
+            machine at rest, and the scale from the divider's measured resistors.
+          </p>
+          <p className="font-mono text-xs/[18px] tabular-nums text-dim">Reading now: {pressureMv ?? "—"} mV</p>
+          <Field
+            label="Zero"
+            hint="Millivolts at the ADC with no pressure. Set it to the reading above."
+            value={cfg?.pressure_offset_mv}
+            onCommit={commit("pressure_offset_mv")}
+            suffix="mV"
+            signed
+          />
+          <Field
+            label="Scale"
+            hint="Millivolts per bar. 290.06 x R2/(R1+R2) for the divider you actually built."
+            value={cfg?.pressure_scale_mv_bar}
+            onCommit={commit("pressure_scale_mv_bar")}
+            suffix="mV/bar"
+          />
+          <Field
+            label="Pressure offset"
+            hint="Added after the electrical conversion. If the sensor reads 6 bar and the group gauge reads 5, set -1.0. The corrected value drives pressure control and telemetry."
+            value={cfg?.pressure_offset_bar}
+            onCommit={commit("pressure_offset_bar")}
+            suffix="bar"
+            signed
+          />
+        </Fold>
+
+        <Fold title="Pump" summary={cfg ? `${formatDecimal(cfg.pump_min_pct, 0)}–${formatDecimal(cfg.pump_cap_pct, 0)}%` : undefined}>
+          <Field
+            label="Minimum"
+            hint="Below this the ULKA buzzes without moving water. Under pressure control anything under it rounds down to OFF — and a flow limit asks for about 28 % at rest, so with this at 50 the pump never starts and the shot aborts. Set it to 0 before using a flow limit or a ramp."
+            value={cfg?.pump_min_pct}
+            onCommit={commit("pump_min_pct")}
+            suffix="%"
+          />
+          <Field
+            label="Cap"
+            hint="Fixed at 90. The firmware clamps this independently in the dimmer driver — this display is a convenience, not the limit."
+            value={cfg?.pump_cap_pct}
+            onCommit={() => undefined}
+            editable={false}
+            suffix="%"
+          />
+        </Fold>
+
+        <Fold title="PID — brew">
           <Field label="kp" value={cfg?.pid_kp} onCommit={commit("pid_kp")} />
           <Field label="ki" value={cfg?.pid_ki} onCommit={commit("pid_ki")} />
           <Field label="kd" value={cfg?.pid_kd} onCommit={commit("pid_kd")} />
           <Field label="kff" hint="Feed-forward from pump power." value={cfg?.pid_kff} onCommit={commit("pid_kff")} />
-        </Card>
+        </Fold>
 
-        <Card>
-          <h2 className="text-[17px] font-semibold">PID — steam</h2>
-          <p className="text-xs/[17px] text-dim">
+        <Fold title="PID — steam">
+          <p className="text-xs/[18px] text-dim">
             Steam controls on the top probe, which moves nearly three times faster. Only kd
             differs from the brew set, and it is double: steam overshoot is stored-energy coast,
             and derivative action is what cuts the heater early enough to absorb it.
@@ -795,12 +769,98 @@ export function Settings() {
           <Field label="kp" value={cfg?.pid_steam_kp} onCommit={commit("pid_steam_kp")} />
           <Field label="ki" value={cfg?.pid_steam_ki} onCommit={commit("pid_steam_ki")} />
           <Field label="kd" value={cfg?.pid_steam_kd} onCommit={commit("pid_steam_kd")} />
-        </Card>
+        </Fold>
+
+        <Fold title="Connection" summary={host}>
+          <p className="text-xs/[18px] text-dim">
+            The machine serves this page, so the browser already knows the right host and this
+            rarely needs touching. A raw IP address is a reliable fallback if the .local name
+            does not resolve on your network — mDNS is the client's business, not the machine's.
+          </p>
+          <div className="flex items-center gap-2.5">
+            <label className="min-w-0 flex-1 text-[15px]">Host</label>
+            <input
+              value={hostText}
+              onChange={(e) => setHostText(e.target.value)}
+              onBlur={() => hostText !== host && setHost(hostText)}
+              autoCapitalize="none"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={DEFAULT_HOST}
+              className="h-10 w-[190px] shrink-0 rounded-[10px] border border-line bg-surface-2 px-2.5 font-mono text-[15px] outline-none focus:border-accent"
+            />
+          </div>
+        </Fold>
 
         <About />
 
-        <Button label="Reload from machine" onClick={() => void refresh(true)} />
+        <Button label="Reload from machine" tone="plain" onClick={() => void refresh(true)} />
       </Body>
     </Screen>
+  );
+}
+
+/** A group inside a card that starts closed: the fields most people set once,
+ *  kept a tap away rather than in the scroll. Native <details>, so it is
+ *  keyboard-reachable and survives find-in-page for free. */
+function Sub({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className="group border-t border-line pt-3">
+      <summary className="flex cursor-pointer items-center gap-2 text-[15px] text-text">
+        <span className="flex-1">{title}</span>
+        <span className="text-dim transition-transform group-open:rotate-90">
+          <I.ChevronRight size={14} />
+        </span>
+      </summary>
+      <div className="mt-3 flex flex-col gap-3">{children}</div>
+    </details>
+  );
+}
+
+/** A whole section that starts closed — calibration, the pump, the PID gains:
+ *  set once at commissioning, dangerous to nudge by accident on the way to the
+ *  setpoint. `summary` is the one figure worth seeing without opening it. */
+function Fold({
+  title,
+  summary,
+  children,
+}: {
+  title: string;
+  summary?: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="group rounded-2xl border border-line bg-card shadow-raised">
+      <summary className="flex min-h-[52px] cursor-pointer items-center gap-3 px-4">
+        <span className="flex-1 text-[15px]">{title}</span>
+        {summary !== undefined ? (
+          <span className="min-w-0 truncate font-mono text-[13px] text-faint">{summary}</span>
+        ) : null}
+        <span className="text-dim transition-transform group-open:rotate-90">
+          <I.ChevronRight size={14} />
+        </span>
+      </summary>
+      <div className="flex flex-col gap-3 border-t border-line p-4">{children}</div>
+    </details>
+  );
+}
+
+const THEME_OPTIONS: { value: ThemePref; label: ReactNode }[] = [
+  { value: "light", label: <><I.Sun size={13} />Light</> },
+  { value: "dark", label: <><I.Moon size={13} />Dark</> },
+  { value: "system", label: <><I.Monitor size={13} />System</> },
+];
+
+/** Light, dark or the OS. Kept in localStorage by src/theme.ts, never sent to
+ *  the machine — see app/AGENTS.md, "Display preferences stay in the browser". */
+function ThemeChoice() {
+  const pref = useTheme((x) => x.pref);
+  const setPref = useTheme((x) => x.setPref);
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[15px]">Appearance</span>
+      <Segmented label="Appearance" value={pref} options={THEME_OPTIONS} onChange={setPref} />
+    </div>
   );
 }

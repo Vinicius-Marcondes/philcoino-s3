@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
 import "./index.css";
+/* Before anything renders, so the stored theme is applied and the OS listener
+ * is live. index.html has already set the attribute; this keeps it. */
+import "./theme";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root is missing from index.html");
