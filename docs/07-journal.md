@@ -203,7 +203,7 @@ Four tables. Journal fields live **on the shots row**: the relation is one-to-on
 query wants them, so a join would buy nothing but a join.
 
 ```
-coffees        name, roaster, origin, process, roast_date, opened_on, archived
+coffees        name, roaster, origin, process, roast_date, opened_on, notes, archived
 
 recipes        content_hash UNIQUE, recipe jsonb, created_at
 
@@ -247,7 +247,8 @@ accept the drift risk is that a curve has to look the same here as it does in th
   preinfusion are not comparable from zero, and overlaying them that way makes one look slow when
   it was only started earlier.
 - **Upload** — drag-drop, one file or a folder's worth, with a per-file result.
-- **Coffees** — bags, roast dates, archive.
+- **Coffees** — bags, roast dates, archive. Every field of a saved bag can be edited, because a
+  bag with shots on it cannot be deleted and entered again.
 - **Recipes** — file library, step details and the recipe graph, exports, and links to matching
   shots. A shot's executed recipe draws the same graph.
 
