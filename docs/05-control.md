@@ -419,6 +419,55 @@ long is a mistake whether or not the boiler is being topped up. And losing the t
 dead, with no timer fallback: a bare timer pumping into a vessel that may be sealed is how you
 overpressurise.
 
+### Cooldown
+
+Steam to brew on a single boiler means moving cold water through it: `POST /api/cooldown` runs
+the pump at `extract_pct` with the heater forced off. **Not a port.** Gaggiuino has no cooldown
+flush, so there is no upstream law to diverge from. The logic is `machine/cooldown.{c,h}`, pure
+and host-tested.
+
+**The problem is the coast.** The brew probe trails the water it sits in. When the pump stops,
+the water has already reached a temperature the probe has not, and the probe keeps falling by
+roughly *rate × lag*. The first version stopped at `setpoint + 3 °C`. That margin was a constant
+standing in for something proportional to the cooling rate, so it was right at one starting
+temperature and pump setting at best.
+
+So the stop is a prediction:
+
+```
+rate   = EMA(dT/dt), τ = 3 s            # negative while cooling; a rise counts as 0
+stop when  brew_c + rate × cooldown_lead_s  ≤  brew_setpoint_c
+```
+
+That is a derivative term in all but name. A one-shot PD stop rule, and deliberately not a PID:
+
+- **The actuator is one-way.** The pump can only cool, so an error past the target cannot be
+  driven back. An integral that cannot be unwound only winds up.
+- **There is no steady state.** A cooldown is one approach of a minute or so, not a hold, and
+  the I term exists to remove steady-state error. The hold is brew mode's job, and the cooldown
+  hands over to brew mode the moment it stops (when it was started from brew or steam). If the prediction undershoots, that PID reheats.
+- **The pump runs at a fixed percentage.** Tapering it near the target would land more gently,
+  but `pump_min_pct` floors anything non-zero at 50, which leaves little range, and it would be a
+  second knob tuned against the first.
+
+The rate is smoothed because the MAX6675 steps in 0.25 °C at 4 Hz. One step is a raw derivative
+of 1 °C/s, the same size as the real signal. With τ = 3 s, one step contributes under 0.08 °C/s:
+less than a degree of predicted coast at the default lead. The prediction is also not armed for
+the first 2 s.
+
+**`cooldown_lead_s` is the probe's lag behind the water, and it is NOT YET TUNED ON HARDWARE.**
+The default of 10 s is about half the 18 s heater-to-probe dead time measured in M2. That figure
+includes the element's own thermal mass, which a flush does not have to cross. Leaning short is
+deliberate: stopping early costs another few seconds of pumping, while undershooting costs a
+reheat. Against a simulated plant with a matched 10 s lag (`host-tests/test_cooldown.c`), the
+stop lands at 93.25–93.5 °C for a 93 °C setpoint from 110, 120 and 130 °C, and the old threshold
+stop lands at 90 °C. The test asserts looser bounds than that, ±1 °C and more than 2 °C under, so
+a harmless change to the plant does not break it.
+
+To tune it, read the log after a cooldown. The firmware logs the stop (temperature, rate,
+predicted landing), then 30 s later logs `cooldown coast: probe bottomed at …`. If the probe
+bottomed below setpoint, raise the lead. If it is still well above, lower it.
+
 ---
 
 ## Pump: PSM

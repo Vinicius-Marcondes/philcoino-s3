@@ -322,6 +322,12 @@ export interface Config {
   steam_fill_dose_s: number;
   steam_fill_max_s: number;
 
+  /** How far ahead, in seconds, the cooldown predicts the brew probe. The
+   *  flush stops once `brew_c + rate * cooldown_lead_s` reaches the brew
+   *  setpoint, and the probe coasts the rest of the way. 0 stops exactly at
+   *  setpoint. Default 10, clamped 0–30, not yet tuned on hardware. */
+  cooldown_lead_s: number;
+
   /** How long steam mode may run before `steam_forgotten` latches.
    *
    *  NOT A SETTING. It is the firmware's compile-time SAFETY_STEAM_IDLE_MS,
@@ -346,6 +352,8 @@ export interface CooldownResponse {
   cooling: boolean;
   brew_c: number;
   target_c: number;
+  /** `cooldown_lead_s` at the moment the flush started. */
+  lead_s?: number;
   pump_pct?: number;
   max_s?: number;
   note?: string;

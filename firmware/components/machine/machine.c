@@ -19,6 +19,7 @@
 #include "safety.h"
 #include "scale_filter.h"
 #include "shot.h"
+#include "cooldown.h"
 #include "steam_fill.h"
 #include "temp_controller.h"
 #include "temp_pid.h"   /* pid_headroom_limit() — the pressure taper reuses it */
@@ -86,22 +87,11 @@ static const char *TAG = "machine";
  * fenced: it expires on its own, and it cannot be asked for a long run. */
 #define MANUAL_MAX_SECONDS  300u
 
-/* Cooldown: pump cold water through a steam-hot boiler until it can brew again.
- *
- * Stop a few degrees above setpoint rather than at it — the boiler keeps
- * dropping after the pump stops, and overshooting downward just means
- * reheating. */
-#define COOLDOWN_MARGIN_C     3.0f
-/* Hard cap. Cooling ~25 C takes 100-200 ml on measured figures (three 8 s
- * pulses at 80% moved 13 C for ~170 ml), so 90 s is roughly double the worst
- * real case and should never be reached. */
-#define COOLDOWN_MAX_MS      90000u
-/* A cap alone is not a supervisor — the M5 lesson, applied without waiting to
- * relearn it. A pump running into a boiler that is not cooling means a dry
- * tank or a blocked line, and there is no reason to spend the full 90 s
- * finding that out. */
-#define COOLDOWN_STALL_MS    20000u
-#define COOLDOWN_STALL_DROP_C  2.0f
+/* After a cooldown stops, how long to keep watching for the lowest reading.
+ * That minimum is the whole measurement cooldown_lead_s is tuned from — the
+ * stop law lives in cooldown.h, and the coast it predicts is only visible
+ * after the pump has stopped. 30 s comfortably outlasts the probe's lag. */
+#define COOLDOWN_WATCH_MS    30000u
 
 /* A boiler that has been steaming stays hot for minutes after the mode ends,
  * and the relaxed ceiling has to outlive the mode or EVERY exit from steam
@@ -288,9 +278,16 @@ static uint32_t           s_manual_until_ms;
 
 /* Cooldown progress, kept file-static alongside the manual-duty state above for
  * the same reason: it is owned by ctrl_task but seeded when a command lands. */
-static uint32_t           s_cool_started_ms;
-static uint32_t           s_cool_progress_ms;   /* last time it fell meaningfully */
-static float              s_cool_best_c;        /* coldest brew reading so far */
+static cooldown_t         s_cool;
+/* The mode the cooldown was started from. Only brew and steam hand over to
+ * brew on landing; from idle it returns to idle rather than leaving the heater
+ * holding a boiler nobody asked to heat. */
+static machine_mode_t     s_cool_from_mode;
+/* The post-stop watch: lowest reading until s_cool_watch_until_ms, then one log
+ * line. 0 means not watching. */
+static uint32_t           s_cool_watch_until_ms;
+static float              s_cool_watch_min_c;
+static float              s_cool_watch_pred_c;
 
 /* hot_latch has to be seeded from a reading, and the first PLAUSIBLE one rather
  * than the first one — see the seeding block in ctrl_task. File-static because
@@ -538,12 +535,13 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
             }
             shot_abort(shot, SHOT_END_STOPPED, now_ms);
             s_ctrl->api->reset(s_ctrl);
-            *mode              = MACHINE_MODE_COOLDOWN;
-            s_cool_started_ms  = now_ms;
-            s_cool_progress_ms = now_ms;
-            s_cool_best_c      = brew_c;
-            ESP_LOGI(TAG, "cooldown from %.2f C, target %.2f C",
-                     (double)brew_c, (double)(s_cfg.brew_setpoint_c + COOLDOWN_MARGIN_C));
+            s_cool_from_mode = *mode;
+            *mode = MACHINE_MODE_COOLDOWN;
+            cooldown_begin(&s_cool, brew_c, now_ms);
+            s_cool_watch_until_ms = 0;
+            ESP_LOGI(TAG, "cooldown from %.2f C, target %.2f C, lead %.1f s",
+                     (double)brew_c, (double)s_cfg.brew_setpoint_c,
+                     (double)s_cfg.cooldown_lead_s);
             break;
 
         case MACHINE_CMD_PREPARE:
@@ -702,6 +700,9 @@ static void ctrl_task(void *arg)
      * — see s_hot_seed_pending. */
     bool           hot_latch     = false;
     bool           first_tick    = true;
+    /* Set by a cooldown landing: re-arm the brew ceiling at the brew setpoint
+     * instead of waiting for HOT_LATCH_CLEAR_C. See the cooldown block. */
+    bool           hot_rearm_at_setpoint = false;
 
     /* Steam water fill. Local to this task, like the shot: nothing outside it
      * may advance a dose. */
@@ -841,10 +842,18 @@ static void ctrl_task(void *arg)
 
         if (mode == MACHINE_MODE_STEAM || mode == MACHINE_MODE_COOLDOWN) {
             hot_latch = true;
-        } else if (hot_latch && brew_c < HOT_LATCH_CLEAR_C) {
+        } else if (hot_latch &&
+                   (brew_c < HOT_LATCH_CLEAR_C ||
+                    (hot_rearm_at_setpoint && brew_c <= s_cfg.brew_setpoint_c))) {
             hot_latch = false;
-            ESP_LOGI(TAG, "boiler back under %.0f C — brew ceiling re-armed",
-                     (double)HOT_LATCH_CLEAR_C);
+            ESP_LOGI(TAG, "boiler back under %.1f C — brew ceiling re-armed",
+                     (double)(brew_c < HOT_LATCH_CLEAR_C ? HOT_LATCH_CLEAR_C
+                                                         : s_cfg.brew_setpoint_c));
+        }
+        if (!hot_latch || mode == MACHINE_MODE_STEAM || mode == MACHINE_MODE_FAULT) {
+            /* Spent, or overtaken: steam heats past it again, and a fault must
+             * not carry a cooldown's early re-arm through the clear. */
+            hot_rearm_at_setpoint = false;
         }
 
         /* safety.c decides; we latch. Faults LATCH deliberately: once set, the
@@ -1036,31 +1045,85 @@ static void ctrl_task(void *arg)
         }
 
         /* Cooldown owns the pump and forces the heater off. Resolved before the
-         * controller block so the mode may have already returned to idle. */
+         * controller block so the mode may already have handed over to brew,
+         * and the PID takes the boiler on this same tick. */
         if (mode == MACHINE_MODE_COOLDOWN) {
-            if (brew_c < s_cool_best_c - COOLDOWN_STALL_DROP_C) {
-                s_cool_best_c      = brew_c;
-                s_cool_progress_ms = now_ms;
-            }
-            const char *done = NULL;
-            if (brew_c <= s_cfg.brew_setpoint_c + COOLDOWN_MARGIN_C) {
-                done = "reached brew temperature";
-            } else if (now_ms - s_cool_started_ms >= COOLDOWN_MAX_MS) {
-                done = "TIMED OUT";
-            } else if (now_ms - s_cool_progress_ms >= COOLDOWN_STALL_MS) {
-                /* Pumping but not cooling: a dry tank or a blocked line. No
-                 * reason to spend the full cap discovering that. */
-                done = "STALLED — boiler not cooling, check water and pump";
-            }
-
-            if (done != NULL) {
-                ESP_LOGI(TAG, "cooldown ended (%s) at %.2f C after %.1f s",
-                         done, (double)brew_c,
-                         (double)(now_ms - s_cool_started_ms) / 1000.0);
-                mode     = MACHINE_MODE_IDLE;
+            /* A bad read says nothing about the boiler, so it neither advances
+             * the rate estimate nor ends the flush. The pump keeps running;
+             * the cap and the stall clock are both wall-clock, so the next good
+             * tick still bounds it, and a persistent bad read is a fault that
+             * stops the pump on its own. */
+            const bool reading_ok = (rerr == ESP_OK) && !brew_fault;
+            const cool_result_t r = reading_ok
+                ? cooldown_update(&s_cool, brew_c, now_ms, s_cfg.brew_setpoint_c,
+                                  s_cfg.cooldown_lead_s)
+                : COOL_RUNNING;
+            if (r != COOL_RUNNING) {
+                const float pred = cooldown_predicted_c(&s_cool, brew_c,
+                                                        s_cfg.cooldown_lead_s);
+                ESP_LOGI(TAG, "cooldown ended (%s) at %.2f C after %.1f s, "
+                              "rate %.2f C/s, predicted landing %.2f C",
+                         cooldown_result_str(r), (double)brew_c,
+                         (double)(now_ms - s_cool.started_ms) / 1000.0,
+                         (double)cooldown_rate(&s_cool), (double)pred);
                 pump_pct = 0;
+                if (r == COOL_PREDICTED || r == COOL_REACHED) {
+                    /* Re-arm the brew ceiling once the probe reaches setpoint
+                     * (at most 100 C), not at the usual 95 C: with a setpoint
+                     * of 95-100 the PID would hold the boiler above 95 forever
+                     * and brew would run all session on the 140 C ceiling.
+                     * Not right here either — a predicted stop happens with
+                     * the probe still a few degrees above setpoint, and at a
+                     * 100 C setpoint re-arming now would fault on the spot. */
+                    hot_rearm_at_setpoint = true;
+                    if (s_cool_from_mode == MACHINE_MODE_BREW ||
+                        s_cool_from_mode == MACHINE_MODE_STEAM) {
+                        /* Pressed from brew or steam, it was pressed in order
+                         * to brew: hand straight over and let the PID hold
+                         * the setpoint, so an undershoot costs a short reheat
+                         * instead of a trip to the mode switch. The PID is
+                         * already clean — every non-heating tick resets it. */
+                        mode = MACHINE_MODE_BREW;
+                        ESP_LOGI(TAG, "mode -> brew (cooldown handoff)");
+                    } else {
+                        mode = MACHINE_MODE_IDLE;
+                    }
+                    s_cool_watch_until_ms = now_ms + COOLDOWN_WATCH_MS;
+                    s_cool_watch_min_c    = brew_c;
+                    s_cool_watch_pred_c   = pred;
+                } else {
+                    /* Timed out or stalled: something is wrong with the water
+                     * path, so do not arm the heater on top of it. */
+                    mode = MACHINE_MODE_IDLE;
+                }
             } else {
                 pump_pct = config_resolve_pump_pct(&s_cfg, s_cfg.extract_pct);
+            }
+        }
+
+        /* How far the probe actually coasted after the pump stopped. This line
+         * is how cooldown_lead_s gets tuned: a minimum under the setpoint
+         * means raise the lead, a minimum still well above means lower it.
+         *
+         * Abandoned, silently, the moment anything else moves water or heat:
+         * a shot, a switch to steam, a fault. The minimum would then be that
+         * thing's, and a wrong number in the line the lead is tuned from is
+         * worse than no line. Idle and brew are the two modes a landing can
+         * leave the machine in, and neither disturbs the coast by itself. */
+        if (s_cool_watch_until_ms != 0) {
+            if ((mode != MACHINE_MODE_BREW && mode != MACHINE_MODE_IDLE) ||
+                shot_active(&shot)) {
+                s_cool_watch_until_ms = 0;
+            } else {
+                if (brew_c < s_cool_watch_min_c) s_cool_watch_min_c = brew_c;
+                if ((int32_t)(now_ms - s_cool_watch_until_ms) >= 0) {
+                    ESP_LOGI(TAG, "cooldown coast: probe bottomed at %.2f C "
+                                  "(predicted %.2f, setpoint %.2f, lead %.1f s)",
+                             (double)s_cool_watch_min_c, (double)s_cool_watch_pred_c,
+                             (double)s_cfg.brew_setpoint_c,
+                             (double)s_cfg.cooldown_lead_s);
+                    s_cool_watch_until_ms = 0;
+                }
             }
         }
 

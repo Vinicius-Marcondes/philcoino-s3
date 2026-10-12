@@ -312,6 +312,22 @@ static void test_steam_fill_ships_off(void)
     CHECK_EQF(c.steam_fill_max_s, 0.0f);
 }
 
+static void test_cooldown_lead_bounds(void)
+{
+    philcoino_config_t c;
+    config_set_defaults(&c);
+    config_clamp(&c);
+    CHECK_EQF(c.cooldown_lead_s, 10.0f);
+
+    c.cooldown_lead_s = -3.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.cooldown_lead_s, 0.0f);
+
+    c.cooldown_lead_s = 500.0f;
+    config_clamp(&c);
+    CHECK_EQF(c.cooldown_lead_s, PHILCOINO_COOLDOWN_LEAD_MAX_S);
+}
+
 static void test_garbage_is_survivable(void)
 {
     /* Simulates a corrupt NVS blob: every field nonsense. Clamping must
@@ -364,6 +380,7 @@ int main(void)
     test_soft_start_bounds();
     test_pressure_bar_offset();
     test_steam_fill_ships_off();
+    test_cooldown_lead_bounds();
     test_garbage_is_survivable();
     test_clamp_is_idempotent();
 

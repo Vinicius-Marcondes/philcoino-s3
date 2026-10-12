@@ -615,7 +615,8 @@ A slider that travels through a dead zone is a slider that feels broken.
 Three things the machine grew after this document was written, now in the app:
 
 - **Cool down** on Live, shown whenever the boiler is well above brew setpoint. Single-boiler
-  machines have to flush to get from steam temperature back to brew.
+  machines have to flush to get from steam temperature back to brew. Pressed from brew or steam it
+  lands in brew mode, and its one tuning number, **Cooldown lead**, sits under Temperature in Settings.
 - **Fault explanations.** The fault screen carries a sentence per code rather than the bare
   string — `zc_lost` meaning "the pump switch is probably off" is not something to rediscover
   while standing at a stopped machine.

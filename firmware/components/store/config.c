@@ -260,6 +260,13 @@ void config_set_defaults(philcoino_config_t *cfg)
      * ~100 ml boiler. Enough to matter, small enough that a stuck trigger or a
      * dry tank cannot run unattended. */
     cfg->steam_fill_max_s   = 60.0f;
+    /* NOT YET MEASURED ON HARDWARE. 10 s is about half the 18 s dead time
+     * measured from the heater to the brew probe (docs/05-control.md), and that
+     * figure includes the element's own thermal mass, which a flush does not
+     * have to cross. Leaning short is deliberate: stopping a little early costs
+     * a few more seconds of pumping on the next press, while undershooting
+     * costs a reheat. Replace it with the logged post-stop coast. */
+    cfg->cooldown_lead_s    = 10.0f;
 }
 
 void config_clamp(philcoino_config_t *cfg)
@@ -362,6 +369,9 @@ void config_clamp(philcoino_config_t *cfg)
                                     PHILCOINO_STEAM_FILL_DOSE_MAX_S);
     cfg->steam_fill_max_s  = clampf(cfg->steam_fill_max_s, 0.0f,
                                     PHILCOINO_STEAM_FILL_MAX_S);
+
+    cfg->cooldown_lead_s = clampf(cfg->cooldown_lead_s, 0.0f,
+                                  PHILCOINO_COOLDOWN_LEAD_MAX_S);
 }
 
 uint8_t config_resolve_pump_pct(const philcoino_config_t *cfg, int pct)

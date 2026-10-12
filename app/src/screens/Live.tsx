@@ -676,7 +676,7 @@ export function Live() {
               <Button label="Cool down for brewing" tone="plain" onClick={() => void cooldown()} />
               <Hint>
                 The boiler is well above brew temperature. Cooling runs the pump with the heater
-                off until it is back at the setpoint.
+                off until it is back at the setpoint, then switches to brew if you were brewing or steaming.
               </Hint>
             </div>
           ) : null}
