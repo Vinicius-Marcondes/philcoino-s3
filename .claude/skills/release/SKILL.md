@@ -53,7 +53,7 @@ does *not* word-split an unquoted `$paths`, so `-- $paths` becomes one argument
 reads as "this component did not change, skip it" and silently drops a whole component
 from the release. Measured: the same loop reports firmware 0 in zsh and 34 in bash.
 
-**Paths no component owns** — `pc`, `Makefile`, `docs/`, `README.md`, `AGENTS.md`,
+**Paths no component owns** — `pc`, `Makefile`, `docs/`, `README.md`,
 `CLAUDE.md`, `scripts/version.sh`, `.github/`, `.claude/`. Changes there belong to no
 version. **Surface them and ask**; never drop them silently and never let them alone
 justify a release.
@@ -70,7 +70,7 @@ bump; `./pc release` refuses one anyway.
 
 ### 4. Check the two hand-synced contracts
 
-Both are silent failures that `AGENTS.md` warns about, and a release is the one moment
+Both are silent failures that `CLAUDE.md` warns about, and a release is the one moment
 someone is guaranteed to be looking. Report a partial touch; do not block on it.
 
 **Wire format — three copies.** If the range touches any of these but not all three:

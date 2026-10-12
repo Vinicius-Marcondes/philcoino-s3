@@ -22,7 +22,7 @@
 
 ## Things that must move together
 
-<!-- Tick only what applies; delete the rest. Each is an invariant in AGENTS.md. -->
+<!-- Tick only what applies; delete the rest. Each is an invariant in CLAUDE.md. -->
 
 - [ ] **Wire format** — `docs/03-api.md`, `firmware/components/api/json.c` and
       `app/src/api/types.ts` all updated

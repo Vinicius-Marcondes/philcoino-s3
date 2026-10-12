@@ -172,7 +172,7 @@ Ordinary semver, read against *the operator*, not the code:
 - **Major** — a change that invalidates something previously true: a wire-format field removed, a
   CSV column renamed or its units changed, a stored config that will not load.
 
-The CSV rules in the root `AGENTS.md` decide the last one more often than anything else. **Adding
+The CSV rules in the root `CLAUDE.md` decide the last one more often than anything else. **Adding
 a CSV column is a minor**; the journal's reader is lenient by design and an unknown column is
 kept. **Renaming one, or changing its units, is a major** — neither is detectable from the reading
 side.

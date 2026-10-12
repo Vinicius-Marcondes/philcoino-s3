@@ -504,7 +504,7 @@ moment someone saves a setting, because `nvs_commit()` disables the flash cache.
 **Ported from Gaggiuino**, deliberately — the operator asked for the same control
 system rather than a new one.
 [`src/peripherals/pump.cpp`](https://github.com/Zer0-bit/gaggiuino), branch
-`release/stm32-blackpill`, **CC BY-NC 4.0**. See the Upstream section in `AGENTS.md` for the rule
+`release/stm32-blackpill`, **CC BY-NC 4.0**. See the Upstream section in `CLAUDE.md` for the rule
 that applies before touching any of this, and for what else is worth reading there. The `SimpleKalmanFilter` it depends on is
 separately MIT (`denyssene/SimpleKalmanFilter`).
 
@@ -775,7 +775,7 @@ no phase object and no allocation.
 the target steps straight to `extract_bar` and the water is pushed through before it has spread
 — the puck is unevenly wetted at the moment full pressure arrives, which is what channels. The
 soak is the pause. Gaggiuino inserts the same phase with `addSoakPhase()`; see the Upstream
-section in `AGENTS.md`.
+section in `CLAUDE.md`.
 
 **Note what preinfusion already did and still does.** With `preinfusion_bar` set, the pump goes
 quiet on its own once the target is reached — `pump_pct_for_pressure()` returns 0 at or over

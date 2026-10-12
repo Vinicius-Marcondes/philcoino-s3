@@ -3,7 +3,7 @@
 The repo has had these conventions since the first commit and every one of them
 follows it. They were never written down, which means they have been enforced by
 imitation alone — fine while one person writes every commit, and not fine now that
-`AGENTS.md` is read by agents that have no history to imitate.
+`CLAUDE.md` is read by agents that have no history to imitate.
 
 Nothing here is novel. The one part worth reading properly is
 [what goes in a commit body](#the-body-is-the-point), which is the repo's actual
@@ -60,7 +60,7 @@ target ramp`.
 Wrap at 80. Write in prose, not bullets, unless the content is genuinely a list.
 
 **A body explains why, records what was measured, and says what was ruled out.** The
-comment convention in `AGENTS.md` says the same thing about code, and for the same
+comment convention in `CLAUDE.md` says the same thing about code, and for the same
 reason: this is a machine where the failures are silent, and six months later the
 question is never *what* changed but *what made anyone think that was the problem*.
 
@@ -141,7 +141,7 @@ yourself before opening a PR:
 ## Things that must move together
 
 Not git conventions as such, but they are commit-shaped rules and this is where someone
-will look for them. Each is stated in full in the root `AGENTS.md`:
+will look for them. Each is stated in full in the root `CLAUDE.md`:
 
 - **The wire format has three copies** — [`03-api.md`](03-api.md),
   `firmware/components/api/json.c`, `app/src/api/types.ts`. Changing one changes all
@@ -159,4 +159,4 @@ substitute for getting it right in the commit.
 ## See also
 
 - [08-releases](08-releases.md) — versions, tags, and cutting a release
-- root `AGENTS.md` — the invariants, and the comment conventions the body rule mirrors
+- root `CLAUDE.md` — the invariants, and the comment conventions the body rule mirrors

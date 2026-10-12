@@ -27,7 +27,7 @@ firmware/
       temp_pid.{c,h}             M2
       shot.{c,h}                 shot guards and legacy/recipe execution
       recipe.{c,h}               bounded pressure/flow/soak step profiler
-      pump_pressure.{c,h}        the pressure loop — PORTED, see AGENTS.md
+      pump_pressure.{c,h}        the pressure loop — PORTED, see CLAUDE.md
       safety.{c,h}               interlocks and fault latch
     api/                         core 1 — networking
       net.{c,h}                  Wi-Fi station + mDNS

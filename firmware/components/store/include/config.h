@@ -132,7 +132,7 @@ typedef struct {
      * reaches machines that have never stored that field. The pre-fill happens
      * before the stored blob is read over the top, so a board that already
      * persisted the old value keeps it — exactly the shape of the
-     * sdkconfig.defaults gotcha in AGENTS.md. Shipping a new default means
+     * sdkconfig.defaults gotcha in CLAUDE.md. Shipping a new default means
      * PATCHing the running machines too. */
 
     /* Steam-mode PID gains, separate from the brew set above.
@@ -188,7 +188,7 @@ typedef struct {
      * Preinfusion wets the top of the puck and stops there; without a pause the
      * pressure target steps straight to extract_bar and the water is pushed
      * through before it has spread. The soak is the pause — the same phase
-     * Gaggiuino inserts with addSoakPhase(), see AGENTS.md.
+     * Gaggiuino inserts with addSoakPhase(), see CLAUDE.md.
      *
      * soak_s == 0 removes the phase entirely and restores the old two-phase
      * shot exactly, so it is the off switch, matching preinfusion_s.

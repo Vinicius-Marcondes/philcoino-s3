@@ -85,7 +85,7 @@
  * where it runs; unlike philcoino_config_t this enum is never persisted, so
  * inserting into the middle costs nothing.
  *
- * Modelled on Gaggiuino's phase list — see the Upstream section in AGENTS.md.
+ * Modelled on Gaggiuino's phase list — see the Upstream section in CLAUDE.md.
  * These broad categories preserve the existing telemetry/CSV vocabulary. A
  * recipe additionally exposes its actual step index and name; its bounded
  * array remains allocation-free, unlike upstream's std::vector<Phase>. */

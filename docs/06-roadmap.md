@@ -509,7 +509,7 @@ phase Gaggiuino calls the soak, and made the profile visible from outside while 
 - [x] `shot.phase`, `shot.preinfusion_ms` and `shot.extraction_ms` in telemetry, frozen at the
       ending so a finished shot keeps its split.
 - [x] Three-column timer on Live; `soak_s` and `soak_bar` in Settings.
-- [x] `AGENTS.md` gained an **Upstream: Gaggiuino** section — the provenance and the CC BY-NC
+- [x] `AGENTS.md` (now `CLAUDE.md`) gained an **Upstream: Gaggiuino** section — the provenance and the CC BY-NC
       licence used to live only in `README.md` and source comments, so nothing told a
       contributor to read upstream *before* writing pump or shot code.
 
