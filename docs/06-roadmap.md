@@ -260,6 +260,12 @@ operate.** M2 found it in brew mode, and we hit it again at 135-vs-140 during M5
 - [x] Config migration, so adding fields no longer wipes calibration
 - [x] `/api/cooldown` verified on hardware
 - [x] Boot with a hot boiler no longer faults
+  - **It came back, and it could not be cleared.** The latch was seeded from tick one, and
+    `8490077` later established that tick one is often a clean 0.00 °C. The seed missed, tick two
+    read the real temperature against the 100 °C ceiling, and the fault latched. A clear did not
+    re-seed, so it re-latched 500 ms later, forever. The seed now waits for the first plausible
+    reading, and re-arms on clearing any fault that latched with the heater off — never one that
+    latched while heating, which keeps the 100 °C ceiling. **Not yet re-run on hardware.**
 - [ ] **A COLD steam start** — deferred; every run so far started at 85–94 °C
 - [ ] Mode control in the app — **app pass**
 

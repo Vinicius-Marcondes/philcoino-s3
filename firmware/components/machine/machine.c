@@ -292,6 +292,14 @@ static uint32_t           s_cool_started_ms;
 static uint32_t           s_cool_progress_ms;   /* last time it fell meaningfully */
 static float              s_cool_best_c;        /* coldest brew reading so far */
 
+/* hot_latch has to be seeded from a reading, and the first PLAUSIBLE one rather
+ * than the first one — see the seeding block in ctrl_task. File-static because
+ * MACHINE_CMD_CLEAR_FAULT re-arms it from apply_command(). */
+static bool               s_hot_seed_pending = true;
+/* Whether the heater was commanded OFF when the current fault latched. Gates the
+ * re-seed on clear — see MACHINE_CMD_CLEAR_FAULT. */
+static bool               s_fault_heater_off;
+
 #if CONFIG_PHILCOINO_FAULT_INJECT
 static volatile machine_inject_t s_inject = MACHINE_INJECT_NONE;
 
@@ -615,6 +623,25 @@ static void apply_command(const machine_cmd_t *cmd, machine_mode_t *mode,
                 /* Drop the stale baseline too, or the jump check compares
                  * against a reading from before the fault and re-trips. */
                 safety_reset(&s_safety);
+                /* And re-seed the hot ceiling, so a clear behaves like a boot
+                 * here too. Without it a fault latched by a hot boiler could
+                 * never be cleared: hot_latch is only ever SET by steam,
+                 * cooldown or the seed, so after the clear the boiler was
+                 * judged against the 100 C idle ceiling again and re-latched
+                 * 500 ms later, forever.
+                 *
+                 * ONLY when the heater was off as the fault latched. The boot
+                 * argument — a hot reading with the heater off is residual heat
+                 * — holds for exactly that case and no other. Unconditionally,
+                 * a brew PID overshoot or a stuck SSR to 101 C would latch
+                 * overtemp_brew, the clear would read ~100 C, seed the 140 C
+                 * ceiling, and the operator selecting brew again would be
+                 * heating with the brew interlock 40 C looser than before the
+                 * fault. A fault latched while heating keeps the 100 C ceiling
+                 * through the clear, as it always did. */
+                if (s_fault_heater_off) {
+                    s_hot_seed_pending = true;
+                }
                 *pump_pct = 0;
                 s_ctrl->api->reset(s_ctrl);
                 ESP_LOGI(TAG, "fault cleared");
@@ -671,7 +698,8 @@ static void ctrl_task(void *arg)
     /* temp_ok starts true so telemetry does not report "off temperature"
      * before any shot has ever been pulled. */
     /* See HOT_LATCH_CLEAR_C. Outlives the mode that set it, and is seeded from
-     * the first sensor reading so a reboot with a hot boiler does not fault. */
+     * the first plausible reading so a reboot with a hot boiler does not fault
+     * — see s_hot_seed_pending. */
     bool           hot_latch     = false;
     bool           first_tick    = true;
 
@@ -766,16 +794,35 @@ static void ctrl_task(void *arg)
         /* The relaxed ceiling follows the BOILER, not the mode — a hot boiler
          * is hot whichever mode the operator has selected.
          *
-         * Seed it from the FIRST reading, because a reboot has no idea what the
+         * Seed it from a reading, because a reboot has no idea what the
          * machine was doing a moment ago. Power-cycling (or reflashing) a
          * machine that has just been steaming used to latch overtemp_brew on
          * the first tick: the boiler was at 107 C, hot_latch started false, and
          * idle applies the 100 C ceiling.
          *
+         * The first PLAUSIBLE reading, not the first reading. This seeded from
+         * tick one, and then 8490077 established that tick one is very often a
+         * clean 0.00 C — the MAX6675 has not finished its first conversion. A
+         * 0.00 seed left the latch off, tick two read the real 115 C against
+         * the 100 C ceiling, and the hot-boot fault came back. Each fix was
+         * right alone; together they undid the earlier one, and because clear
+         * did not re-seed, the fault could never be dismissed either.
+         *
          * Granting the relaxed ceiling here does not hide a stuck SSR. The
          * heater is commanded off in idle, so a stuck SSR drives temperature UP
          * into the 140 C steam ceiling — on the faster probe — while a boiler
-         * merely recovering from steam only falls, and clears the latch below. */
+         * merely recovering from steam only falls, and clears the latch below.
+         * The same holds after a fault clear, which re-arms this seed. */
+        if (s_hot_seed_pending && rerr == ESP_OK && !brew_fault &&
+            brew_c > SAFETY_IMPLAUSIBLE_MIN_C && brew_c <= SAFETY_IMPLAUSIBLE_MAX_C) {
+            s_hot_seed_pending = false;
+            if (brew_c >= HOT_LATCH_CLEAR_C && !hot_latch) {
+                hot_latch = true;
+                ESP_LOGW(TAG, "hot boiler at %.2f C — relaxed ceiling "
+                              "until it drops under %.0f C",
+                         (double)brew_c, (double)HOT_LATCH_CLEAR_C);
+            }
+        }
         if (first_tick) {
             first_tick = false;
             /* The first reading, always, not only when it is interesting. The
@@ -790,12 +837,6 @@ static void ctrl_task(void *arg)
                      (double)brew_raw, (double)steam_raw,
                      (int)brew_fault, (int)steam_fault,
                      (rerr == ESP_OK) ? "ok" : esp_err_to_name(rerr));
-            if (brew_c >= HOT_LATCH_CLEAR_C) {
-                hot_latch = true;
-                ESP_LOGW(TAG, "boot with a hot boiler (%.2f C) — relaxed ceiling "
-                              "until it drops under %.0f C",
-                         (double)brew_c, (double)HOT_LATCH_CLEAR_C);
-            }
         }
 
         if (mode == MACHINE_MODE_STEAM || mode == MACHINE_MODE_COOLDOWN) {
@@ -839,6 +880,11 @@ static void ctrl_task(void *arg)
             };
             fault = safety_check(&s_safety, &sin, &s_limits);
             if (fault != NULL) {
+                /* Before mode is overwritten: was anything asking for heat? */
+                s_fault_heater_off = mode != MACHINE_MODE_BREW &&
+                                     mode != MACHINE_MODE_STEAM &&
+                                     mode != MACHINE_MODE_MANUAL &&
+                                     duty <= 0.0f;
                 mode = MACHINE_MODE_FAULT;
                 ESP_LOGE(TAG, "FAULT: %s  (brew=%.2f steam=%.2f duty=%.2f)",
                          fault, brew_c, steam_c, duty);
