@@ -93,6 +93,37 @@ the optocoupler LED. Well within limits, but worth knowing it is a steady load, 
 **ESP32-S3-N16R8**, 44-pin module — dual-core Xtensa LX7, 16 MB quad SPI flash, 8 MB **octal**
 PSRAM. Programmed and powered over native USB during development.
 
+### External PSU cold-start failure — GPIO0 (2026-10-13)
+
+**The operator resolved the observed cold-start failure by connecting GPIO0 to 3.3 V.**
+The board blinked LEDs but did not start the application on the first machine power-on;
+a short off/on cycle or a later RESET press made it start. USB power worked. The failure
+persisted with two ESP32 boards, two 5 V supplies (2 A and 1 A), and the bare board removed
+from its expansion board with only 5 V and GND connected. Adding 1000 µF across 5 V/GND
+did not fix it; that capacitor was removed before the successful GPIO0 test.
+
+Holding RESET through power-on and releasing it did not start the application, on either
+external power or USB; reconnecting USB did. That observation did not establish an EN
+delay problem. **Check GPIO0's boot strap before assuming PSU capacity or EN timing is
+the cause of this symptom.** Removing peripheral wiring does not remove the development
+board's own boot and automatic-programming circuitry.
+
+GPIO0 must be high when the boot straps are sampled for normal flash boot. It has a weak
+internal pull-up; GPIO0 low with GPIO46 low selects the ROM download mode. The successful
+jumper test points to GPIO0's startup level, but no startup waveform or failed-boot UART
+log was captured here. The exact reason GPIO0 needed help, and the failed boot mode,
+remain unverified; do not label either PSU defective on this evidence.
+
+**Use a pull-up resistor for the permanent connection, not a direct jumper.** A 10 kΩ
+resistor from GPIO0 to the board's **3.3 V** rail is the proposed starting point. This
+resistor implementation has not yet been verified on this machine: repeat cold starts
+and check BOOT/automatic flashing after fitting it. A direct connection to 3.3 V can
+short that rail to ground when BOOT is pressed or the automatic-programming circuit
+pulls GPIO0 low, and prevents normal download-mode selection. Remove the direct jumper
+with power disconnected before using BOOT or automatic flashing. Never pull GPIO0 to 5 V.
+
+Reference: Espressif's [ESP32-S3 boot-mode selection and automatic-reset documentation](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/boot-mode-selection.html).
+
 ## Pin map
 
 **The map is split by header.** Everything the machine *senses* — both MAX6675s and the pressure
@@ -123,8 +154,9 @@ reads as an accident. Do not move a signal across headers to close a gap.
 Checked against the ESP32-S3 GPIO table in ESP-IDF v6.0.2. Pins in use are **4–10, 21 and
 39–42**:
 
-- **No strapping pins are used.** The S3's strapping pins are GPIO0, 3, 45 and 46; none appear
-  above.
+- **No strapping pins are used by peripherals.** The S3's strapping pins are GPIO0, 3, 45
+  and 46; none appear above. GPIO0's external boot pull-up is covered in the cold-start
+  note above.
 - GPIO19/20 are correctly the USB-JTAG pair and are reserved, and GPIO43/44 carry the UART0
   console. Neither pair appears above.
 - Nothing lands in GPIO26–37, which the 16 MB flash and the **octal** PSRAM consume.
