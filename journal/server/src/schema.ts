@@ -227,3 +227,20 @@ export const passwordResets = pgTable("password_resets", {
   usedAt: timestamp("used_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/* Device tokens: what the machine's panel presents to read and write recipes
+ * and to upload a finished shot. Same storage rule as the reset links above —
+ * only the sha256 is kept, so a read of this table cannot be turned into
+ * access. A token is shown once, at creation, and revoked by deleting its row.
+ *
+ * Deliberately not a second account and not a session: a token passes ONLY the
+ * routes requireSessionOrToken guards (see app.ts). It cannot list the archive,
+ * edit a shot or touch the account, so the copy the machine serves to anyone
+ * on its Wi-Fi is worth exactly that much. */
+export const deviceTokens = pgTable("device_tokens", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+});

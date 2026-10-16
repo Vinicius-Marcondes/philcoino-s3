@@ -63,6 +63,9 @@ services:
       # The header's link to the machine's own UI. Empty gives
       # http://philcoino-s3.local; `off` hides it.
       MACHINE_URL: ${MACHINE_URL:-}
+      # Origins the machine's panel is served from, comma-separated. Only these
+      # may call the device-token routes cross-origin. Empty allows none.
+      MACHINE_ORIGINS: ${MACHINE_ORIGINS:-}
     depends_on:
       db:
         condition: service_healthy

@@ -67,7 +67,7 @@ export function Recipes() {
       <PageHeader
         title="Recipes"
         count={entries?.length}
-        description="Profiles exported from the machine, or saved from a shot. Files move between the two libraries by hand — the journal never connects to the machine."
+        description="The machine's recipe library. A machine linked with a device token (Account → Devices) reads and edits this list directly; files can still be imported by hand. The journal itself never connects to the machine."
       >
         <label className={cx(buttonClass("plain"), "cursor-pointer", busy && "pointer-events-none opacity-40")}>
           <I.Upload size={14} />

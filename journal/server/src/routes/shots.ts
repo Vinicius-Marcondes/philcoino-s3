@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { ShotSamples, UploadResponse, UploadResult } from "shared";
 import { CONSTANT_COLUMNS, COLUMNS } from "shared";
@@ -21,7 +21,7 @@ const SAMPLE_KEYS = COLUMNS.map((c) => c.header).filter(
 /* Bulk is the same path called once per file, so a folder drop and a single
  * file cannot behave differently. Each file gets its own outcome: one bad CSV
  * in a folder of forty must not fail the other thirty-nine. */
-shotRoutes.post("/", async (c) => {
+export const uploadShots = async (c: Context) => {
   const form = await c.req.formData();
   const files = form.getAll("files").filter((f): f is File => f instanceof File);
   if (files.length === 0) return c.json({ error: "no files" }, 400);
@@ -56,7 +56,10 @@ shotRoutes.post("/", async (c) => {
     errors: results.filter((r) => r.outcome === "error").length,
   };
   return c.json(body);
-});
+};
+/* Mounted here for the session, and in app.ts a second time ahead of the
+ * session gate for the machine's panel, which uploads with a device token. */
+shotRoutes.post("/", uploadShots);
 
 /* ------------------------------------------------------------------ list -- */
 

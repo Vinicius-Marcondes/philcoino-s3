@@ -5,7 +5,9 @@ lets the operator record the half of a shot the machine cannot see. Bun + Hono +
 React SPA, in Docker on a VPS, public behind Project Hub's Caddy.
 
 **It does not talk to the machine.** Not today and not by accident later — see *The boundary*
-below, which is the part of this document that is a rule rather than a description.
+below, which is the part of this document that is a rule rather than a description. The machine's
+**page** talks to it, with a device token, for the recipe library and shot upload — one way, and
+argued in `docs/06-roadmap.md`.
 
 > **Built and running against real data.** Five genuine exports go in and come back out byte for
 > byte; the parser and metrics carry 30 tests; the full compose stack has been driven end to end
@@ -73,6 +75,35 @@ is not that system, any more than a downloads folder is.
 > exactly one shape it may take: **`app/` POSTing its finished buffer out to this server.** The
 > machine offers no endpoint and remembers nothing. A machine-side `GET /api/shots` is still the
 > line, and still needs its own argument in `docs/06-roadmap.md` before anyone writes it.
+
+### The panel calls in, with a device token
+
+The one integration the constraint above allows, now built, and widened to the recipe library by
+the argument in `docs/06-roadmap.md`. The direction is unchanged: **the machine's page calls the
+journal; the journal never calls the machine, and the firmware never calls anything.**
+
+- **Device tokens** are minted on Account → Devices: `pjt_` plus 32 random bytes, shown once,
+  stored as a sha256 (`device_tokens`), revoked by deleting the row. Each use stamps
+  `last_used_at`.
+- **A token opens exactly these:** `GET/POST /api/recipes`, `PUT/DELETE /api/recipes/:id`, and
+  `POST /api/shots`. They are mounted above `requireSession` behind `requireSessionOrToken`, so
+  the journal's own pages keep working on the cookie. Everything else — the archive, shot edits,
+  coffees, the account, minting tokens — is cookie-only. That scope is the point: the machine
+  serves its copy of the token to anyone on its Wi-Fi.
+- **A request presenting `Authorization` is judged on it alone** and never falls back to the
+  cookie, so "is this token revoked?" cannot depend on which browser asked.
+- **CORS** is allowed on those routes only, for the origins in **`MACHINE_ORIGINS`** (the names
+  the panel is opened by — `http://philcoino-s3.local`, its IP, `http://localhost:5173` for
+  `./pc dev`), and **never with credentials**. Empty allows none. Read at startup and validated,
+  like `MACHINE_URL`.
+- **Mixed content does not bite in this direction**: the panel is an `http://` LAN page calling
+  an `https://` public one, which browsers allow. The reverse — the case argued against above —
+  is still blocked, and still unwanted.
+- `PUT /api/recipes/:id` exists for the panel's editor: identity is the content hash, so an edit
+  used to be an import plus a delete. Shots keep their own `recipe_snapshot`, so replacing a row
+  rewrites no history. Content another row already holds is a 409.
+
+`server/test/tokens.test.ts` pins each of these.
 
 ### The wire format still has three implementations
 

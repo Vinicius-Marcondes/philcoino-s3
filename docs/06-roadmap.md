@@ -946,6 +946,28 @@ thermocouple, profile sharing.
 > to the journal; the machine may not grow an endpoint the journal pulls from. The first adds no
 > store, no list and nothing that survives a reload, which is the same argument `save CSV` made.
 > The second is the line, and needs its own argument here before anyone writes it.
+>
+> **The panel links to the journal — and here is that argument.** The operator asked for the
+> journal to become the recipe library and for a finished shot to upload with one press. Both
+> are built as the **page calling out**, which keeps the direction above:
+>
+> - **Shot upload is the sanctioned shape, exactly.** `app/` POSTs the finished buffer — the same
+>   bytes `save CSV` writes — and keeps nothing. No store, no list, nothing that survives a reload.
+> - **The recipe library moves to the journal.** Recipes were never shot history; they are
+>   definitions, and the browser already kept them across reloads. Moving their home from
+>   `localStorage` to the journal gives the machine nothing new to remember. The browser keeps the
+>   last synced copy so a shot can still be pulled with the internet down.
+> - **The machine holds an address and a token for the journal**, which the M16 paragraph said it
+>   did not. That is a credential, like the Wi-Fi password, not history: `GET /api/journal` returns
+>   one URL and one string, and nothing about any shot. The firmware never uses them — it opens no
+>   connection to anything; it only hands them to the page.
+> - **The journal still never requests the machine.** Its server has no address for it beyond the
+>   header link, and no route the machine's page calls can reach back.
+>
+> What still crosses the line, unchanged: the machine keeping a shot, a machine endpoint that lists
+> past shots, `app/` persisting a shot across a reload, the firmware itself calling out, or the
+> journal calling in. The token is scoped by where the journal accepts it — recipes and shot
+> upload only — because the machine serves it to anyone on its Wi-Fi.
 
 > **Pressure sensing came off this list** once a transducer was actually on hand — see M8, and
 > **OTA came off it** once the machine was in daily use and the walk to the bench had become the
