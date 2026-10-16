@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "config_store.h"
+#include "journal_link_store.h"
 #include "cooldown.h"
 #include "esp_log.h"
 #include "json_api.h"
@@ -343,6 +344,33 @@ static esp_err_t post_recipe_prepare(httpd_req_t *req) {
     const machine_cmd_t cmd={.type=MACHINE_CMD_PREPARE,.target_g=(float)temp};
     return post_command(req,&cmd);
 }
+/* The journal link. Stored and handed over, never used: the firmware opens no
+ * connection to the journal. The page reads this and makes the calls itself.
+ * See journal_link.h and docs/06-roadmap.md. No auth, like every route here —
+ * anyone on the Wi-Fi can read the token, which is why the journal accepts it
+ * for recipes and shot upload only. */
+static esp_err_t get_journal(httpd_req_t *req)
+{
+    journal_link_t l;
+    journal_link_get(&l);
+    return send_json(req, json_journal_link(&l));
+}
+
+static esp_err_t put_journal(httpd_req_t *req)
+{
+    char body[384];
+    if (read_body(req, body, sizeof(body)) != ESP_OK) return ESP_FAIL;
+    journal_link_t l;
+    if (!json_journal_link_parse(body, &l))
+        return send_error(req, HTTPD_400_BAD_REQUEST, "url and token must both be strings, url at most 128 characters");
+    if (!journal_link_normalise(&l))
+        return send_error(req, HTTPD_400_BAD_REQUEST,
+                          "url must be http(s)://host[/path] and token pjt_ plus 43 characters, or both empty");
+    if (journal_link_save(&l) != ESP_OK)
+        return send_status(req, HTTP_503_BUSY, "could not save");
+    return send_json(req, json_journal_link(&l));
+}
+
 /* Recipes have their own bounded body allowance. The recipe is copied into the
  * machine's staging slot before this returns, so the request's memory is
  * released before any actuator can consume it -- machine_post_recipe() carries
@@ -650,6 +678,8 @@ static const httpd_uri_t k_routes[] = {
     { .uri = "/api/shot/recipe", .method = HTTP_GET, .handler = get_shot_recipe },
     { .uri = "/api/shot/recipe", .method = HTTP_POST, .handler = post_recipe_start },
     { .uri = "/api/recipe/prepare", .method = HTTP_POST, .handler = post_recipe_prepare },
+    { .uri = "/api/journal",         .method = HTTP_GET,   .handler = get_journal },
+    { .uri = "/api/journal",         .method = HTTP_PUT,   .handler = put_journal },
     { .uri = "/api/shot/start",      .method = HTTP_POST,  .handler = post_shot_start },
     { .uri = "/api/shot/stop",       .method = HTTP_POST,  .handler = post_shot_stop },
 #if CONFIG_PHILCOINO_FAULT_INJECT

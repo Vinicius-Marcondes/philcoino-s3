@@ -14,12 +14,20 @@ Read `docs/07-journal.md` for the design. This file is the rules.
 **`journal/` must never import from `app/src`, and must never call the machine's REST or
 WebSocket API.** It holds no credentials for it. Its one address for it is `MACHINE_URL`, written
 into the header as a **plain link the browser follows** to the machine's own UI — never fetched,
-proxied or embedded from here. Its only input is a file the operator uploads.
+proxied or embedded from here. Its inputs are files the operator uploads and the calls the
+machine's page makes in, below.
 
 Serving the machine's UI from the journal was asked for and turned down; `docs/07-journal.md`
 says why (mDNS does not reach the VPS, browsers block https→LAN http, and the alternative is a
 public proxy to a mains boiler). **A link is the ceiling.** Anything that makes the server or the
 page *request* the machine is the line, whatever it is called.
+
+**The machine's page may call IN, and that is the only traffic.** With a device token (Account →
+Devices) it reads and edits the recipe library and uploads finished shots — `requireSessionOrToken`
+on exactly those routes, CORS for `MACHINE_ORIGINS` only, never with credentials. The token is
+served by the machine to anyone on its Wi-Fi, so **do not widen what it opens**: a new route goes
+behind `requireSession` unless `docs/06-roadmap.md` argues otherwise first.
+`server/test/tokens.test.ts` checks both the scope and the CORS rules.
 
 That is not fastidiousness, it is what keeps two rules in the repo's root `AGENTS.md` intact:
 
@@ -29,10 +37,11 @@ reload."* None of those is here. The non-goal governs what **the machine** carri
 system the operator feeds by hand is not that system, and the machine still stores nothing, offers
 no list, and cannot be asked for a shot it has already pulled.
 
-> **The constraint that puts on the future.** Integration is planned, and there is exactly one
-> shape it may take: `app/` **POSTing** its finished buffer *out* to this server. The machine
-> offers no endpoint and remembers nothing. A machine-side `GET /api/shots` is still the line, and
-> still needs its own argument made in `docs/06-roadmap.md` before anyone writes it.
+> **The constraint that puts on the future.** Integration runs one way: `app/` calls *out* to
+> this server — POSTing its finished buffer, and (argued in `docs/06-roadmap.md`) reading and
+> editing the recipe library. The machine offers no endpoint for shots and remembers nothing. A
+> machine-side `GET /api/shots` is still the line, and still needs its own argument made in
+> `docs/06-roadmap.md` before anyone writes it.
 
 **"Do not add a fourth home for the wire format."** This project consumes the **CSV file format**,
 which is a different contract from the wire format. `docs/03-api.md` still has exactly three

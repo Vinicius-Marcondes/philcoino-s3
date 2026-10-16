@@ -26,6 +26,13 @@ target_include_directories(test_config PRIVATE ${STORE_DIR}/include)
 target_link_libraries(test_config PRIVATE m)
 add_test(NAME config COMMAND test_config)
 
+add_executable(test_journal_link
+    test_journal_link.c
+    ${STORE_DIR}/journal_link.c
+)
+target_include_directories(test_journal_link PRIVATE ${STORE_DIR}/include)
+add_test(NAME journal_link COMMAND test_journal_link)
+
 add_executable(test_boiler
     test_boiler.c
     ${HAL_DIR}/sim_model.c

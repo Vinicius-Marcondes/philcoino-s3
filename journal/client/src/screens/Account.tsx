@@ -8,6 +8,8 @@
 
 import { useEffect, useState } from "react";
 
+import type { DeviceToken } from "shared";
+
 import { api, ApiError } from "../api/client.js";
 import { Gate } from "../components/Gate.js";
 import { linkProps, navigate } from "../router.js";
@@ -91,6 +93,7 @@ export function Account() {
       <PageHeader title="Account" description="One password, one address for resets. Changing the password signs every other browser out." />
       <PasswordCard />
       <EmailCard />
+      <DevicesCard />
     </div>
   );
 }
@@ -188,6 +191,112 @@ function EmailCard() {
           {note !== null && (note.ok ? <span className="text-[13px] text-ok-ink">{note.text}</span> : <ErrorNote>{note.text}</ErrorNote>)}
         </div>
       </form>
+    </Card>
+  );
+}
+
+/** Tokens for the machine's panel. One lets the panel list, add, edit and
+ *  delete recipes and upload finished shots — nothing else here. The machine
+ *  serves it to anyone on its Wi-Fi, so revoke it here if that ever matters. */
+function DevicesCard() {
+  const [tokens, setTokens] = useState<DeviceToken[]>([]);
+  const [name, setName] = useState("Philcoino");
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = () =>
+    api.tokens
+      .list()
+      .then((r) => setTokens(r.tokens))
+      .catch((e: unknown) => setNote({ ok: false, text: reason(e) }));
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const when = (iso: string | null) => (iso === null ? "never" : new Date(iso).toLocaleString());
+
+  return (
+    <Card heading="Devices">
+      <div className="flex flex-col gap-4 p-5">
+        <p className="text-[13px] text-dim">
+          A token for the machine: paste it in the panel under Settings → Journal. It reads and edits recipes and uploads
+          shots, and opens nothing else.
+        </p>
+        <form
+          className="flex items-end gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setBusy(true);
+            setNote(null);
+            api.tokens
+              .create(name.trim())
+              .then((r) => {
+                setFresh(r.token);
+                return load();
+              })
+              .catch((e: unknown) => setNote({ ok: false, text: reason(e) }))
+              .finally(() => setBusy(false));
+          }}
+        >
+          <Field label="Name" className="flex-1">
+            <input value={name} maxLength={64} onChange={(e) => setName(e.target.value)} className={`${INPUT} h-10`} />
+          </Field>
+          <Button type="submit" kind="accent" disabled={busy || name.trim() === ""}>
+            Generate
+          </Button>
+        </form>
+        {fresh !== null && (
+          <div className="flex flex-col gap-2 rounded-lg border border-line bg-sunken p-3">
+            <span className="label">Copy it now — it is not shown again</span>
+            <code className="break-all font-mono text-[13px] text-text">{fresh}</code>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() =>
+                  void navigator.clipboard
+                    .writeText(fresh)
+                    .then(() => setNote({ ok: true, text: "Copied." }))
+                    .catch(() => setNote({ ok: false, text: "Copy failed — select it by hand." }))
+                }
+              >
+                Copy
+              </Button>
+              <Button size="sm" kind="ghost" onClick={() => setFresh(null)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        )}
+        {tokens.length > 0 && (
+          <ul className="flex flex-col divide-y divide-line rounded-lg border border-line">
+            {tokens.map((t) => (
+              <li key={t.id} className="flex items-center gap-3 px-3 py-2.5">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm text-text">{t.name}</span>
+                  <span className="font-mono text-[12px] text-dim">
+                    created {when(t.created_at)} · last used {when(t.last_used_at)}
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  kind="danger"
+                  onClick={() => {
+                    if (!confirm(`Revoke "${t.name}"? The machine stops reaching the journal until it gets a new one.`)) return;
+                    api.tokens
+                      .revoke(t.id)
+                      .then(load)
+                      .catch((e: unknown) => setNote({ ok: false, text: reason(e) }));
+                  }}
+                >
+                  Revoke
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {note !== null && (note.ok ? <span className="text-[13px] text-ok-ink">{note.text}</span> : <ErrorNote>{note.text}</ErrorNote>)}
+      </div>
     </Card>
   );
 }

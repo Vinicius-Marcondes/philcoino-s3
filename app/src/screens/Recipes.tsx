@@ -40,6 +40,10 @@ export function Recipes() {
     return ()=>clearTimeout(id);
   },[draft]);
   const act=(fn:()=>void)=>{try{fn();setMessage("");}catch(e){setMessage(e instanceof Error?e.message:"Recipe failed");}};
+  /* The same, for the store's journal-backed actions, which are async in both
+   * modes so this screen does not have to know which one it is in. */
+  const run=(fn:()=>Promise<unknown>)=>{setMessage("");void fn().catch(e=>setMessage(e instanceof Error?e.message:"Recipe failed"));};
+  const journalMode=library.source==="journal", ro=journalMode&&library.readOnly;
   const update=(patch:Partial<Recipe>)=>setDraft(r=>r?{...r,...patch}:r);
   const step=(i:number,patch:Partial<RecipeStep>)=>{if(draft)update({steps:draft.steps.map((s,n)=>n===i?{...s,...patch}:s)});};
   const move=(i:number,d:number)=>{
@@ -52,28 +56,34 @@ export function Recipes() {
     <Header title="Recipes" />
     <ErrorBanner />
     <Body>
-    <Hint>Saved in this browser only. Clearing site data removes them — export to keep a backup, or to file them in the journal.</Hint>
+    <Hint>{journalMode
+      ? <>Saved in the journal{library.syncing?" — syncing…":""}. This browser keeps the last synced copy so a shot can be pulled offline.</>
+      : <>Saved in this browser only. Clearing site data removes them — export to keep a backup, or link the journal under Settings → Journal.</>}</Hint>
+    {journalMode&&!ro&&library.unsynced>0&&<div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5">
+      <p className="min-w-0 flex-1 text-sm text-text">{library.unsynced} recipe{library.unsynced>1?"s":""} saved in this browser {library.unsynced>1?"are":"is"} not in the journal.</p>
+      <button className={button} onClick={()=>run(async()=>setMessage(`Uploaded ${await library.uploadBrowserRecipes()} recipes to the journal`))}><I.Upload size={14}/>Upload to journal</button>
+    </div>}
     {(message || library.error)&&<p role="alert" className="rounded-xl bg-hot/10 px-3.5 py-2.5 text-sm text-hot-ink">{message || library.error}</p>}
     {library.blocked&&<button className={button} onClick={()=>{if(confirm("Discard the unreadable recipe data stored in this browser? This cannot be undone."))library.discard();}}>Discard stored recipes</button>}
     <div className="flex flex-wrap gap-2">
-      <button className={primary} onClick={()=>setDraft(newRecipe())}><I.Plus size={14}/>New recipe</button>
+      <button className={primary} disabled={ro} onClick={()=>setDraft(newRecipe())}><I.Plus size={14}/>New recipe</button>
       <button className={button} onClick={()=>act(()=>downloadRecipes(library.recipes))}><I.Download size={14}/>Export library</button>
-      <label className={`${button} cursor-pointer`}><I.Upload size={14}/>Import<input className="hidden" type="file" accept=".json,application/json" multiple onChange={e=>{
+      <label className={`${button} cursor-pointer ${ro?"pointer-events-none opacity-40":""}`}><I.Upload size={14}/>Import<input className="hidden" type="file" accept=".json,application/json" multiple disabled={ro} onChange={e=>{
         const files=Array.from(e.target.files??[]);e.target.value="";
-        void (async()=>{try{let added=0;for(const file of files){if(file.size>1048576)throw new Error("File exceeds 1 MB");added+=library.importFile(await file.text());}setMessage(`Imported ${added} recipes`);}catch(err){setMessage(String(err));}})();
+        void (async()=>{try{let added=0;for(const file of files){if(file.size>1048576)throw new Error("File exceeds 1 MB");added+=await library.importFile(await file.text());}setMessage(`Imported ${added} recipes`);}catch(err){setMessage(err instanceof Error?err.message:String(err));}})();
       }}/></label>
     </div>
     {library.recipes.length===0&&!draft&&<p className="rounded-2xl border border-dashed border-line-strong px-4 py-8 text-center text-sm text-dim">No recipes yet. Start one, or import a file exported from here or from the journal.</p>}
     {library.recipes.map(r=><section key={r.id} className={`flex flex-col gap-3 rounded-2xl border bg-card p-4 shadow-raised ${r.id===selected?"border-accent":"border-line"}`}>
       <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><div className="truncate text-base font-semibold">{r.name}</div><p className="mt-0.5 font-mono text-xs text-dim">{r.brew_c} °C · {r.target_g} g · {r.steps.length} steps</p></div>{r.id===selected&&<Chip>on Live</Chip>}</div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <button className={button} onClick={()=>setDraft(structuredClone(r))}>Edit</button>
-        <button className={button} onClick={()=>setDraft({...structuredClone(r),id:recipeId(),name:r.name.slice(0,40)+" copy"})}>Duplicate</button>
+        <button className={button} disabled={ro} onClick={()=>setDraft(structuredClone(r))}>Edit</button>
+        <button className={button} disabled={ro} onClick={()=>setDraft({...structuredClone(r),id:recipeId(),name:r.name.slice(0,40)+" copy"})}>Duplicate</button>
         <button className={button} onClick={()=>act(()=>downloadRecipes(r))}>Export</button>
-        <button className={button} onClick={()=>{if(confirm(`Delete “${r.name}” from this browser?`))library.remove(r.id);}}>Delete</button>
+        <button className={button} disabled={ro} onClick={()=>{if(confirm(`Delete “${r.name}” from ${journalMode?"the journal":"this browser"}?`))run(()=>library.remove(r.id));}}>Delete</button>
       </div>
     </section>)}
-    {draft&&<form className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-4 shadow-raised" onSubmit={e=>{e.preventDefault();act(()=>{if(library.save(parseRecipe(withContractVersion(draft))))setDraft(null);});}}>
+    {draft&&<form className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-4 shadow-raised" onSubmit={e=>{e.preventDefault();run(async()=>{if(await library.save(parseRecipe(withContractVersion(draft))))setDraft(null);});}}>
       <h2 className="label">Recipe editor</h2>
       {shown&&<RecipeChart recipe={shown}/>}
       {invalid&&<p className="text-xs text-hot-ink">Graph paused: {invalid}</p>}
@@ -99,7 +109,7 @@ export function Recipes() {
         </details>
       </fieldset>)}
       <button type="button" className={`${button} border-dashed`} disabled={draft.steps.length>=16} onClick={()=>update({steps:[...draft.steps,newStep()]})}><I.Plus size={14}/>Add step</button>
-      <div className="flex flex-wrap gap-2"><button type="submit" className={primary}>Save recipe</button><button type="button" className={button} onClick={()=>act(()=>downloadRecipes(withContractVersion(draft)))}>Export draft</button><button type="button" className={button} onClick={()=>setDraft(null)}>Close editor</button></div>
+      <div className="flex flex-wrap gap-2"><button type="submit" className={primary} disabled={ro}>Save recipe</button><button type="button" className={button} onClick={()=>act(()=>downloadRecipes(withContractVersion(draft)))}>Export draft</button><button type="button" className={button} onClick={()=>setDraft(null)}>Close editor</button></div>
     </form>}
     </Body>
   </Screen>;

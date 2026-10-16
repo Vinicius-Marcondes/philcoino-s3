@@ -43,6 +43,13 @@
       "when": 1791038916745,
       "tag": "0005_account",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792185682578,
+      "tag": "0006_device_tokens",
+      "breakpoints": true
     }
   ]
 }

@@ -222,6 +222,9 @@ export const useMachine = create<MachineState>((set, get) => {
         .then((t) => set((s) => ({ telemetry: s.telemetry ?? t })))
         .catch(() => undefined);
       get().refreshConfig().catch(() => undefined);   /* quiet: see above */
+      /* The journal link, and with it where recipes come from. Quiet too: the
+       * recipe store keeps its last source if the machine does not answer. */
+      void useRecipes.getState().loadLink(host);
 
       /* And what is flashed. Quiet like the config fetch, and for a stronger
        * reason: a machine running firmware older than /api/ota is not broken,

@@ -1,4 +1,4 @@
-import type { Recipe, RecipeEntry } from "shared";
+import type { DeviceToken, Recipe, RecipeEntry } from "shared";
 /* Typed fetch wrappers.
  *
  * Same origin in production — Hono serves this bundle — and proxied to the same
@@ -69,6 +69,11 @@ export const api = {
     upload: (text:string) => req<{imported:number;duplicates:number}>("/recipes",{method:"POST",body:text}),
     save: (recipe:Recipe) => req<{imported:number;duplicates:number}>("/recipes",{method:"POST",body:JSON.stringify(recipe)}),
     remove: (id:string) => req<{ok:true}>(`/recipes/${id}`,{method:"DELETE"}),
+  },
+  tokens: {
+    list: () => req<{ tokens: DeviceToken[] }>("/tokens"),
+    create: (name: string) => req<{ id: string; token: string }>("/tokens", { method: "POST", body: JSON.stringify({ name }) }),
+    revoke: (id: string) => req<{ ok: true }>(`/tokens/${id}`, { method: "DELETE" }),
   },
   session: {
     check: () => req<{ ok: true }>("/session"),

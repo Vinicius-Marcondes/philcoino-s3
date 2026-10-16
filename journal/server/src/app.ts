@@ -9,13 +9,16 @@
 
 import { Hono } from "hono";
 import { logger } from "hono/logger";
+import { cors } from "hono/cors";
 import { serveStatic } from "hono/bun";
 
-import { login, logout, requireSession } from "./auth.js";
+import { login, logout, requireSession, requireSessionOrToken } from "./auth.js";
 import { recipeRoutes } from "./routes/recipes.js";
 import { accountRoutes, passwordRoutes } from "./routes/password.js";
 import { limiter, rateLimit } from "./ratelimit.js";
-import { shotRoutes, compareRoute } from "./routes/shots.js";
+import { shotRoutes, compareRoute, uploadShots } from "./routes/shots.js";
+import { tokenRoutes } from "./routes/tokens.js";
+import { machineOrigins } from "./tokens.js";
 import { coffeeRoutes } from "./routes/coffees.js";
 import { dashboardRoutes } from "./routes/dashboard.js";
 import { JOURNAL_VERSION } from "./version.js";
@@ -25,6 +28,7 @@ import { basePath, injectBase, machineUrl, stripRequestBase } from "./spa.js";
  * server here rather than on the first page load. */
 export const BASE = basePath();
 const MACHINE = machineUrl();
+const MACHINE_ORIGINS = machineOrigins();
 
 export const app = new Hono();
 /* Not under `bun test`, where the auth suite drives the whole app and would
@@ -56,6 +60,33 @@ api.delete("/session", (c) => {
 /* The reset flow, for someone who by definition cannot sign in. */
 api.route("/password", passwordRoutes());
 
+/* What the machine's panel may call, with a device token, cross-origin from
+ * its own page. EXACTLY these: the recipe library and shot upload. Nothing
+ * here lists the archive, edits a shot or reaches the account, so a token —
+ * which the machine serves to anyone on its Wi-Fi — is worth that and no more.
+ *
+ * CORS allows only MACHINE_ORIGINS and never credentials: the session cookie
+ * must not ride a cross-origin request, or any listed origin could act as the
+ * signed-in operator. Registered above requireSession, so these handlers
+ * answer before it runs; the cookie still works here through
+ * requireSessionOrToken, which is how the journal's own Recipes page keeps
+ * working unchanged. */
+const machineCors = cors({
+  origin: MACHINE_ORIGINS,
+  allowMethods: ["GET", "POST", "PUT", "DELETE"],
+  allowHeaders: ["Authorization", "Content-Type"],
+  credentials: false,
+  maxAge: 600,
+});
+api.use("/recipes", machineCors);
+api.use("/recipes/*", machineCors);
+api.on(["POST", "OPTIONS"], "/shots", machineCors);
+const recipeAccess = new Hono();
+recipeAccess.use("*", requireSessionOrToken);
+recipeAccess.route("/", recipeRoutes);
+api.route("/recipes", recipeAccess);
+api.post("/shots", requireSessionOrToken, uploadShots);
+
 /* Everything past this line needs the cookie. */
 api.use("*", requireSession);
 
@@ -64,7 +95,7 @@ api.route("/account", accountRoutes);
 api.route("/shots", shotRoutes);
 api.route("/compare", compareRoute);
 api.route("/coffees", coffeeRoutes);
-api.route("/recipes", recipeRoutes);
+api.route("/tokens", tokenRoutes);
 api.route("/dashboard", dashboardRoutes);
 
 app.route("/api", api);

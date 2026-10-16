@@ -54,6 +54,10 @@ process.env["DATABASE_URL"] = url.toString();
  * has no business with, and one that depends on it is not reproducible. */
 process.env["SESSION_SECRET"] = "journal-test-suite-session-secret";
 
+/* Fixed for the same reason: tokens.test.ts asserts which origins CORS lets
+ * in, and that must not depend on what a developer's .env happens to list. */
+process.env["MACHINE_ORIGINS"] = "http://philcoino-s3.local";
+
 /* CREATE DATABASE cannot run inside a transaction and has no IF NOT EXISTS, so
  * it is asked for only when absent, from the maintenance database. */
 const admin = new URL(url);

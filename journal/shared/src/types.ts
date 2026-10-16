@@ -167,3 +167,6 @@ export interface DashboardResponse {
 }
 
 export interface RecipeEntry { id:string; content_hash:string; recipe:Recipe; shot_count:number; }
+/** A device token as the account page lists it. The secret is never in here:
+ *  it exists only in the one POST /api/tokens response that created it. */
+export interface DeviceToken { id: string; name: string; created_at: string; last_used_at: string | null; }

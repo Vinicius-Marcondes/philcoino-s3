@@ -787,6 +787,16 @@ No reading means no closed loop: the pump falls straight back to the phase's ope
 percentage and the shot carries on. Telemetry reports `pressure_bar: null`, no banner, no
 interlock. The machine spent every milestone before M8 in exactly that condition.
 
+What counts as "no reading" needed care, because the reading legitimately dips **below** its
+own zero. Filling an empty line, each pump stroke swings the transducer by hundreds of mV, and
+the troughs reached 148 mV against a 229 mV rest: under the old 150 mV plausibility floor. Each
+trough dropped the loop to open loop for one 10 ms tick, which is harmless. But a recipe shot
+latched each one as `sensor_lost`, which ended every recipe 250 ms in. The floor is now 50 mV,
+well under the ripple and still above the ~0 mV of a disconnected sensor. A recipe ends only on
+`PRESSURE_LOST_TICKS` (5 = 50 ms) of consecutive implausible samples: an unplugged sensor stays
+bad, while a trough lasts one sample. Both live in `pressure_decode.h`. Upstream has no
+plausibility check at all, so this is ours.
+
 ### Over-pressure: taper first, latch second
 
 | Layer | Where | Behaviour |

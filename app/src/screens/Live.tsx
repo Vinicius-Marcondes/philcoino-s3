@@ -18,7 +18,8 @@ import { RecipeSelector } from "../components/RecipeSelector";
 import { ShotChart } from "../components/ShotChart";
 import { cx } from "../cx";
 import { formatClock, formatDecimal, formatDuration } from "../format";
-import { downloadShotCsv } from "../shotCsv";
+import { journal, linked } from "../api/journal";
+import { buildShotCsv, downloadShotCsv, shotFilename } from "../shotCsv";
 import { hasCompletedShot, subscribeChart, useChartPrefs } from "../store/chart";
 import { useMachine } from "../store/machine";
 import { useRecipes } from "../store/recipes";
@@ -205,6 +206,13 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
    * every call and spin forever. This is the only thing in the overlay that
    * re-renders on a chart event, and it does so twice a shot. */
   const finished = useSyncExternalStore(subscribeChart, hasCompletedShot);
+  const link = useRecipes((x) => x.link);
+  const [upload, setUpload] = useState<{ state: "busy" | "done" | "dupe" | "error"; text?: string } | null>(null);
+  /* Cleared when the buffer stops holding a finished shot — the next start
+   * edge — so a new shot's button does not report the last one's "uploaded". */
+  useEffect(() => {
+    if (!finished) setUpload(null);
+  }, [finished]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -292,8 +300,53 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
     </button>
   ) : null;
 
+  /* The same bytes save CSV writes, sent through the same ingest path as a file
+     dropped on the journal — so an upload and a download cannot disagree, and
+     pressing it twice reports the duplicate the journal's sha256 finds. It
+     keeps nothing: like the download, the file outlives the page by leaving.
+     Shaped and placed like save CSV, for the same reasons. */
+  const mine = upload;
+  const uploadButton = finished && linked(link) ? (
+    <button
+      type="button"
+      disabled={mine?.state === "busy"}
+      title={mine?.state === "error" ? mine.text : undefined}
+      onClick={() => {
+        /* Named at the press, exactly as the download is: shotFilename() reads
+         * the clock, and the file name is the journal's only record of when. */
+        setUpload({ state: "busy" });
+        journal
+          .uploadShot(link, buildShotCsv(), shotFilename())
+          .then((r) => {
+            const row = r.results[0];
+            if (row?.outcome === "error") setUpload({ state: "error", text: row.message ?? "the journal could not read it" });
+            else setUpload({ state: row?.outcome === "duplicate" ? "dupe" : "done" });
+          })
+          .catch((e: unknown) => setUpload({ state: "error", text: e instanceof Error ? e.message : "upload failed" }));
+      }}
+      className={cx(
+        "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[10px] border bg-card px-3 py-1.5 text-[13px] font-medium disabled:opacity-60",
+        mine?.state === "error" ? "border-hot text-hot-ink" : "border-line-strong text-text",
+      )}
+    >
+      <I.Upload size={13} />
+      {mine === null
+        ? "Upload shot"
+        : mine.state === "busy"
+          ? "Uploading…"
+          : mine.state === "done"
+            ? "Uploaded"
+            : mine.state === "dupe"
+              ? "Already in journal"
+              : "Retry upload"}
+    </button>
+  ) : null;
+
   const status = active ? (
     <ExpandedStatus stacked={side} />
+  ) : mine?.state === "error" ? (
+    /* A phone has no hover, so the reason cannot live only in a tooltip. */
+    <span className="text-[13px] text-hot-ink">Upload failed: {mine.text}</span>
   ) : (
     <span className="text-[13px] text-dim">
       {canStart ? "Ready" : "Switch to brew to pull a shot"}
@@ -315,6 +368,7 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
           {/* min-w-0 is what lets the status line yield instead of pushing the
               buttons off the right edge once there are two of them. */}
           <div className="min-w-0 flex-1 truncate">{status}</div>
+          {uploadButton}
           {saveButton}
           {closeButton}
         </div>
@@ -357,6 +411,7 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
           {closeButton}
           {status}
           {saveButton}
+          {uploadButton}
           {/* Pushes the control to the bottom of the column, where a thumb
               holding a phone sideways already is — and keeps `save CSV` up at
               the top, clear of it. */}

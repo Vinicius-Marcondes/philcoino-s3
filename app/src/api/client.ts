@@ -10,6 +10,7 @@ import type {
   RecipeExecutionResponse,
   Config,
   CooldownResponse,
+  JournalLink,
   OtaStatus,
   PumpCalResult,
   SelectableMode,
@@ -107,6 +108,12 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
+
+  /** Where the journal is and the device token for it. The machine only keeps
+   *  these; api/journal.ts makes the calls. */
+  journalLink: (host: string) => request<JournalLink>(host, "/api/journal"),
+  setJournalLink: (host: string, link: JournalLink) =>
+    request<JournalLink>(host, "/api/journal", { method: "PUT", body: JSON.stringify(link) }),
 
   setMode: (host: string, mode: SelectableMode) =>
     post<{ ok: boolean }>(host, "/api/mode", { mode }),

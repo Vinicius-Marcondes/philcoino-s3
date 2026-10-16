@@ -29,6 +29,7 @@ import { eq, isNull, sql } from "drizzle-orm";
 import { db } from "./db.js";
 import { account, passwordResets } from "./schema.js";
 import { basePath } from "./spa.js";
+import { verifyDeviceToken } from "./tokens.js";
 
 const COOKIE = "journal_session";
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
@@ -156,11 +157,32 @@ export function logout(c: Context): void {
   deleteCookie(c, COOKIE, { path: COOKIE_PATH });
 }
 
-/** Gate everything except the routes that must answer signed out. */
-export const requireSession = createMiddleware(async (c, next) => {
+async function hasSession(c: Context): Promise<boolean> {
   const v = await getSignedCookie(c, secret(), COOKIE);
   const epoch = await currentEpoch();
-  if (typeof v !== "string" || epoch === undefined || v !== `v1.${epoch}`) {
+  return typeof v === "string" && epoch !== undefined && v === `v1.${epoch}`;
+}
+
+/** Gate everything except the routes that must answer signed out. */
+export const requireSession = createMiddleware(async (c, next) => {
+  if (!(await hasSession(c))) return c.json({ error: "not signed in" }, 401);
+  await next();
+});
+
+/** The cookie, or a device token — for the few routes the machine's panel
+ *  calls (see app.ts for exactly which).
+ *
+ *  A request that PRESENTS an Authorization header is judged on it alone and
+ *  never falls back to the cookie. Cross-origin calls carry no cookie anyway
+ *  (CORS allows no credentials), but a same-origin request with a bad token and
+ *  a good cookie passing would make "is this token revoked?" depend on which
+ *  browser asked. */
+export const requireSessionOrToken = createMiddleware(async (c, next) => {
+  const header = c.req.header("authorization");
+  if (header !== undefined) {
+    const m = /^Bearer\s+(\S+)$/i.exec(header);
+    if (!m || !(await verifyDeviceToken(m[1]!))) return c.json({ error: "invalid token" }, 401);
+  } else if (!(await hasSession(c))) {
     return c.json({ error: "not signed in" }, 401);
   }
   await next();

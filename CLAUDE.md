@@ -170,10 +170,13 @@ list; nothing in it may ever end up in the SPIFFS image. `./pc journal <sub>` fo
 `bun` and `docker compose` commands as a convenience — a launcher, not a wiring-together, and
 `scripts/build-web.sh` must never learn it exists. It reads the CSVs
 `app/` writes and **never talks to the machine** — no import from `app/src`, no call to the REST
-API or the WebSocket. `docs/07-journal.md` makes the argument for why that keeps the "no shot
-history" non-goal intact; `journal/AGENTS.md` carries the rules. If you are working on the
-firmware or the client, that directory is not your concern and changing it is not part of your
-change.
+API or the WebSocket. **The traffic runs one way: the machine's page calls the journal**, with a
+device token the machine stores and hands to the page (`GET /api/journal`), for the recipe library
+and shot upload only. The firmware itself never opens a connection to anything, and the journal
+server never requests the machine. `docs/07-journal.md` makes the argument for why that keeps the
+"no shot history" non-goal intact, and `docs/06-roadmap.md` the one for moving recipes there;
+`journal/AGENTS.md` carries the rules. Outside that link, if you are working on the firmware or the
+client, that directory is not your concern and changing it is not part of your change.
 
 ## Git
 
