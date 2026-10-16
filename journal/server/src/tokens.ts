@@ -63,9 +63,17 @@ export async function revokeDeviceToken(id: string): Promise<boolean> {
 /* The origins allowed to call the token routes cross-origin: the machine's own
  * page, by every name it is reached under. Read once at startup, like
  * MACHINE_URL, so a malformed value stops the server rather than the first
- * call. Empty means no cross-origin access at all, which is the safe default
- * for a journal nobody has linked a machine to. */
-export function machineOrigins(raw = process.env["MACHINE_ORIGINS"]): string[] {
+ * call.
+ *
+ * MACHINE_URL's origin is always included (unless it is `off`). It is already
+ * the journal's one address for the machine — the header link — so it is by
+ * definition a name the panel is opened under, and it means a host that
+ * passes only the variables its own config names still works. That bit on
+ * Project Hub: MACHINE_ORIGINS was stored there but the app service's config
+ * did not reference it, so the container started with none and the browser
+ * refused every call from the panel while the token itself was valid.
+ * MACHINE_ORIGINS adds the other names, an IP or localhost for `./pc dev`. */
+export function machineOrigins(raw = process.env["MACHINE_ORIGINS"], machine = ""): string[] {
   const list = (raw ?? "")
     .split(",")
     .map((s) => s.trim().replace(/\/+$/, ""))
@@ -75,5 +83,6 @@ export function machineOrigins(raw = process.env["MACHINE_ORIGINS"]): string[] {
       throw new Error(`MACHINE_ORIGINS entries must look like http://philcoino-s3.local, got ${JSON.stringify(o)}`);
     }
   }
+  if (machine !== "" && !list.includes(machine)) list.unshift(machine);
   return list;
 }
