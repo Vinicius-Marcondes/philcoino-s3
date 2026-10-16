@@ -728,8 +728,8 @@ JSON file import/export. The local
 library and selected id live under `philcoino.recipes`; clearing site data removes them.
 The recipe selector sits at the top of the normal Live screen, above the temperature card.
 The fault screen shows fault recovery only.
-Failed storage writes preserve the open editor and expose an export path. Live selects and
-prepares recipes; both existing START controls submit the saved recipe through the same store
+Failed storage writes preserve the open editor and expose an export path. Live selects recipes and
+prepares the selected one's temperature automatically whenever the machine is in brew; both existing START controls submit the saved recipe through the same store
 action. No browser timer drives execution. [10-recipes](10-recipes.md) defines the editor,
 file contract and limits. CSV snapshots come from the machine's immutable execution copy,
 not the browser library, and add step/flow-target columns without altering existing units.

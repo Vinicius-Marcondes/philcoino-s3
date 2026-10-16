@@ -10,10 +10,15 @@ The Recipes tab creates, duplicates, edits, reorders, imports, exports and delet
 The editor draws the recipe as a graph — target pressure and target pump flow against time,
 limits dotted, one band per step — redrawn as edits settle, and the journal draws the same graph
 on its library and on each shot's executed recipe. See "The recipe graph" below.
-Live selects one; Machine settings selects the existing fixed profile. Selecting a recipe while
-in brew mode prepares its temperature. When selected outside brew mode, use Prepare after
-entering brew. Starting always submits the complete saved recipe and applies its temperature.
-Unsaved edits never affect a running shot. Prepare neither enters brew nor starts the pump.
+Live selects one; Machine settings selects the existing fixed profile. Selecting a recipe prepares its
+temperature with no further step: in brew mode at once, and outside it the moment the machine
+enters brew. The page re-applies it because the firmware clears the override on every mode
+change, and it tries once per mode, recipe and temperature, so a refused request is not retried
+at telemetry rate. There is no Prepare button any more; Clear (or selecting Machine settings)
+drops the override. Starting always submits the complete saved recipe and applies its
+temperature. Unsaved edits never affect a running shot. Preparing neither enters brew nor starts
+the pump, and it only happens while a page is open: the machine itself still keeps no
+selection.
 
 A recipe has one brew temperature and target yield, and 1–16 steps. The first extraction step
 is an explicit zero-based index: everything before it is preinfusion. Each step controls
