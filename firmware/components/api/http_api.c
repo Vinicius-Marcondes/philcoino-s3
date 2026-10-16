@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "config_store.h"
+#include "cooldown.h"
 #include "esp_log.h"
 #include "json_api.h"
 #include "freertos/FreeRTOS.h"
@@ -456,8 +457,11 @@ static esp_err_t post_cooldown(httpd_req_t *req)
 
     philcoino_config_t c;
     config_store_get(&c);
-    const float target = c.brew_setpoint_c + 3.0f;   /* COOLDOWN_MARGIN_C */
-    if (s.brew_c <= target) {
+    /* The plain setpoint: the stop is a prediction now (machine/cooldown.h),
+     * so the target carries no margin. Starting one still does — see
+     * COOLDOWN_MIN_EXCESS_C. */
+    const float target = c.brew_setpoint_c;
+    if (s.brew_c <= target + COOLDOWN_MIN_EXCESS_C) {
         /* Not an error — there is simply nothing to do, and running the pump
          * anyway would waste water and cool below setpoint. */
         char out[160];
@@ -474,11 +478,13 @@ static esp_err_t post_cooldown(httpd_req_t *req)
         return send_status(req, HTTP_503_BUSY, "machine busy");
     }
 
-    char out[192];
+    char out[224];
     snprintf(out, sizeof(out),
              "{\"ok\":true,\"cooling\":true,\"brew_c\":%.2f,\"target_c\":%.2f,"
-             "\"pump_pct\":%u,\"max_s\":90}",
-             (double)s.brew_c, (double)target, (unsigned)c.extract_pct);
+             "\"lead_s\":%.1f,\"pump_pct\":%u,\"max_s\":%u}",
+             (double)s.brew_c, (double)target, (double)c.cooldown_lead_s,
+             (unsigned)config_resolve_pump_pct(&c, c.extract_pct),
+             (unsigned)(COOLDOWN_MAX_MS / 1000u));
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, out);
 }

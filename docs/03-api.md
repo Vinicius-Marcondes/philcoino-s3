@@ -93,6 +93,7 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
   "steam_fill_on_bar": 1.5,
   "steam_fill_dose_s": 1.5,
   "steam_fill_max_s": 60.0,
+  "cooldown_lead_s": 10.0,
   "steam_timeout_s": 900.0
 }
 ```
@@ -129,6 +130,7 @@ Full snapshot. Identical in shape to a telemetry frame — see [below](#telemetr
 | `steam_fill_on_bar` | Inject when the **settled** pressure is below this. **Must be measured, not copied.** It is a statement about saturation pressure at your steam setpoint: at 130 °C a sealed boiler sits near 1.7 bar, so Gaggiuino's 2.0 — which belongs to their ~155 °C setpoint — would inject into an idle machine. Read the pressure sealed at setpoint, then with the steam tap open, and set this between the two. Defaults to **1.5**, which leaves only ~0.2 bar under saturation at a 130 °C setpoint — a thin margin, and the first number to drop if injection ever fires on a sealed boiler. Capped at 10. |
 | `steam_fill_dose_s` | How long one injection runs. Each dose is followed by a fixed 2 s settle window, because the transducer sits between pump and boiler and reads pump *discharge* while the pump runs. Default **1.5**, range 0.2–5.0. |
 | `steam_fill_max_s` | Cumulative pump-on budget for one steam session, reset on leaving steam mode. Upstream has no such bound; this machine has **no water-level sensor**, so nothing else stops the pump emptying the tank into a boiler that is boiling it away. When spent, injection stops for the rest of the session — steaming continues, and this is **not** a fault. Default **60**, capped at 180. |
+| `cooldown_lead_s` | How far ahead, in seconds, [`POST /api/cooldown`](#post-apicooldown) predicts the brew probe. The flush stops once `brew_c + rate × cooldown_lead_s` reaches `brew_setpoint_c`, and the probe's own lag carries it the rest of the way. **Raise it if the probe undershoots setpoint after a cooldown; lower it if the flush stops while the boiler is still well above.** 0 stops exactly when the probe reads setpoint. Default **10**, clamped 0–30 — **not yet tuned on hardware.** |
 | `steam_timeout_s` | **Read-only, and not a config field at all** — it is the firmware's `SAFETY_STEAM_IDLE_MS`, the dwell in steam mode after which `steam_forgotten` latches. It rides on this payload so a client can *state* the limit instead of hard-coding it; a client that prints the figure itself will be wrong the next time the interlock is retimed. Writes are ignored, not clamped: `PATCH` has no key for it. |
 
 ### `PATCH /api/config`
@@ -272,22 +274,41 @@ except by moving water through the boiler.
 Explicitly requested, never automatic. The pump does not start on its own.
 
 ```json
-{ "ok": true, "cooling": true, "brew_c": 118.4, "target_c": 96.0, "pump_pct": 80, "max_s": 90 }
+{ "ok": true, "cooling": true, "brew_c": 118.4, "target_c": 93.0, "lead_s": 10.0, "pump_pct": 80, "max_s": 90 }
 ```
 
-Returns `cooling: false` and does nothing if the boiler is already at brew temperature — not an
+Returns `cooling: false` and does nothing if the boiler is within **3 °C** of brew setpoint — not an
 error, just nothing to do, and running the pump anyway would waste water and overshoot downward.
 `409` if a fault is latched or a cooldown is already running.
 
-While it runs, `mode` reports `cooldown` and the heater is forced off. It is bounded three ways:
+`target_c` is `brew_setpoint_c`; `pump_pct` is what will actually run (`extract_pct` after the
+pump floor and cap).
 
-| Bound | Value |
-| --- | --- |
-| Target | `brew_setpoint_c + 3 °C`, then back to `idle` |
-| Hard cap | **90 s** |
-| Stall abort | no 2 °C drop in **20 s** — a dry tank or a blocked line |
+While it runs, `mode` reports `cooldown` and the heater is forced off. It ends one of four ways:
 
-That last one is the M5 lesson: a cap alone is not a supervisor.
+| Ending | When | Then |
+| --- | --- | --- |
+| **Predicted** | `brew_c + rate × cooldown_lead_s ≤ brew_setpoint_c`, where `rate` is the smoothed cooling rate in °C/s. Armed after 2 s. | **`brew`** if it was started from `brew` or `steam` — the PID takes over and holds setpoint. `idle` if it was started from `idle`. |
+| Reached | `brew_c ≤ brew_setpoint_c` — the backstop, and the whole law when `cooldown_lead_s` is 0 | same as above |
+| Hard cap | **90 s** | `idle` |
+| Stall abort | no 2 °C drop in **20 s** — a dry tank or a blocked line | `idle` |
+
+**Why a prediction.** The brew probe trails the water, so when the pump stops it keeps falling
+by roughly *rate × lag*. Stopping when it reads setpoint lands well under it, and no fixed margin
+fixes that because the coast scales with the rate. See [05-control](05-control.md#cooldown).
+
+**Why it ends in `brew`.** Pressed from brew or steam, it was pressed in order to brew. An
+undershoot then costs a short reheat by the brew PID rather than a trip back to the mode switch.
+Pressed from `idle` it returns to `idle`, so a flush never leaves the heater holding a boiler
+nobody asked to heat — brew mode has no forgotten-machine timeout. The two failure endings go to
+`idle` as well: something is wrong with the water path, and the heater stays off.
+
+**The brew ceiling re-arms at the landing.** A cooldown holds the relaxed 140 °C brew-probe
+ceiling, which normally lasts until the boiler is under 95 °C. After a landing it re-arms as soon
+as the probe reaches `brew_setpoint_c` instead. Otherwise, with a setpoint of 95–100 °C, the PID
+would hold the boiler above 95 °C indefinitely and brew would run on the 140 °C ceiling.
+
+The stall abort is the M5 lesson: a cap alone is not a supervisor.
 
 **Expect a lot of water.** Cooling ~25 °C takes 100–200 ml on measured figures. That is inherent
 to a 100 ml single boiler.

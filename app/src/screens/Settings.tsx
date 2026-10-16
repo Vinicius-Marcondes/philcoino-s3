@@ -383,6 +383,13 @@ export function Settings() {
         <Card title="Temperature">
           <Field label="Brew setpoint" value={cfg?.brew_setpoint_c} onCommit={commit("brew_setpoint_c")} suffix="°C" />
           <Field label="Steam setpoint" value={cfg?.steam_setpoint_c} onCommit={commit("steam_setpoint_c")} suffix="°C" />
+          <Field
+            label="Cooldown lead"
+            hint="Cooling stops this far ahead of the setpoint, scaled by how fast the boiler is falling, and the probe coasts the rest. Raise it if a cooldown lands below the setpoint, lower it if it stops still hot."
+            value={cfg?.cooldown_lead_s}
+            onCommit={commit("cooldown_lead_s")}
+            suffix="s"
+          />
           <Sub title="Probe offsets">
             <Field
               label="Brew offset"

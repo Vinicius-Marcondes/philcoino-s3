@@ -198,6 +198,7 @@ char *json_config(const philcoino_config_t *c)
     cJSON_AddNumberToObject(root, "steam_fill_on_bar", round_to(c->steam_fill_on_bar, 2));
     cJSON_AddNumberToObject(root, "steam_fill_dose_s", round_to(c->steam_fill_dose_s, 2));
     cJSON_AddNumberToObject(root, "steam_fill_max_s",  round_to(c->steam_fill_max_s, 1));
+    cJSON_AddNumberToObject(root, "cooldown_lead_s",   round_to(c->cooldown_lead_s, 1));
 
     /* NOT a config field, and not writable: this is safety.h's compile-time
      * SAFETY_STEAM_IDLE_MS riding along on the payload the client already
@@ -284,6 +285,7 @@ esp_err_t json_apply_config_patch(const char *body, philcoino_config_t *cfg)
     patch_f(root,  "steam_fill_on_bar",      &cfg->steam_fill_on_bar);
     patch_f(root,  "steam_fill_dose_s",      &cfg->steam_fill_dose_s);
     patch_f(root,  "steam_fill_max_s",       &cfg->steam_fill_max_s);
+    patch_f(root,  "cooldown_lead_s",        &cfg->cooldown_lead_s);
     patch_i32(root, "scale_offset",    &cfg->scale_offset);
 
     cJSON_Delete(root);

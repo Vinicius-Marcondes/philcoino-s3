@@ -90,6 +90,10 @@
 #define PHILCOINO_STEAM_FILL_DOSE_MAX_S   5.0f
 #define PHILCOINO_STEAM_FILL_MAX_S        180.0f
 
+/* Cooldown lead. Past ~30 s the prediction would be extrapolating a cooling
+ * rate further than the flush itself usually lasts. */
+#define PHILCOINO_COOLDOWN_LEAD_MAX_S      30.0f
+
 typedef struct {
     float   brew_setpoint_c;
     float   steam_setpoint_c;
@@ -274,6 +278,12 @@ typedef struct {
     float   preinfusion_ramp_s;
     float   extract_ramp_s;
     uint8_t ramp_curve;            /* pressure_curve_t; see pressure_ramp.h */
+
+    /* How far ahead the cooldown predicts the brew probe, in seconds: the
+     * flush stops once probe + rate * lead reaches the brew setpoint, so the
+     * probe coasts the rest of the way. See machine/cooldown.h. 0 = stop
+     * exactly when the probe reads setpoint. Appended, per the banner above. */
+    float   cooldown_lead_s;
 } philcoino_config_t;
 
 /* Factory defaults.

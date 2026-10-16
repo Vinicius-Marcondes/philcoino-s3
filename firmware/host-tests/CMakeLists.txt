@@ -62,6 +62,14 @@ target_include_directories(test_steam_fill PRIVATE ${MACHINE_DIR}/include ${STOR
 target_link_libraries(test_steam_fill PRIVATE m)
 add_test(NAME steam_fill COMMAND test_steam_fill)
 
+add_executable(test_cooldown
+    test_cooldown.c
+    ${MACHINE_DIR}/cooldown.c
+)
+target_include_directories(test_cooldown PRIVATE ${MACHINE_DIR}/include)
+target_link_libraries(test_cooldown PRIVATE m)
+add_test(NAME cooldown COMMAND test_cooldown)
+
 add_executable(test_pid
     test_pid.c
     ${MACHINE_DIR}/temp_pid.c
