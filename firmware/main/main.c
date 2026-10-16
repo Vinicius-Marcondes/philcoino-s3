@@ -9,6 +9,7 @@
 
 #include "api.h"
 #include "config_store.h"
+#include "journal_link_store.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -34,6 +35,7 @@ void app_main(void)
 #endif
 
     ESP_ERROR_CHECK(config_store_init());
+    ESP_ERROR_CHECK(journal_link_init());
     ESP_ERROR_CHECK(phal_init());
     ESP_ERROR_CHECK(machine_start());
 

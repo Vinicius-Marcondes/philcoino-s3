@@ -713,6 +713,27 @@ start heating from idle. Recipe start atomically applies its own temperature. Pr
 remains after the shot to allow another; legacy start clears it. Off-temperature shots remain
 allowed and report `shot.temp_ok=false`.
 
+### `GET /api/journal`, `PUT /api/journal`
+
+```json
+{"url":"https://journal.example","token":"pjt_…"}
+```
+
+Where the shot journal is, and the device token minted for this machine on the journal's
+Account → Devices. **The firmware never uses either**: it opens no connection to anything. It
+stores the pair (NVS, its own keys, not the config blob) so every browser that opens the panel
+finds them, and the **page** calls the journal with them. See [06-roadmap](06-roadmap.md) for
+why the line sits there.
+
+- `PUT` takes both fields, both strings. Valid is **both empty** (unlinked) or **both set**: `url`
+  is `http(s)://host[:port][/path]`, at most 128 characters, no query or fragment, one trailing
+  slash stripped; `token` is `pjt_` plus 43 base64url characters, the shape the journal mints.
+  Half a link is a `400`. Returns the stored pair. It writes NVS, so the client sends it on
+  commit, not per keystroke.
+- **No authentication, like every route here, so anyone on the Wi-Fi can read the token.** That
+  is accepted because the journal scopes it: a token opens the recipe library and shot upload,
+  nothing else, and is revoked on the journal's Account page. Do not give it more there.
+
 `GET /api/shot/recipe` returns `{"sequence":1,"recipe":<recipe object>}` or `recipe:null`
 for legacy/no shot. Sequence increments for every accepted start and resets on reboot. This
 is only the current/most recent execution copy, replaced by the next start: no history list,

@@ -421,3 +421,37 @@ char *json_recipe(const recipe_t *r,uint32_t sequence) {
     }
     char *out=cJSON_PrintUnformatted(root); cJSON_Delete(root); return out;
 }
+
+/* ---- journal link -------------------------------------------------------- */
+
+char *json_journal_link(const journal_link_t *l)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) return NULL;
+    cJSON_AddStringToObject(root, "url", l->url);
+    cJSON_AddStringToObject(root, "token", l->token);
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return out;
+}
+
+static bool copy_bounded(const cJSON *v, char *out, size_t cap)
+{
+    if (!cJSON_IsString(v) || v->valuestring == NULL) return false;
+    const size_t n = strlen(v->valuestring);
+    if (n >= cap) return false;
+    memcpy(out, v->valuestring, n + 1);
+    return true;
+}
+
+bool json_journal_link_parse(const char *body, journal_link_t *out)
+{
+    cJSON *root = cJSON_Parse(body);
+    if (root == NULL) return false;
+    memset(out, 0, sizeof(*out));
+    const bool ok =
+        copy_bounded(cJSON_GetObjectItemCaseSensitive(root, "url"), out->url, sizeof(out->url)) &&
+        copy_bounded(cJSON_GetObjectItemCaseSensitive(root, "token"), out->token, sizeof(out->token));
+    cJSON_Delete(root);
+    return ok;
+}

@@ -403,3 +403,10 @@ export interface RecipeExecutionResponse {
   recipe: import("../recipes").Recipe | null;
 }
 export interface RecipePrepareRequest { brew_c: number; }
+
+/** GET /api/journal, and the PUT body. Both empty means not linked. The
+ *  firmware only stores these; the page makes the journal calls itself. */
+export interface JournalLink {
+  url: string;
+  token: string;
+}
