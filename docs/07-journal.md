@@ -92,10 +92,13 @@ journal; the journal never calls the machine, and the firmware never calls anyth
   serves its copy of the token to anyone on its Wi-Fi.
 - **A request presenting `Authorization` is judged on it alone** and never falls back to the
   cookie, so "is this token revoked?" cannot depend on which browser asked.
-- **CORS** is allowed on those routes only, for the origins in **`MACHINE_ORIGINS`** (the names
-  the panel is opened by — `http://philcoino-s3.local`, its IP, `http://localhost:5173` for
-  `./pc dev`), and **never with credentials**. Empty allows none. Read at startup and validated,
-  like `MACHINE_URL`.
+- **CORS** is allowed on those routes only, for **`MACHINE_URL`'s origin** (default
+  `http://philcoino-s3.local`; `off` drops it) plus any extra names in **`MACHINE_ORIGINS`** (its
+  IP, `http://localhost:5173` for `./pc dev`), and **never with credentials**. Read at startup and
+  validated. `MACHINE_URL` counts because it is already the journal's one address for the machine,
+  and because Project Hub passes the container only the variables its own config names: on 0.6.0,
+  `MACHINE_ORIGINS` was stored there but never referenced, so the journal allowed nobody and the
+  panel was refused while its token was valid.
 - **Mixed content does not bite in this direction**: the panel is an `http://` LAN page calling
   an `https://` public one, which browsers allow. The reverse — the case argued against above —
   is still blocked, and still unwanted.

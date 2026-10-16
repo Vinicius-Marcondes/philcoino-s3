@@ -28,7 +28,7 @@ import { basePath, injectBase, machineUrl, stripRequestBase } from "./spa.js";
  * server here rather than on the first page load. */
 export const BASE = basePath();
 const MACHINE = machineUrl();
-const MACHINE_ORIGINS = machineOrigins();
+const MACHINE_ORIGINS = machineOrigins(undefined, MACHINE);
 
 export const app = new Hono();
 /* Not under `bun test`, where the auth suite drives the whole app and would

@@ -156,6 +156,28 @@ describe("cors", () => {
     }
   });
 
+  test("MACHINE_URL's origin is allowed with no MACHINE_ORIGINS at all", async () => {
+    /* The Project Hub case: a host that passes only the variables its config
+     * names. A fresh app built with MACHINE_ORIGINS unset must still let the
+     * machine's own address in. */
+    const saved = process.env["MACHINE_ORIGINS"];
+    const savedUrl = process.env["MACHINE_URL"];
+    try {
+      delete process.env["MACHINE_ORIGINS"];
+      process.env["MACHINE_URL"] = "http://192.0.2.7";
+      const { app: fresh } = await import(`../src/app.js?fresh=${Date.now()}`);
+      const res = await fresh.request("/api/recipes", {
+        method: "OPTIONS",
+        headers: { origin: "http://192.0.2.7", "access-control-request-method": "GET", "x-forwarded-for": ip() },
+      });
+      expect(res.headers.get("access-control-allow-origin")).toBe("http://192.0.2.7");
+    } finally {
+      process.env["MACHINE_ORIGINS"] = saved;
+      process.env["MACHINE_URL"] = savedUrl;
+      if (savedUrl === undefined) delete process.env["MACHINE_URL"];
+    }
+  });
+
   test("any other origin is not allowed", async () => {
     const res = await preflight("/api/recipes", "https://evil.example");
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
@@ -172,6 +194,12 @@ describe("cors", () => {
       "http://192.168.100.50",
     ]);
     expect(machineOrigins("")).toEqual([]);
+    /* MACHINE_URL's origin comes first and is not duplicated. */
+    expect(machineOrigins("", "http://philcoino-s3.local")).toEqual(["http://philcoino-s3.local"]);
+    expect(machineOrigins("http://philcoino-s3.local,http://10.0.0.2", "http://philcoino-s3.local")).toEqual([
+      "http://philcoino-s3.local",
+      "http://10.0.0.2",
+    ]);
     expect(() => machineOrigins("philcoino-s3.local")).toThrow();
     expect(() => machineOrigins("http://x/path")).toThrow();
   });
