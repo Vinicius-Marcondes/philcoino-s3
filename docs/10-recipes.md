@@ -1,8 +1,19 @@
 # 10 — Recipes
 
-Recipes are browser-owned files describing a shot. The machine keeps a single execution copy
-in RAM; it has no recipe library and writes no recipe to NVS. Clearing browser site data removes
-the local library. Export files to retain it or import them into the journal's Postgres library.
+Recipes are files describing a shot. The machine keeps a single execution copy in RAM; it has no
+recipe library and writes no recipe to NVS. **Where the library lives depends on whether the
+machine is linked to the journal** (Settings → Journal, stored by `PUT /api/journal`):
+
+- **Linked: the journal is the source of truth.** The panel lists, creates, edits (`PUT`) and
+  deletes recipes there with the device token. It keeps the last synced copy under
+  `philcoino.recipes.journal` so a shot can still be pulled with the journal unreachable; that copy
+  is **read-only** until a sync succeeds, which a reconnect retries. Browser recipes the journal
+  lacks are offered for upload once, and are never overwritten by linking.
+- **Not linked: browser-owned, as before.** The library lives under `philcoino.recipes`; clearing
+  site data removes it. Export files to retain it, or link the journal.
+
+The two keys are separate on purpose: linking must not destroy browser recipes nobody has uploaded,
+and unlinking hands the browser library back untouched. The selection is kept per library.
 
 ## Editing and execution
 

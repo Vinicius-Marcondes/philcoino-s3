@@ -440,6 +440,13 @@ nothing — there is no store, no endpoint and no list, which is the whole argum
 does not cross the "no shot history" non-goal. That argument is made in full in
 [06-roadmap](06-roadmap.md), next to the non-goal that demanded it.
 
+**`upload shot`** sits beside it when the machine is linked to the journal. It sends the bytes
+`save CSV` writes, named at the press the same way, through the journal's ordinary ingest path, so
+a second press reports the duplicate rather than doubling the archive. It keeps nothing either:
+the file leaves, and the buffer is wiped on the next start edge as before. That is the one
+integration shape the roadmap always allowed — `app/` POSTing its finished buffer out. A failure
+is spelled out in the overlay's status line, since a phone has no hover.
+
 It is styled like `close` and deliberately **not** like `START/STOP`: it touches nothing on the
 machine, and a third button in that idiom invites exactly one wrong tap. It also materialises at
 the moment a shot ends, when a thumb may already be moving toward STOP — so in both layouts it
@@ -724,8 +731,11 @@ for the shot graph, and it brings no dependencies of its own.
 
 Recipes adds a fourth tab with an ordered step editor, a graph of the recipe above it
 (`components/RecipeChart.tsx` over `recipePreview.ts`, uPlot, the shot graph's palette), and
-JSON file import/export. The local
-library and selected id live under `philcoino.recipes`; clearing site data removes them.
+JSON file import/export. Unlinked, the library and selected id live under `philcoino.recipes`;
+linked to the journal, the journal holds the library and `philcoino.recipes.journal` the last
+synced, read-only-when-offline copy — see [10-recipes](10-recipes.md). Settings → Journal stores
+the link on the machine with an explicit Save rather than on blur, because the machine refuses
+half a link.
 The recipe selector sits at the top of the normal Live screen, above the temperature card.
 The fault screen shows fault recovery only.
 Failed storage writes preserve the open editor and expose an export path. Live selects recipes and

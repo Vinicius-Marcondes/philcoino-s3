@@ -50,6 +50,12 @@ change all three, in the same commit. There is no codegen.
 format, not the wire format, and it is forbidden from importing anything under `src/` or calling
 the machine at all. See `journal/AGENTS.md`.
 
+**This page may call the journal, and only in that direction.** `src/api/journal.ts` reads and
+writes the recipe library and uploads a finished shot, with the device token the machine stores
+(`GET /api/journal`). Its shapes are the journal's HTTP API written down there by hand — **not**
+`types.ts`, and not an import from `journal/`, which this bundle must never contain. Always
+`credentials: "omit"`. The firmware never calls out; the journal never calls in.
+
 ## The bundle stamps itself
 
 `src/version.ts` exports `APP_VERSION`, injected by `vite.config.ts` as a compile-time constant in

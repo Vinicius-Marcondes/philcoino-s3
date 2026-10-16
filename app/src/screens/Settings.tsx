@@ -6,6 +6,7 @@ import * as I from "../components/Icons";
 import { cx } from "../cx";
 import { formatDecimal, parseDecimal } from "../format";
 import { SERIES, useChartPrefs } from "../store/chart";
+import { useRecipes } from "../store/recipes";
 import { DEFAULT_HOST, useMachine } from "../store/machine";
 import { useTheme, type ThemePref } from "../theme";
 import { APP_VERSION } from "../version";
@@ -778,6 +779,8 @@ export function Settings() {
           <Field label="kd" value={cfg?.pid_steam_kd} onCommit={commit("pid_steam_kd")} />
         </Fold>
 
+        <JournalLinkFold host={host} />
+
         <Fold title="Connection" summary={host}>
           <p className="text-xs/[18px] text-dim">
             The machine serves this page, so the browser already knows the right host and this
@@ -805,6 +808,97 @@ export function Settings() {
         <Button label="Reload from machine" tone="plain" onClick={() => void refresh(true)} />
       </Body>
     </Screen>
+  );
+}
+
+/** The journal the panel reads recipes from and uploads shots to.
+ *
+ * Saved by a button, not on blur like every Field here: the machine refuses
+ * half a link, so committing the URL before the token is pasted would always
+ * fail. One PUT, one NVS write, both fields together. The firmware only keeps
+ * these — the page makes the journal calls (docs/06-roadmap.md). */
+function JournalLinkFold({ host }: { host: string }) {
+  const link = useRecipes((x) => x.link);
+  const source = useRecipes((x) => x.source);
+  const readOnly = useRecipes((x) => x.readOnly);
+  const syncing = useRecipes((x) => x.syncing);
+  const count = useRecipes((x) => x.recipes.length);
+  const error = useRecipes((x) => x.error);
+  const setLink = useRecipes((x) => x.setLink);
+  const sync = useRecipes((x) => x.sync);
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  /* Follow the machine's copy until the operator starts typing over it. */
+  useEffect(() => {
+    if (link) {
+      setUrl(link.url);
+      setToken(link.token);
+    }
+  }, [link]);
+
+  const save = (next: { url: string; token: string }) => {
+    setBusy(true);
+    setNote(null);
+    setLink(host, { url: next.url.trim(), token: next.token.trim() })
+      .then(() => setNote({ ok: true, text: next.url ? "Saved to the machine." : "Unlinked." }))
+      .catch((e: unknown) => setNote({ ok: false, text: e instanceof Error ? e.message : "Save failed" }))
+      .finally(() => setBusy(false));
+  };
+
+  const status =
+    source !== "journal"
+      ? "not linked"
+      : syncing
+        ? "syncing…"
+        : readOnly
+          ? "offline — cached copy"
+          : `${count} recipe${count === 1 ? "" : "s"}`;
+  const input =
+    "h-10 w-full rounded-[10px] border border-line bg-surface-2 px-2.5 font-mono text-[14px] outline-none focus:border-accent";
+
+  return (
+    <Fold title="Journal" summary={status}>
+      <p className="text-xs/[18px] text-dim">
+        Link the shot journal and it becomes the recipe library, and finished shots upload with one
+        press. Generate the token on the journal's Account → Devices. It is stored on the machine,
+        so every browser that opens this page uses it — and anyone on this Wi-Fi can read it, which
+        is why it opens only recipes and shot upload. Revoke it there.
+      </p>
+      <label className="flex flex-col gap-1.5 text-[15px]">
+        Journal URL
+        <input
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://journal.example"
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          className={input}
+        />
+      </label>
+      <label className="flex flex-col gap-1.5 text-[15px]">
+        Device token
+        <input
+          type="password"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          placeholder="pjt_…"
+          autoComplete="off"
+          spellCheck={false}
+          className={input}
+        />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Button label={busy ? "Saving…" : "Save"} onClick={() => save({ url, token })} disabled={busy || url.trim() === "" || token.trim() === ""} />
+        <Button label="Test" tone="plain" onClick={() => void sync()} disabled={busy || source !== "journal"} />
+        {source === "journal" && <Button label="Unlink" tone="plain" onClick={() => save({ url: "", token: "" })} disabled={busy} />}
+      </div>
+      {note !== null && <p className={cx("text-xs", note.ok ? "text-ok-ink" : "text-hot-ink")}>{note.text}</p>}
+      {source === "journal" && readOnly && !syncing && error !== null && <p className="text-xs text-hot-ink">{error}</p>}
+    </Fold>
   );
 }
 
