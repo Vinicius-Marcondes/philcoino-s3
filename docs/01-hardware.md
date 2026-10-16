@@ -366,10 +366,16 @@ consequences:
 
 - **Trim the zero from `Reading now` in the Settings card, never from a multimeter.** A
   meter-derived zero would be 21 mV wrong in exactly the direction that breaks the cancellation.
-- **The disconnection margin is thinner than nominal.** `PRESSURE_MV_MIN` is 150 and this
-  machine's zero sits at 209 rather than 250, leaving 59 mV of room below zero instead of 100,
-  about 0.4 bar. Still ample: a disconnected sensor is pulled to ~0 mV by R2, not to something
-  marginally low.
+- **The disconnection floor sits well below zero, because the signal goes there.**
+  `PRESSURE_MV_MIN` was 150, leaving 59 mV (~0.4 bar) under this machine's 209 mV zero, and that
+  was not enough. Filling an empty line at 90 % pump, each stroke swings the reading by hundreds
+  of mV and the troughs land under the resting zero: 148, 149 and 161 mV were captured on
+  2026-10-16, against 229 mV at rest, with the same transducer steady at ~1150 mV once there was
+  back-pressure. Every trough read as "no sensor" and every recipe shot ended `sensor_lost`
+  250 ms in. The floor is now **50 mV** (about −1.1 bar), and a recipe only treats the sensor as
+  lost after 50 ms of consecutive bad samples. A disconnected sensor is pulled to ~0 mV by R2,
+  so it is still caught, but that figure comes from the divider and has **not yet been measured
+  by unplugging the transducer**.
 
 **What this rules out.** Supply nominal, ratio nominal, resistors matched, ADC slope exact, ADC
 offset cancelled — every electrical link is now measured. So the ~1 bar by which this transducer

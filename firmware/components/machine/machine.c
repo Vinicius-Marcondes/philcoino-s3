@@ -226,6 +226,10 @@ static uint32_t           s_pump_cmd_ms;    /* deadman stamp */
 
 /* Published by pump_task, consumed by ctrl_task for telemetry and safety. */
 static bool               s_pressure_ok;
+/* Debounced: true only after PRESSURE_LOST_TICKS implausible samples in a row.
+ * s_pressure_ok is per sample and goes false on a single stroke-ripple trough;
+ * this is what a recipe shot is allowed to end on. See pressure_decode.h. */
+static bool               s_pressure_lost;
 static int                s_pressure_mv;
 static float              s_pressure_bar;   /* smoothed, pressure offset applied */
 static float              s_pump_flow_mls;  /* modelled from stroke count */
@@ -781,6 +785,7 @@ static void ctrl_task(void *arg)
          * race, and a 4 Hz sample of a 60 Hz-rippled signal would alias. */
         portENTER_CRITICAL(&s_lock);
         const bool  pressure_ok  = s_pressure_ok;
+        const bool  pressure_lost = s_pressure_lost;
         const bool recipe_sensor_lost = s_recipe_sensor_lost;
         const int   pressure_mv  = s_pressure_mv;
         const float pressure_bar = s_pressure_bar;
@@ -923,7 +928,11 @@ static void ctrl_task(void *arg)
                 portENTER_CRITICAL(&s_lock);
                 shot.recipe_volume = s_volume_ml;
                 portEXIT_CRITICAL(&s_lock);
-                shot.recipe_sensor_ok = pressure_ok && !recipe_sensor_lost && phal_scale_present();
+                /* pressure_lost, not !pressure_ok: a 4 Hz look at a per-sample
+                 * flag ended every recipe shot on whichever ripple trough it
+                 * happened to land on. */
+                shot.recipe_sensor_ok = !pressure_lost && !recipe_sensor_lost &&
+                                        phal_scale_present();
                 pump_pct = shot_update(&shot, &s_cfg, now_ms, weight);
                 if (shot.recipe) {
                     if (shot_active(&shot)) {
@@ -1428,6 +1437,7 @@ static void pump_task(void *arg)
     pump_sensor_t sensor = { 0 };
 
     float   prev_smoothed_bar = 0.0f;
+    unsigned bad_run          = 0;     /* consecutive implausible samples */
     int64_t last_us           = esp_timer_get_time();
     int64_t last_flow_us      = last_us;
 
@@ -1479,7 +1489,9 @@ static void pump_task(void *arg)
 
         /* ---- pressure ---------------------------------------------------- */
         int  mv = 0;
-        bool ok = (phal_read_pressure_mv(&mv) == ESP_OK) && pressure_mv_plausible(mv);
+        const esp_err_t perr = phal_read_pressure_mv(&mv);
+        bool ok = (perr == ESP_OK) && pressure_mv_plausible(mv);
+        const bool lost = pressure_lost_update(&bad_run, ok);
 
         if (ok) {
             const float raw = pressure_bar_from_mv(mv, cmd.offset_mv, cmd.scale_mv_bar);
@@ -1540,13 +1552,28 @@ static void pump_task(void *arg)
         /* Pressure control needs a target AND a reading. Losing the sensor
          * mid-shot drops straight back to the open-loop percentage rather than
          * driving the pump from a number that is not there. */
-        /* A one-tick pressure dropout can recover before ctrl_task samples it.
-         * Latch it here: otherwise a recipe could resume before its owner ever
-         * learns that feedback was lost. The next start explicitly resets it. */
+        /* A real loss can recover before ctrl_task samples it, so it is latched
+         * here, and the next start explicitly resets it. What counts as a loss
+         * is the debounced one: this used to latch on a single bad sample, and
+         * a single bad sample is what a stroke-ripple trough looks like while
+         * the line fills. One tick of open loop below costs nothing; the
+         * latch ends the shot. See PRESSURE_LOST_TICKS. */
         portENTER_CRITICAL(&s_lock);
-        if (cmd.recipe_control && !ok) s_recipe_sensor_lost = true;
+        const bool latched_now = cmd.recipe_control && lost && !s_recipe_sensor_lost;
+        if (cmd.recipe_control && lost) s_recipe_sensor_lost = true;
         const bool recipe_failed = cmd.recipe_control && s_recipe_sensor_lost;
         portEXIT_CRITICAL(&s_lock);
+        /* sensor_lost names no sensor and no reading, and by the time
+         * telemetry looks the transducer has usually recovered. Shot 21 died
+         * 250 ms in with it back at 221 mV and nothing said whether the ADC
+         * errored or read low. Once per latch, outside the spinlock: logging
+         * inside it would stall the zero-cross ISR that contends for it. */
+        if (latched_now) {
+            ESP_LOGW(TAG, "recipe sensor lost: pressure %d mV (plausible %d-%d), "
+                     "adc %s, %u bad samples in a row",
+                     mv, PRESSURE_MV_MIN, PRESSURE_MV_MAX, esp_err_to_name(perr),
+                     bad_run);
+        }
         const bool closed_loop = (cmd.flow_control || cmd.target_bar > 0.0f) && ok && !recipe_failed;
         uint8_t    pct;
 
@@ -1599,6 +1626,7 @@ static void pump_task(void *arg)
 
         portENTER_CRITICAL(&s_lock);
         s_pressure_ok      = ok;
+        s_pressure_lost    = lost;
         s_pressure_mv      = mv;
         s_pressure_bar     = sensor.pressure_bar;
         s_pump_flow_mls    = sensor.flow_mls;

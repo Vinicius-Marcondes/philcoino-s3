@@ -620,7 +620,7 @@ is purged when an eighteenth connects.
 | `pump_cal` | object \| null | The open calibration window, or **null when none is running** — which is nearly always, so the frame does not grow in the common case. Fields: `seconds`, `strokes`, `ml_modelled`, `g_measured`, `mean_bar`, `suggest` (float \| null), `model_changed` (bool) — the same values `/api/pump/cal/stop` returns, updating live. |
 | `steam_fill` | bool | **True only while the pump is actually injecting** during steam. False most of the time even when the feature is working, because every dose is followed by a settle window. Always false when `steam_fill_pct` is 0. |
 | `steam_fill_s` | float | Seconds of pump-on already spent from this steam session's budget (`steam_fill_max_s`). Resets on leaving steam mode. **Steps at the end of each dose** rather than ramping through one — the credit is booked when the dose finishes. |
-| `pressure_mv` | int | Millivolts at the ADC pin, uncorrected. For calibrating the two constants above, the same job `brew_raw_c` does for the temperature offsets. **Always present, even when `pressure_bar` is null** — it is what tells you why the reading is being rejected. Under 150 or over 2400 mV is outside what a working sensor can produce. |
+| `pressure_mv` | int | Millivolts at the ADC pin, uncorrected. For calibrating the two constants above, the same job `brew_raw_c` does for the temperature offsets. **Always present, even when `pressure_bar` is null** — it is what tells you why the reading is being rejected. Under 50 or over 2400 mV is outside what a working sensor can produce. Readings under the 0-bar zero are normal while the pump fills an empty line: stroke ripple troughs sit there. |
 | `shot.active` | bool | Whether an extraction is running |
 | `shot.phase` | string | Where the shot is in the profile: `idle`, `preinfusion`, `soak`, `extracting`, or `done`. The soak is the one worth naming on screen — the pump is off and the pressure is falling on purpose, which from outside is indistinguishable from a machine that has stopped. |
 | `shot.elapsed_ms` | int | Total, in milliseconds. **Freezes at the ending** and keeps reporting the finished shot until the next one starts; 0 only before the first shot. A shot timer that blanks the moment the pump stops erases the number at the one instant anybody wants to read it. |
@@ -725,7 +725,8 @@ an active flow step). `shot` adds `sequence`, `recipe_id` (empty for legacy), `s
 survives completion. `pressure_target_bar` means the pressure limit during a flow step.
 
 Recipe endings add `recipe_complete` (final condition reached) and `sensor_lost` (required
-feedback unavailable). Target weight and the existing safety endings remain. Recipe shots
+feedback unavailable: the scale absent, or pressure implausible for 50 ms of consecutive samples,
+not one sample). Target weight and the existing safety endings remain. Recipe shots
 require the sensors throughout; the documented legacy pressure-sensor fallback is unchanged.
 
 Request-body receive timeouts return `408` instead of retrying indefinitely, so an incomplete

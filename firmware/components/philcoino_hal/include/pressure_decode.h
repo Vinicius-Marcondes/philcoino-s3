@@ -37,23 +37,54 @@
 /* Electrical plausibility, in mV at the pin. These bracket the SENSOR's legal
  * output, not the ADC's range, and they are deliberately wide:
  *
- *   150 mV  = 0.30 V at the sensor. Below its 0.5 V live zero, so: unpowered,
- *             signal wire off, or the divider's lower leg shorted. The live
- *             zero is what makes a disconnected sensor detectable at all.
+ *   50 mV   = 0.10 V at the sensor. A disconnected sensor (unpowered, signal
+ *             wire off, or the divider's lower leg shorted) is pulled to ~0 mV
+ *             by R2 — see docs/01-hardware.md. The 0.5 V live zero is what
+ *             makes that detectable at all.
  *   2400 mV = 4.80 V at the sensor, i.e. past the 4.5 V full-scale rail.
  *             Over-range, or the divider's lower leg has gone open circuit.
+ *
+ * The floor was 150 mV, just under the nominal 250 mV zero, and that was too
+ * close to the signal. Filling an empty line at 90 % pump, every stroke swings
+ * the reading by hundreds of mV, and the troughs land BELOW the resting zero:
+ * 148, 149 and 161 mV were captured on 2026-10-16 (shot 3) against a 229 mV
+ * rest. That is real hydraulics, not a dead sensor — with back-pressure the
+ * same transducer held 1135-1196 mV steady — but every trough read as "no
+ * sensor", and every recipe shot died with sensor_lost 250 ms in. The capture
+ * was 10 Hz telemetry, one pump-task sample in ten, so the true troughs may
+ * sit lower still; PRESSURE_LOST_TICKS below is the backstop for that.
+ *
+ * 50 mV is about -1.1 bar against this machine's 209 mV zero: water cannot get
+ * there. The ~0 mV disconnected reading is stated from the divider, not
+ * measured — the unplug test in docs/06-roadmap.md has not yet been run on
+ * hardware.
  *
  * Full scale itself is 2250 mV, comfortably inside the window — a genuinely
  * saturated sensor still reads as plausible, and the overpressure interlock is
  * what handles that. This check is only for a sensor that is electrically
  * wrong. */
-#define PRESSURE_MV_MIN 150
+#define PRESSURE_MV_MIN 50
 #define PRESSURE_MV_MAX 2400
+
+/* Consecutive implausible pump-task samples (10 ms each) before the sensor
+ * counts as LOST. 5 = 50 ms, three strokes at 60 Hz.
+ *
+ * A disconnected sensor stays implausible; a ripple trough is one sample, and
+ * the next stroke brings it back. Recipe shots used to latch on a single bad
+ * sample, which made every trough the floor missed a shot-ending fault. One
+ * tick of open loop for a trough is harmless; ending the shot is not. */
+#define PRESSURE_LOST_TICKS 5
 
 /* False when the reading cannot have come from a working sensor. Not a fault:
  * a dead pressure sensor is a state, not a hazard. The caller falls back to
  * open-loop pump control and reports pressure as null. */
 bool pressure_mv_plausible(int mv);
+
+/* Debounces pressure_mv_plausible() into "the sensor is gone". Call once per
+ * sample with that sample's verdict; *bad_run is the caller's counter, zero to
+ * start. True once PRESSURE_LOST_TICKS implausible samples arrive in a row,
+ * and for as long as they keep coming. A single plausible sample resets it. */
+bool pressure_lost_update(unsigned *bad_run, bool sample_ok);
 
 /* mV at the pin -> bar. offset_mv and scale_mv_bar come from config.
  *

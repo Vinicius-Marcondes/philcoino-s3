@@ -137,7 +137,15 @@ static void test_a_disconnected_sensor_is_not_plausible(void)
      * The sensor's 0.5 V live zero is the only reason this is detectable —
      * a 0-5 V variant would read 0 mV at 0 bar and be indistinguishable. */
     CHECK(!pressure_mv_plausible(0));
-    CHECK(!pressure_mv_plausible(149));
+    CHECK(!pressure_mv_plausible(49));
+}
+
+static void test_a_ripple_trough_is_plausible(void)
+{
+    /* Measured 2026-10-16: the lowest trough telemetry caught while the pump
+     * filled an empty line. The old 150 mV floor rejected it and ended every
+     * recipe shot. Pinned so the floor cannot creep back up past real signal. */
+    CHECK(pressure_mv_plausible(148));
 }
 
 static void test_an_undivided_sensor_is_not_plausible(void)
@@ -166,6 +174,60 @@ static void test_full_scale_sits_inside_the_window(void)
     CHECK(pressure_mv_plausible(fs_mv));
 }
 
+/* ---- loss debounce -------------------------------------------------------- */
+
+static void test_one_bad_sample_is_not_a_loss(void)
+{
+    unsigned run = 0;
+    CHECK(!pressure_lost_update(&run, false));
+    CHECK(!pressure_lost_update(&run, true));
+    CHECK(run == 0);
+}
+
+static void test_alternating_samples_are_never_a_loss(void)
+{
+    /* Stroke ripple aliased against the 100 Hz tick: bad, good, bad, good. */
+    unsigned run = 0;
+    for (int i = 0; i < 100; i++) {
+        CHECK(!pressure_lost_update(&run, (i % 2) != 0));
+    }
+}
+
+static void test_a_short_run_is_not_a_loss(void)
+{
+    unsigned run = 0;
+    for (int i = 0; i < PRESSURE_LOST_TICKS - 1; i++) {
+        CHECK(!pressure_lost_update(&run, false));
+    }
+}
+
+static void test_a_full_run_is_a_loss_and_stays_one(void)
+{
+    unsigned run = 0;
+    for (int i = 0; i < PRESSURE_LOST_TICKS - 1; i++) {
+        pressure_lost_update(&run, false);
+    }
+    CHECK(pressure_lost_update(&run, false));
+    /* An unplugged sensor stays lost however long it stays unplugged — the
+     * counter saturates instead of wrapping back to "present". */
+    for (int i = 0; i < 1000; i++) {
+        CHECK(pressure_lost_update(&run, false));
+    }
+}
+
+static void test_a_good_sample_resets_the_run(void)
+{
+    unsigned run = 0;
+    for (int i = 0; i < PRESSURE_LOST_TICKS - 1; i++) {
+        pressure_lost_update(&run, false);
+    }
+    CHECK(!pressure_lost_update(&run, true));
+    for (int i = 0; i < PRESSURE_LOST_TICKS - 1; i++) {
+        CHECK(!pressure_lost_update(&run, false));
+    }
+    CHECK(pressure_lost_update(&run, false));
+}
+
 int main(void)
 {
     test_zero_reads_zero_bar();
@@ -181,9 +243,15 @@ int main(void)
     test_a_resting_sensor_is_plausible();
     test_a_saturated_sensor_is_still_plausible();
     test_a_disconnected_sensor_is_not_plausible();
+    test_a_ripple_trough_is_plausible();
     test_an_undivided_sensor_is_not_plausible();
     test_window_edges_are_inclusive();
     test_full_scale_sits_inside_the_window();
+    test_one_bad_sample_is_not_a_loss();
+    test_alternating_samples_are_never_a_loss();
+    test_a_short_run_is_not_a_loss();
+    test_a_full_run_is_a_loss_and_stays_one();
+    test_a_good_sample_resets_the_run();
 
     if (g_failures) {
         printf("%d check(s) failed\n", g_failures);
