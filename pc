@@ -505,7 +505,13 @@ site_publish() {
 
   local sha; sha="$(git rev-parse --short HEAD)"
   local tmp; tmp="$(mktemp -d)"
-  trap 'git -C "$root" worktree remove --force "$tmp" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+  # Expanded NOW, inside double quotes. The EXIT trap fires after this function
+  # has returned, when the local $tmp is out of scope and empty — single quotes
+  # made the cleanup run `worktree remove ""` and fail silently, so every
+  # successful publish left gh-pages checked out in a stray worktree and the
+  # next publish died on "already used by worktree". The early-exit paths
+  # (die) never showed it: they exit while $tmp is still in scope.
+  trap "git -C '$root' worktree remove --force '$tmp' >/dev/null 2>&1 || true; rm -rf '$tmp'" EXIT
 
   step "gh-pages from site/ at $sha"
   git fetch -q origin gh-pages 2>/dev/null || true
