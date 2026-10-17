@@ -8,7 +8,7 @@ import { parseRecipe, parseRecipeFile, recipeContent, type Recipe, type RecipeSt
  * KEY is the browser-owned library this store always had. CACHE_KEY is the last
  * copy synced from the journal, once the machine is linked to one. They are
  * kept apart so that linking can never overwrite browser recipes nobody has
- * uploaded yet, and unlinking hands the browser library back untouched. In
+ * uploaded yet, and unlinking hands back whatever the journal never took. In
  * journal mode the journal is the source of truth; the cache exists only so a
  * shot can still be pulled when it cannot be reached, and is read-only then. */
 const KEY = "philcoino.recipes";
@@ -102,6 +102,8 @@ interface Library {
   setLink: (host: string, link: JournalLink) => Promise<void>;
   sync: () => Promise<void>;
   uploadBrowserRecipes: () => Promise<number>;
+  /** Journal mode: drop the browser recipes the journal lacks instead of uploading them. */
+  discardBrowserRecipes: () => void;
 }
 export const useRecipes = create<Library>((set,get) => {
   const persist = (recipes:Recipe[], selected:string): boolean => {
@@ -142,9 +144,25 @@ export const useRecipes = create<Library>((set,get) => {
     if (readOnly) throw new Error(OFFLINE);
     return link;
   };
-  const countUnsynced = (journalRecipes: Recipe[]) => {
+  /* A browser recipe the journal holds is HANDED OVER: it leaves the browser
+   * library on the sync that first sees it there. Counting it and keeping it
+   * was the bug — the panel lists the journal's copy, so deleting that copy
+   * deleted the only one anyone could see, and the hidden browser original
+   * then came back as "not in the journal", a recipe the operator had just
+   * deleted. Only content the journal holds is dropped, so nothing that was
+   * never uploaded can be lost, and a blocked library is never written. */
+  const handOver = (journalRecipes: Recipe[]): number => {
     const held = new Set(journalRecipes.map(recipeContent));
-    return browser.recipes.filter(r => !held.has(recipeContent(r))).length;
+    const kept = browser.recipes.filter(r => !held.has(recipeContent(r)));
+    if (!blocked && kept.length !== browser.recipes.length) {
+      const sel = kept.some(r => r.id === browser.selected) ? browser.selected : "";
+      try {
+        if (kept.length) localStorage.setItem(KEY, JSON.stringify({format:"philcoino.recipes",version:1,recipes:kept,selected:sel}));
+        else localStorage.removeItem(KEY);
+        browser = {recipes:kept, selected:sel};
+      } catch { /* storage refused: they stay, and stay counted, until it works */ }
+    }
+    return browser.recipes.length;
   };
   return { recipes:initial, selected, error, blocked,
     source:"browser", link:null, readOnly:false, syncing:false, unsynced:0,
@@ -222,7 +240,7 @@ export const useRecipes = create<Library>((set,get) => {
         rows = map;
         const sel = next.some(r=>r.id===get().selected) ? get().selected : "";
         writeCache({recipes:next, selected:sel, rows});
-        set({recipes:next, selected:sel, readOnly:false, error:null, unsynced:countUnsynced(next)});
+        set({recipes:next, selected:sel, readOnly:false, error:null, unsynced:handOver(next)});
       } catch (e) {
         set({readOnly:true, error: e instanceof JournalFailure && e.status === 401 ? reason(e) : OFFLINE});
       } finally { set({syncing:false}); }
@@ -231,6 +249,11 @@ export const useRecipes = create<Library>((set,get) => {
       const r = await journal.uploadRecipes(writable(), {format:"philcoino.recipes",version:1,recipes:browser.recipes.map(parseRecipe)});
       await get().sync();
       return r.imported;
+    },
+    discardBrowserRecipes: () => {
+      try { localStorage.removeItem(KEY); } catch { return; }
+      browser = {recipes:[], selected:""};
+      set({unsynced:0});
     },
     discard: () => {
       try { localStorage.removeItem(KEY); } catch { /* unreachable storage has nothing to remove */ }

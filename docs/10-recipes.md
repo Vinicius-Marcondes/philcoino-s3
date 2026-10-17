@@ -8,12 +8,15 @@ machine is linked to the journal** (Settings → Journal, stored by `PUT /api/jo
   deletes recipes there with the device token. It keeps the last synced copy under
   `philcoino.recipes.journal` so a shot can still be pulled with the journal unreachable; that copy
   is **read-only** until a sync succeeds, which a reconnect retries. Browser recipes the journal
-  lacks are offered for upload once, and are never overwritten by linking.
+  lacks are offered for upload (or discard), and are never overwritten by linking. A browser
+  recipe the journal holds is handed over: the first sync that finds it there drops it from
+  `philcoino.recipes`. Keeping it meant deleting the journal's copy from the panel brought the
+  hidden browser original back as "not in the journal".
 - **Not linked: browser-owned, as before.** The library lives under `philcoino.recipes`; clearing
   site data removes it. Export files to retain it, or link the journal.
 
 The two keys are separate on purpose: linking must not destroy browser recipes nobody has uploaded,
-and unlinking hands the browser library back untouched. The selection is kept per library.
+and unlinking hands back the browser recipes the journal never took. The selection is kept per library.
 
 ## Editing and execution
 

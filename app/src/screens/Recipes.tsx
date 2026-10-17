@@ -62,6 +62,7 @@ export function Recipes() {
     {journalMode&&!ro&&library.unsynced>0&&<div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5">
       <p className="min-w-0 flex-1 text-sm text-text">{library.unsynced} recipe{library.unsynced>1?"s":""} saved in this browser {library.unsynced>1?"are":"is"} not in the journal.</p>
       <button className={button} onClick={()=>run(async()=>setMessage(`Uploaded ${await library.uploadBrowserRecipes()} recipes to the journal`))}><I.Upload size={14}/>Upload to journal</button>
+      <button className={button} onClick={()=>{if(confirm(`Discard ${library.unsynced} recipe${library.unsynced>1?"s":""} stored only in this browser? This cannot be undone.`))library.discardBrowserRecipes();}}>Discard</button>
     </div>}
     {(message || library.error)&&<p role="alert" className="rounded-xl bg-hot/10 px-3.5 py-2.5 text-sm text-hot-ink">{message || library.error}</p>}
     {library.blocked&&<button className={button} onClick={()=>{if(confirm("Discard the unreadable recipe data stored in this browser? This cannot be undone."))library.discard();}}>Discard stored recipes</button>}
