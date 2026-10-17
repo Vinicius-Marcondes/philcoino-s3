@@ -176,7 +176,12 @@ function Shell({ onOut }: { onOut: () => void }) {
 
   /* Every route starts at the top. Without this a long shot list scrolled to
    * the bottom opens the next shot at the same offset, below its own chart. */
-  useEffect(() => window.scrollTo(0, 0), [route.path]);
+  /* Braced, not `() => window.scrollTo(0, 0)`. Current Chrome returns a Promise
+   * from scrollTo, an arrow returning it hands React a non-function "cleanup",
+   * and React then throws calling it — which blanked every page. */
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [route.path]);
 
   const screen =
     head === undefined ? (
