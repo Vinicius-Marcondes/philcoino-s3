@@ -242,7 +242,7 @@
         <header class="step-head">
           <span class="lbl">Step 4 of 8</span>
           <h1>Flash the bare board</h1>
-          <p class="step-lead">The first flash goes over a cable to a board with nothing wired to it. With the simulator on, it serves the real panel with a modelled boiler and scale, so you can check the whole software side before any hardware.</p>
+          <p class="step-lead">The first flash goes over a cable to a board with nothing wired to it, and it's the only one that needs the cable. With the simulator on, the board serves the real panel with a modelled boiler and scale, so you can check the whole software side before any hardware.</p>
         </header>
 
         <section>
@@ -277,8 +277,14 @@
         </section>
 
         <section>
-          <h2 id="ota">Updates after this</h2>
-          <p>Once a board has been flashed by cable, later updates can go over Wi-Fi with <code>./pc ota</code>, while the machine is idle. New firmware lands in a spare slot and is rolled back if it fails to boot. The panel overwrites its only copy, so a failed panel push shows an error page until you push again. Neither can affect the heater or the pump.</p>
+          <h2 id="ota">From now on, update over Wi-Fi</h2>
+          <p><strong>OTA works, and from here on it's how you update.</strong> Once the board has been flashed by cable this first time, every later build goes over Wi-Fi, firmware and panel both, with the board already inside the machine. Keep the cable for recovery.</p>
+          <div class="term">
+            <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
+<pre><span class="p">$ </span>./pc ota              <span class="c"># firmware, plus the panel if it changed</span>
+<span class="p">$ </span>./pc ota --web-only   <span class="c"># just the panel, no reboot</span></pre>
+          </div>
+          <p>It needs the machine idle: not brewing, steaming, cooling down or faulted. New firmware lands in the spare slot and takes effect on reboot, and an image that fails to boot is rolled back to the previous one. The panel overwrites its only copy, so a failed panel push shows an error page until you push again. Neither can affect the heater or the pump.</p>
         </section>
 
         <aside class="callout info" aria-label="Note">
@@ -363,12 +369,11 @@
 
         <section>
           <h2 id="sim-off">Turn the simulator off</h2>
-          <p>In <code>./pc menuconfig</code>, under Philcoino, clear <strong>Simulate hardware</strong>, then flash again.</p>
+          <p>In <code>./pc menuconfig</code>, under Philcoino, clear <strong>Simulate hardware</strong>, then push the new build over Wi-Fi. The <span class="chip">SIMULATED</span> badge disappears from the panel once the firmware reads the real sensors.</p>
           <div class="term">
             <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
 <pre><span class="p">$ </span>./pc menuconfig
-<span class="p">$ </span>./pc deploy
-<span class="p">$ </span>./pc monitor</pre>
+<span class="p">$ </span>./pc ota</pre>
           </div>
         </section>
 

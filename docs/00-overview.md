@@ -17,14 +17,21 @@ via a web UI the firmware serves from its own flash.
 - **Calibrate the scale** and **offset each temperature sensor**
 - Stream live telemetry to every connected client at 10 Hz
 - Serve its **own web UI**, so a browser is the only client and nothing has to be installed
+- **Update over Wi-Fi** — one serial flash per board, then `./pc ota` pushes the firmware and
+  the web UI with no cable; a firmware image that does not boot is rolled back. See
+  [06-roadmap](06-roadmap.md#m10--ota-) M10.
 
 Later, once the machine works: shape the brew temperature over the course of a shot.
 
 ## What it deliberately does not do
 
-No authentication, no TLS, no OTA, no cloud, no user accounts, no shot history, no Android
-build. One machine, one person, one Wi-Fi network. Every one of these is a thing the previous
-version of this project grew and then had to carry.
+No authentication, no TLS, no cloud, no user accounts, no shot history, no Android build. One
+machine, one person, one Wi-Fi network. Every one of these is a thing the previous version of
+this project grew and then had to carry.
+
+OTA used to be on this list. It came off at M10, once the machine was in daily use and carrying
+it to the bench for a cable had become the tax on every small fix — it works, and after the
+first flash the cable is only for recovery.
 
 > **"No shot history" means the MACHINE keeps none**, and that qualifier is now load-bearing.
 > `journal/` is a separate stack on a separate host that reads the CSVs the operator downloads —

@@ -242,7 +242,7 @@
         <header class="step-head">
           <span class="lbl">Etapa 4 de 8</span>
           <h1>Gravar a placa vazia</h1>
-          <p class="step-lead">A primeira gravação vai por cabo para uma placa sem nada ligado. Com o simulador ligado, ela serve o painel de verdade com uma caldeira e uma balança simuladas, para você conferir todo o lado do software antes de qualquer hardware.</p>
+          <p class="step-lead">A primeira gravação vai por cabo para uma placa sem nada ligado, e é a única que precisa do cabo. Com o simulador ligado, a placa serve o painel de verdade com uma caldeira e uma balança simuladas, para você conferir todo o lado do software antes de qualquer hardware.</p>
         </header>
 
         <section>
@@ -277,8 +277,14 @@
         </section>
 
         <section>
-          <h2 id="ota">Atualizações depois disso</h2>
-          <p>Depois que a placa foi gravada por cabo uma vez, as próximas atualizações podem ir pelo Wi-Fi com <code>./pc ota</code>, com a máquina parada. O firmware novo vai para um espaço reserva e volta ao anterior se não inicializar. O painel sobrescreve a única cópia que existe, então um envio do painel que falhar mostra uma página de erro até você enviar de novo. Nenhum dos dois afeta a resistência ou a bomba.</p>
+          <h2 id="ota">Daqui em diante, atualize pelo Wi-Fi</h2>
+          <p><strong>O OTA funciona, e daqui em diante é assim que você atualiza.</strong> Depois desta primeira gravação por cabo, toda versão nova vai pelo Wi-Fi, firmware e painel, com a placa já dentro da máquina. Guarde o cabo para recuperação.</p>
+          <div class="term">
+            <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copiado"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copiar</span></button></div>
+<pre><span class="p">$ </span>./pc ota              <span class="c"># firmware, e o painel se ele mudou</span>
+<span class="p">$ </span>./pc ota --web-only   <span class="c"># só o painel, sem reiniciar</span></pre>
+          </div>
+          <p>A máquina precisa estar parada: sem extrair, sem vapor, sem resfriar e sem falha. O firmware novo vai para o espaço reserva e vale a partir da reinicialização, e uma imagem que não inicializa volta para a anterior. O painel sobrescreve a única cópia que existe, então um envio do painel que falhar mostra uma página de erro até você enviar de novo. Nenhum dos dois afeta a resistência ou a bomba.</p>
         </section>
 
         <aside class="callout info" aria-label="Observação">
@@ -363,12 +369,11 @@
 
         <section>
           <h2 id="sim-off">Desligue o simulador</h2>
-          <p>No <code>./pc menuconfig</code>, em Philcoino, desmarque <strong lang="en">Simulate hardware</strong> e grave de novo.</p>
+          <p>No <code>./pc menuconfig</code>, em Philcoino, desmarque <strong lang="en">Simulate hardware</strong> e envie a nova versão pelo Wi-Fi. O selo <span class="chip" lang="en">SIMULATED</span> some do painel quando o firmware passa a ler os sensores de verdade.</p>
           <div class="term">
             <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copiado"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copiar</span></button></div>
 <pre><span class="p">$ </span>./pc menuconfig
-<span class="p">$ </span>./pc deploy
-<span class="p">$ </span>./pc monitor</pre>
+<span class="p">$ </span>./pc ota</pre>
           </div>
         </section>
 

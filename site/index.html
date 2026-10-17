@@ -127,7 +127,7 @@
         <div class="card feature">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></svg>
           <h3>Its own web panel, updated over Wi-Fi</h3>
-          <p>The UI lives in the board's flash, so any phone or laptop on the network is a client. Firmware and UI both update over the air.</p>
+          <p>The UI lives in the board's flash, so any phone or laptop on the network is a client. Flash it by cable once; after that, <code>./pc ota</code> updates the firmware and the panel over Wi-Fi.</p>
         </div>
       </div>
     </section>
@@ -202,7 +202,7 @@
       </div>
       <ol class="steps grid-auto">
         <li class="card"><span class="n bad">01</span><b>Safety first</b><span>The backstops that stay in circuit, and 3.3 V logic only.</span></li>
-        <li class="card"><span class="n">02–04</span><b>Parts, toolchain, first flash</b><span>ESP-IDF 6.0.2 and one command, onto a bare board running the simulator.</span></li>
+        <li class="card"><span class="n">02–04</span><b>Parts, toolchain, first flash</b><span>ESP-IDF 6.0.2 and one command, onto a bare board running the simulator. The only flash that needs a cable.</span></li>
         <li class="card"><span class="n">05–06</span><b>Wiring and bring-up</b><span>The pin map, then one subsystem at a time, mains last.</span></li>
         <li class="card"><span class="n ok">07</span><b>First shot</b><span>Calibrate the scale, the sensor offsets and the pressure zero.</span></li>
       </ol>
