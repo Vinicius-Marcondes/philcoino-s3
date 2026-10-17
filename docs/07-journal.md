@@ -321,16 +321,18 @@ shared key would share nothing, and renaming it would drop every saved choice.
   draw it in.
 - **Shot** — first a sentence reading the shot back in plain words, built only from fields the
   record has: "**33.3** g from **18.0** g in **30** s, a **1:1.9** ratio, peaking at **9.1** bar.
-  At the machine it tasted just right." A null figure is left out of it, never guessed. Then three
-  tabs, ordered from friendly to deep:
-  - **Notes** is the journal editor.
-  - **Numbers** is the chart with its series chips and the derived figures.
+  At the machine it tasted just right." A null figure is left out of it, never guessed. Then two
+  tabs:
+  - **Shot** is the page: the chart with its series chips, then the journal editor under it, then
+    "What happened" with the derived figures. That section is folded by default, with its
+    headline figures on the summary line.
   - **Raw** is the recipe and the machine config in force when the shot *started*.
 
-  The tab is kept in the URL hash, so a reload or a shared link lands on it. All three panels
-  stay mounted and only the inactive ones are hidden: unmounting Notes would silently drop an
-  unsaved write-up and take ⌘S with it. The editor tracks unsaved changes, saves with ⌘S, and J/K
-  (or "Next shot") step through the list without going back to it.
+  A first cut split the chart and the notes into separate tabs. In use they belong in one view,
+  because the notes are written while reading the curve. The tab is kept in the URL hash (`#raw`).
+  Both panels stay mounted and only the inactive one is hidden: unmounting Shot would silently drop
+  an unsaved write-up and take ⌘S with it. The editor tracks unsaved changes, saves with ⌘S, and
+  J/K (or "Next shot") step through the list without going back to it.
 - **Compare** — two to four shots on one set of axes, **coloured by shot** with the channel as line
   style, because on that screen the shot is what needs telling apart. An alignment toggle switches
   between t=0 and first drop: two shots that both took 6 s to first drop but ran 4 s and 9 s of
