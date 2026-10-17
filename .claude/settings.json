@@ -29,6 +29,7 @@
       "Bash(./pc mon:*)",
       "Bash(./pc smoke:*)",
       "Bash(./pc release:*)",
+      "Bash(./pc site publish:*)",
       "Bash(./pc journal up:*)",
       "Bash(./pc journal down:*)",
       "Bash(git tag -a:*)",

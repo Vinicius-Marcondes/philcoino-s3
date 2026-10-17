@@ -163,6 +163,8 @@ app/            the web client — React + Vite + Tailwind. See app/AGENTS.md
 journal/        the shot journal — a SEPARATE stack, not part of the machine.
                 Bun/Hono + Postgres + React in Docker. See journal/AGENTS.md
 scripts/        build-web.sh, with-idf.sh, version.sh, smoke-test.sh, bench harnesses
+site/           the project's home page and install guide — static HTML, EN + PT,
+                published to the gh-pages branch by ./pc site publish
 ```
 
 **`journal/` is outside the machine.** Its own toolchain, its own compose file, its own dependency
@@ -177,6 +179,16 @@ server never requests the machine. `docs/07-journal.md` makes the argument for w
 "no shot history" non-goal intact, and `docs/06-roadmap.md` the one for moving recipes there;
 `journal/AGENTS.md` carries the rules. Outside that link, if you are working on the firmware or the
 client, that directory is not your concern and changing it is not part of your change.
+
+**`site/` summarises the docs; it does not replace them.** Every number in the install guide
+(pins, ratings, measured values) links to the `docs/` section that owns it, and the doc wins a
+disagreement. It still goes stale silently, so **a change to the pin map, the parts, the bring-up
+order, the `./pc` flashing commands or a menuconfig option updates `site/guide/` and
+`site/pt/guide/` in the same commit** — both languages, step and section ids identical between
+them, because the language switch carries the hash across. Plain HTML and one stylesheet, no
+build step and no workflow: `./pc site dev` serves it, `./pc site publish` pushes the committed
+tree to `gh-pages` and asks first. Its design is the "Philcoino Site" canvas,
+**https://claude.ai/artifact/Fux4yD4DNgexprWvmemEM1**, composed from the Rebrand canvas below.
 
 ## Git
 
