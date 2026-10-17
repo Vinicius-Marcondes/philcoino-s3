@@ -29,10 +29,23 @@ each screen, and one copy of the wire types.** If a screen feels hard to express
 screen. Do not fork it, do not add a "simple" alternative panel, and do not add a fourth home for
 the wire format.
 
+**The Simple / Barista depth on Live is not a second panel, and the line is worth stating.** It
+is ONE `Live` component in which a browser-only preference (`src/depth.ts`, `philcoino.depth`)
+shows or hides detail cards and changes a few words. There is one copy of every control, one
+data path and one place each behaviour lives. What would cross the line is a second component
+that renders Live again for beginners, which is a fork however it is named. Keep depth to
+showing and hiding:
+
+- Barista only ever *adds* cards between ones Simple already shows. A depth that reorders or
+  moves a control moves it under a thumb that already learned where it was.
+- Nothing safety-relevant is depth-dependent: the shot slot, a fault, the connection lamp and
+  SIMULATED.
+
 ## Display preferences stay in the browser
 
-The shot graph's switches live in `localStorage` under `philcoino.chart`, following the
-`philcoino.host` precedent in `store/machine.ts` — read synchronously at module load, every
+The shot graph's switches live in `localStorage` under `philcoino.chart`, the Live depth under
+`philcoino.depth` and the theme under `philcoino.theme`, all following the `philcoino.host`
+precedent in `store/machine.ts` — read synchronously at module load, every
 access wrapped, because the accessor itself throws in some privacy modes.
 
 They are **not** config fields, and that is deliberate: ten booleans on the wire would mean ten
@@ -105,13 +118,29 @@ What it means for edits here:
   `bg-*` / `text-*` / `border-*` utilities. A theme switch costs zero renders. Keep the two
   `theme-color` meta tags in `index.html` in step with the tokens.
 
-  **The palette is the journal's design system, copied.** `src/index.css` carries the tokens,
-  the `label` utility and the uPlot chrome from `journal/client/src/index.css` — same token
-  names, same values, same `--pc-chart-*` series byte for byte — plus three of this panel's own:
-  `hot` (heat: steam, the heater bar — orange, never red), and `go` / `stop` (the shot control and
-  Clear fault, and nothing else). **Copied, not imported**: `journal/` must never enter this
-  bundle. Change a series colour here and change it there in the same commit; a curve has to read
-  the same on both pages. The *sizing* is not shared — readouts here are glance-sized.
+  **The palette is the Philcoino design system's Walnut & Brass**
+  (https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7). This panel moved to it first; the journal
+  follows in its own rollout, so for now the two differ in everything except the `--pc-chart-*`
+  series. Those stay byte for byte the same as `journal/client/src/index.css` and move together
+  when the journal does: a curve has to read the same on both pages.
+
+  The token *names* did not change (the design's `surface` is this file's `card`), so the move
+  was a change of values plus what the system added:
+
+  - `accent-soft` and the `*-soft` status grounds;
+  - `brass` / `brass-ink` / `brass-soft`, for identity only and never a state;
+  - `on-warn`, the dark text on SIMULATED;
+  - the `well` and `key` shadows;
+  - `--radius-sm/md/lg` (10/16/24). These override Tailwind's own `rounded-sm/md/lg` on purpose,
+    so use those three names for radii rather than pixel values.
+
+  Plus this panel's own three: `hot` (heat: steam, the heater bar — orange, never red), and
+  `go` / `stop` (the shot control and Clear fault, and nothing else). **Copied, not imported**:
+  `journal/` must never enter this bundle. The *sizing* is not shared — readouts here are
+  glance-sized.
+
+  `components/Dial.tsx` draws the VU arc behind the hero figure with `stroke-*` / `fill-*`
+  classes, so it names no colour either.
 
   **`components/ShotChart.tsx` is the one exception, and it is bounded.** uPlot strokes a
   canvas, and a canvas cannot be given a class — so it reads the `--pc-chart-*` tokens by NAME
@@ -225,9 +254,14 @@ CSS only — no wasm, no worker chunk — which matters because **`web_ui.c` ser
 content-type table**. After adding any dependency, check `firmware/web/` still contains nothing
 but `.js.gz`, `.css.gz`, `.html.gz`, the favicon and the two fonts.
 
-**The fonts are files in `src/fonts/`, not a dependency.** Geist and Geist Mono, Latin subset
-only, copied from the journal's `@fontsource-variable` packages with their licence
+**The fonts are files in `src/fonts/`, not a dependency.** Bricolage Grotesque and JetBrains
+Mono, Latin subset, weight axis only, copied from `@fontsource-variable` 5.3.0 with their licence
 (`src/fonts/OFL.txt`). The packages ship every subset — cyrillic, vietnamese, latin-ext — and the
-machine has a 2 MB partition and no use for them; the two Latin files are ~52 KB together.
+machine has a 2 MB partition and no use for them. The two Latin files are ~81 KB together.
+Bricolage's optical-size file would be 77 KB on its own and was not worth it.
+
 `.woff2` is in `web_ui.c`'s table as `font/woff2`, and `build-web.sh` leaves it uncompressed, as
-it does images. Measured at the rebrand: 174 KB across 7 files, 8 % of the partition.
+it does images. The two canvases (`ShotChart`, `RecipeChart`) name the mono face by string,
+because a canvas cannot inherit a font, so a font change touches them too.
+
+Measured with Walnut & Brass: 210 KB across 7 files, 10 % of the partition (174 KB, 8 %, before).

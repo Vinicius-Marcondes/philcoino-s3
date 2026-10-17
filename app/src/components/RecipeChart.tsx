@@ -33,7 +33,7 @@ function stepBands(preview: RecipePreview) {
     ctx.beginPath();
     ctx.rect(u.bbox.left, top, u.bbox.width, height);
     ctx.clip();
-    ctx.font = `${Math.round(10 * px)}px "Geist Mono", ui-monospace, monospace`;
+    ctx.font = `${Math.round(10 * px)}px "JetBrains Mono", ui-monospace, monospace`;
     ctx.textBaseline = "top";
     preview.steps.forEach((s, i) => {
       const x0 = u.valToPos(s.t0, "x", true), x1 = u.valToPos(s.t1, "x", true);
@@ -83,7 +83,7 @@ export function RecipeChart({ recipe, height = 220 }: { recipe: Recipe; height?:
     const el = holder.current;
     if (!el) return;
     const axis = token("--pc-faint"), grid = token("--pc-line");
-    const font = '10px "Geist Mono", ui-monospace, monospace';
+    const font = '10px "JetBrains Mono", ui-monospace, monospace';
     const pressure = token("--pc-chart-pressure"), flow = token("--pc-chart-pumpflow");
     const chart = new uPlot({
       width: el.clientWidth || 320,
@@ -115,7 +115,7 @@ export function RecipeChart({ recipe, height = 220 }: { recipe: Recipe; height?:
   return <figure className="space-y-2">
     {/* The frame is around the holder, not on it: uPlot sizes itself from the
         holder's clientWidth, and padding there would push the plot past it. */}
-    <div className="rounded-xl border border-line bg-surface-2 p-2">
+    <div className="rounded-sm border border-line bg-surface-2 p-2">
       <div ref={holder} className="w-full" />
     </div>
     <figcaption className="text-xs text-dim">

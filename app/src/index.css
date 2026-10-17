@@ -1,14 +1,19 @@
 @import "tailwindcss";
 
-/* The philcoino design system — "a precise instrument" — at glance size.
+/* The philcoino design system — "a well-kept hi-fi in a warm kitchen", the
+ * Walnut & Brass palette — at glance size.
  *
- * The tokens, the component shapes and the theme switch come from the journal
- * (journal/client/src/index.css), which designed them to be lifted into this
- * file. COPIED, not imported: the two build separately and always will, and
- * nothing from journal/ may enter this bundle. The names are this app's own
- * (--pc-bg, --pc-card, …), which is why the lift was a change of values.
+ * The system lives in the "Philcoino" design-system artifact
+ * (https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7): linen and walnut grounds,
+ * one petrol-teal accent for actions, brass for identity only, Bricolage
+ * Grotesque for words and JetBrains Mono for every figure. This panel adopted it
+ * first; the journal (journal/client/src/index.css) still carries the previous
+ * "precise instrument" values until its own rollout. The names here are this
+ * app's own (--pc-bg, --pc-card, …) and did not change — the design's `surface`
+ * is this file's `card` — so the move was a change of values plus the handful
+ * of tokens the new system added.
  *
- * What is NOT copied is the sizing. The machine is used standing in a kitchen,
+ * What is NOT shared is the sizing. The machine is used standing in a kitchen,
  * glanced at with a cup in the other hand, so its readouts are two to three
  * times the journal's and the screens set those sizes themselves.
  *
@@ -21,24 +26,28 @@
 
 /* Bundled, Latin subset only. The machine has no internet, so a font CDN is
  * not an option; and the web partition is 2 MB, so the cyrillic, vietnamese
- * and latin-ext files the font packages ship are left out (~52 KB for both
- * faces, against ~130 KB for every subset). A glyph outside this range — none
- * of this UI's text needs one — falls back to the system face rather than
- * failing. web_ui.c already serves .woff2 as font/woff2. Licence: fonts/OFL.txt. */
+ * and latin-ext files the font packages ship are left out. A glyph outside this
+ * range — none of this UI's text needs one — falls back to the system face
+ * rather than failing. web_ui.c already serves .woff2 as font/woff2.
+ *
+ * Both are the weight-axis-only files from @fontsource-variable 5.3.0: 41 KB
+ * and 40 KB, ~81 KB together against Geist's 52 KB. Bricolage also ships an
+ * optical-size file at 77 KB; optical sizing would only refine the 26 px status
+ * line and was not worth nearly doubling the face. Licence: fonts/OFL.txt. */
 @font-face {
-  font-family: "Geist";
+  font-family: "Bricolage Grotesque";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("./fonts/geist-latin.woff2") format("woff2");
+  font-weight: 200 800;
+  src: url("./fonts/bricolage-grotesque-latin.woff2") format("woff2");
 }
 
 @font-face {
-  font-family: "Geist Mono";
+  font-family: "JetBrains Mono";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("./fonts/geist-mono-latin.woff2") format("woff2");
+  font-weight: 100 800;
+  src: url("./fonts/jetbrains-mono-latin.woff2") format("woff2");
 }
 
 @theme inline {
@@ -54,6 +63,14 @@
   --color-accent: var(--pc-accent);
   --color-accent-hover: var(--pc-accent-hover);
   --color-accent-ink: var(--pc-accent-ink);
+  --color-accent-soft: var(--pc-accent-soft);
+
+  /* Brass is IDENTITY, never state: the steam in the mark, the dial's needle,
+   * the product name in the lockup. It is never a button and never means
+   * ok/warn — amber already means warn, and the two must not be confused. */
+  --color-brass: var(--pc-brass);
+  --color-brass-ink: var(--pc-brass-ink);
+  --color-brass-soft: var(--pc-brass-soft);
 
   /* State: the SAME hue in both themes — green, amber and red mean one thing
    * each, and re-hueing them per theme makes them harder to learn. Lightness
@@ -61,10 +78,15 @@
    * are for text: a fine dot of #d98a0b is an illegible 12 px word on white. */
   --color-ok: var(--pc-ok);
   --color-ok-ink: var(--pc-ok-ink);
+  --color-ok-soft: var(--pc-ok-soft);
   --color-warn: var(--pc-warn);
   --color-warn-ink: var(--pc-warn-ink);
+  --color-warn-soft: var(--pc-warn-soft);
+  /* Text on a solid warn fill — the SIMULATED badge. Dark in both themes. */
+  --color-on-warn: var(--pc-on-warn);
   --color-bad: var(--pc-bad);
   --color-bad-ink: var(--pc-bad-ink);
+  --color-bad-soft: var(--pc-bad-soft);
 
   /* The machine's own three. HOT is heat — steam, the heater bar — and is
    * deliberately orange, not red: red on this panel means STOP or a fault, and
@@ -72,6 +94,7 @@
    * else, darker than ok/bad so their label clears 4.5:1. */
   --color-hot: var(--pc-hot);
   --color-hot-ink: var(--pc-hot-ink);
+  --color-hot-soft: var(--pc-hot-soft);
   --color-go: var(--pc-go);
   --color-go-ink: var(--pc-go-ink);
   --color-stop: var(--pc-stop);
@@ -79,9 +102,18 @@
 
   --shadow-raised: var(--pc-shadow);
   --shadow-pop: var(--pc-shadow-pop);
+  /* The machined feel: anything sunken (bar tracks, the segmented track,
+   * inputs) is a well, and a filled key carries a faint top highlight like an
+   * enamel button. */
+  --shadow-well: var(--pc-shadow-well);
+  --shadow-key: var(--pc-shadow-key);
 
-  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+
+  --font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* The shot graph's series colours.
@@ -106,35 +138,51 @@
 }
 
 :root {
-  --pc-bg: #f3f4f6;
-  --pc-card: #ffffff;
-  --pc-surface-2: #f8f9fb;
-  --pc-sunken: #eef0f3;
-  --pc-line: #e3e6eb;
-  --pc-line-strong: #cbd0d8;
-  --pc-text: #0d1117;
-  --pc-dim: #59616e;
-  --pc-faint: #8b929e;
-  --pc-accent: #3355e0;
-  --pc-accent-hover: #2846c4;
+  /* Linen and walnut. Every text pair here was checked: text on bg 13.7:1,
+   * dim on card 6.4:1, accent on card 6.1:1; line-strong is 3.6:1 on card,
+   * which is what a control border needs. faint is 3.5:1 and so is for
+   * placeholders and disabled labels only, never the sole carrier of meaning. */
+  --pc-bg: #f3ece0;
+  --pc-card: #fcf8f1;
+  --pc-surface-2: #f8f2e8;
+  --pc-sunken: #ebe2d3;
+  --pc-line: #e0d5c3;
+  --pc-line-strong: #957e65;
+  --pc-text: #2a1f17;
+  --pc-dim: #6a584a;
+  --pc-faint: #958270;
+  --pc-accent: #1d6870;
+  --pc-accent-hover: #15545b;
   --pc-accent-ink: #ffffff;
+  --pc-accent-soft: rgb(29 104 112 / 10%);
 
-  --pc-ok: #1f9d6b;
-  --pc-ok-ink: #137350;
-  --pc-warn: #d98a0b;
-  --pc-warn-ink: #8f5a00;
-  --pc-bad: #d9443a;
-  --pc-bad-ink: #b0302a;
+  --pc-brass: #a97f2e;
+  --pc-brass-ink: #7a5a1c;
+  --pc-brass-soft: rgb(169 127 46 / 14%);
 
-  --pc-hot: #e8590c;
-  --pc-hot-ink: #b54106;
-  --pc-go: #13804f;
+  --pc-ok: #2f7d55;
+  --pc-ok-ink: #1f6544;
+  --pc-ok-soft: rgb(47 125 85 / 12%);
+  --pc-warn: #c07d0a;
+  --pc-warn-ink: #7f5100;
+  --pc-warn-soft: rgb(192 125 10 / 14%);
+  --pc-on-warn: #1f1606;
+  --pc-bad: #c4432f;
+  --pc-bad-ink: #a3321f;
+  --pc-bad-soft: rgb(196 67 47 / 11%);
+
+  --pc-hot: #d95d12;
+  --pc-hot-ink: #a3440a;
+  --pc-hot-soft: rgb(217 93 18 / 12%);
+  --pc-go: #1d6f46;
   --pc-go-ink: #ffffff;
-  --pc-stop: #c93a30;
+  --pc-stop: #b3372a;
   --pc-stop-ink: #ffffff;
 
-  --pc-shadow: 0 1px 2px rgb(13 17 23 / 5%), 0 0 0 1px rgb(13 17 23 / 2%);
-  --pc-shadow-pop: 0 12px 32px -8px rgb(13 17 23 / 18%), 0 2px 6px rgb(13 17 23 / 6%);
+  --pc-shadow: 0 1px 2px rgb(42 31 23 / 7%), 0 0 0 1px rgb(42 31 23 / 3%);
+  --pc-shadow-pop: 0 16px 36px -12px rgb(42 31 23 / 26%), 0 2px 6px rgb(42 31 23 / 8%);
+  --pc-shadow-well: inset 0 1px 2px rgb(42 31 23 / 10%);
+  --pc-shadow-key: inset 0 1px 0 rgb(255 255 255 / 22%), 0 1px 0 rgb(42 31 23 / 18%);
 }
 
 /* Dark, by attribute rather than by media query, so the operator can choose.
@@ -144,36 +192,49 @@
  * here needs a prefers-color-scheme fallback. Keep the theme-color meta tags
  * in index.html in step with --pc-bg by hand. */
 :root[data-theme="dark"] {
-  --pc-bg: #0a0c0f;
-  --pc-card: #121519;
-  --pc-surface-2: #171b20;
-  --pc-sunken: #0e1114;
-  --pc-line: #22272e;
-  --pc-line-strong: #323944;
-  --pc-text: #e7eaef;
-  --pc-dim: #949ca9;
-  --pc-faint: #6a7280;
-  --pc-accent: #7c93ff;
-  --pc-accent-hover: #97a9ff;
-  /* Dark text on the lifted accent: white on #7c93ff is 2.9:1. */
-  --pc-accent-ink: #0a0c0f;
+  /* Smoked walnut. text on bg 15.6:1, dim on card 7.4:1, accent on card 8.0:1. */
+  --pc-bg: #17110d;
+  --pc-card: #201914;
+  --pc-surface-2: #271f19;
+  --pc-sunken: #110c09;
+  --pc-line: #352a21;
+  --pc-line-strong: #7d6a56;
+  --pc-text: #f3e9db;
+  --pc-dim: #b8a692;
+  --pc-faint: #8c7b69;
+  --pc-accent: #66bec3;
+  --pc-accent-hover: #84cfd3;
+  /* Dark text on the lifted accent: white on #66bec3 would be 2.1:1. */
+  --pc-accent-ink: #0d1d1e;
+  --pc-accent-soft: rgb(102 190 195 / 13%);
 
-  --pc-ok: #3cc48c;
-  --pc-ok-ink: #5bd6a2;
-  --pc-warn: #e8a23a;
-  --pc-warn-ink: #f0b85e;
-  --pc-bad: #f0645a;
-  --pc-bad-ink: #ff8279;
+  --pc-brass: #d8b064;
+  --pc-brass-ink: #e6c47f;
+  --pc-brass-soft: rgb(216 176 100 / 14%);
 
-  --pc-hot: #ff7a3d;
-  --pc-hot-ink: #ff9a68;
-  --pc-go: #3cc48c;
-  --pc-go-ink: #0a0c0f;
-  --pc-stop: #f0645a;
-  --pc-stop-ink: #0a0c0f;
+  --pc-ok: #5bbf8c;
+  --pc-ok-ink: #7fd3a6;
+  --pc-ok-soft: rgb(91 191 140 / 14%);
+  --pc-warn: #e6a945;
+  --pc-warn-ink: #f2c072;
+  --pc-warn-soft: rgb(230 169 69 / 14%);
+  --pc-on-warn: #1f1606;
+  --pc-bad: #ec6b56;
+  --pc-bad-ink: #ff8f7c;
+  --pc-bad-soft: rgb(236 107 86 / 14%);
 
-  --pc-shadow: 0 0 0 1px rgb(255 255 255 / 2%);
-  --pc-shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 60%), 0 0 0 1px rgb(255 255 255 / 4%);
+  --pc-hot: #ff8a4c;
+  --pc-hot-ink: #ffa775;
+  --pc-hot-soft: rgb(255 138 76 / 14%);
+  --pc-go: #5bbf8c;
+  --pc-go-ink: #0f1a14;
+  --pc-stop: #ec6b56;
+  --pc-stop-ink: #1a0b08;
+
+  --pc-shadow: inset 0 1px 0 rgb(255 240 220 / 4%), 0 0 0 1px rgb(255 240 220 / 3%);
+  --pc-shadow-pop: 0 18px 40px -10px rgb(0 0 0 / 70%), 0 0 0 1px rgb(255 240 220 / 6%);
+  --pc-shadow-well: inset 0 1px 3px rgb(0 0 0 / 55%);
+  --pc-shadow-key: inset 0 1px 0 rgb(255 255 255 / 14%), 0 1px 0 rgb(0 0 0 / 50%);
 
   /* Lifted, not inverted. The same hues against #121519 need more lightness
    * to carry as a thin line. */
@@ -193,7 +254,8 @@
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.4;
-  letter-spacing: 0.08em;
+  font-weight: 500;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--pc-dim);
 }

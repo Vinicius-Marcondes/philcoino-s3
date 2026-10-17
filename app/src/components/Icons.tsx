@@ -28,7 +28,8 @@ function Svg({ size = 16, children, ...rest }: P & { children: ReactNode }) {
 }
 
 /** The mark: an espresso cup on its saucer with two wisps of steam. The steam
- *  carries the accent; everything else is the text colour. Drawn heavier than
+ *  is brass — identity, not an action, so it no longer borrows the accent;
+ *  everything else is the text colour. Drawn heavier than
  *  the journal's large sign-in version so it still reads at 22 px. */
 export function Mark({ size = 22 }: { size?: number }) {
   return (
@@ -40,7 +41,7 @@ export function Mark({ size = 22 }: { size?: number }) {
       </g>
       <path
         d="M16.5 6c-2.2 2.8 2.2 5 0 9M24.5 6c-2.2 2.8 2.2 5 0 9"
-        className="text-accent"
+        className="text-brass"
         stroke="currentColor"
         strokeWidth={3.25}
         strokeLinecap="round"

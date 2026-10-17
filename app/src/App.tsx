@@ -81,7 +81,7 @@ export function App() {
           <I.Mark />
           <span className="inline-flex items-baseline gap-1">
             <span className="text-[15px] font-semibold leading-none tracking-[-0.02em]">philcoino</span>
-            <span className="label text-[14px] leading-none">machine</span>
+            <span className="label text-[12px] leading-none text-brass-ink">machine</span>
           </span>
         </span>
         {TABS.map((tab) => {
