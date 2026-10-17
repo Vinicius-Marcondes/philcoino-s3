@@ -458,6 +458,95 @@ cmd_journal() {
   esac
 }
 
+# ---- the project site -------------------------------------------------------
+
+# The project's home page and install guide: plain HTML in site/, no build step,
+# served by GitHub Pages from the gh-pages branch. Like journal/, it is outside
+# the machine — build-web.sh packs firmware/web/ and never looks at site/.
+#
+# There is no workflow for this, deliberately. CI is the journal's deploy and
+# nothing else (CLAUDE.md), so the site is published by hand, the way a release
+# tag is pushed: the gh-pages commit is built locally in a throwaway worktree,
+# and nothing leaves the machine until you say yes.
+cmd_site() {
+  local sub="${1:-}"
+  [ -n "$sub" ] || die "site needs a subcommand  (./pc help)"
+  shift
+
+  case "$sub" in
+    dev)     site_dev "$@" ;;
+    publish) site_publish "$@" ;;
+    *)       die "Unknown site subcommand: $sub  (./pc help)" ;;
+  esac
+}
+
+site_dev() {
+  local port="${1:-8000}"
+  step "site at http://localhost:$port/"
+  info "straight from site/ — edit a file and reload, there is nothing to build"
+  cd "$root/site" && exec python3 -m http.server "$port" --bind 127.0.0.1
+}
+
+site_publish() {
+  local yes=0
+  case "${1:-}" in
+    "")    ;;
+    --yes) yes=1 ;;
+    *)     die "Unknown option for site publish: $1  (./pc help)" ;;
+  esac
+
+  # Publish what a commit holds, not what the working tree happens to — the same
+  # refusal a release makes, for the same reason: the gh-pages commit names the
+  # main commit it came from, and a dirty tree corresponds to none.
+  git diff --quiet HEAD -- site && git diff --cached --quiet -- site \
+    || die "site/ has uncommitted changes — commit them first"
+  [ -z "$(git ls-files --others --exclude-standard -- site)" ] \
+    || die "site/ has untracked files — commit or remove them first"
+
+  local sha; sha="$(git rev-parse --short HEAD)"
+  local tmp; tmp="$(mktemp -d)"
+  trap 'git -C "$root" worktree remove --force "$tmp" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+
+  step "gh-pages from site/ at $sha"
+  git fetch -q origin gh-pages 2>/dev/null || true
+  if git rev-parse -q --verify refs/remotes/origin/gh-pages >/dev/null; then
+    git worktree add -q -B gh-pages "$tmp" origin/gh-pages
+  elif git rev-parse -q --verify refs/heads/gh-pages >/dev/null; then
+    git worktree add -q "$tmp" gh-pages
+  else
+    info "no gh-pages branch yet — starting an orphan one"
+    git worktree add -q --detach "$tmp"
+    git -C "$tmp" checkout -q --orphan gh-pages
+    git -C "$tmp" rm -rqf . >/dev/null
+  fi
+
+  # A mirror, so a page deleted from site/ is deleted from the site too.
+  rsync -a --delete --exclude .git "$root/site/" "$tmp/"
+  git -C "$tmp" add -A
+  if git -C "$tmp" diff --cached --quiet; then
+    info "gh-pages already matches site/ at $sha — nothing to publish"
+    return 0
+  fi
+  git -C "$tmp" commit -q -m "chore(site): publish site/ from $sha"
+  git -C "$tmp" --no-pager show --stat --format='    %h %s' HEAD
+
+  if [ "$yes" != 1 ]; then
+    [ -t 0 ] || die "not a terminal, so nothing was pushed — rerun with --yes to push"
+    printf '%s    push gh-pages to origin? This publishes the site. [y/N] %s' "$yel" "$off"
+    local ans; read -r ans
+    case "$ans" in
+      y|Y|yes) ;;
+      *) info "not pushed — the commit is on the local gh-pages branch"; return 0 ;;
+    esac
+  fi
+
+  git -C "$tmp" push -q origin gh-pages
+  local url; url="$(git remote get-url origin)"
+  url="$(printf '%s' "$url" | sed -E 's#^(git@|https://)github\.com[:/]##; s#\.git$##')"
+  step "pushed — GitHub Pages serves it within a minute or two"
+  info "https://$(printf '%s' "${url%%/*}" | tr '[:upper:]' '[:lower:]').github.io/${url#*/}/"
+}
+
 # ---- releases ---------------------------------------------------------------
 
 # Bump versions, commit them, tag them. Nothing is pushed and nothing is
@@ -693,6 +782,12 @@ ${b}the journal${off}
                  This only launches it. Nothing from journal/ reaches the
                  machine's build; see journal/AGENTS.md.
 
+${b}the project site${off}
+  site <sub>     the home page and install guide in site/ — outside the machine
+                 dev [port]     serve site/ on localhost (default 8000)
+                 publish        mirror the committed site/ onto gh-pages and
+                                ask before pushing it; --yes skips the question
+
 ${b}releases${off}
   release <component> <version> [<component> <version> ...]
                  component  firmware | app | journal | all
@@ -771,7 +866,7 @@ while [ "$#" -gt 0 ]; do
           # Passthrough commands own everything after them, verbatim — otherwise
           # `./pc idf --version` would have its flag eaten by this parser.
           case "$cmd" in
-            idf|smoke|journal) shift; args+=("$@"); break ;;
+            idf|smoke|journal|site) shift; args+=("$@"); break ;;
           esac
         else
           args+=("$1")
@@ -798,6 +893,7 @@ case "${cmd:-help}" in
   menuconfig|config)   cmd_menuconfig ;;
   idf)                 cmd_idf "${args[@]}" ;;
   journal|j)           cmd_journal "${args[@]}" ;;
+  site)                cmd_site "${args[@]}" ;;
   release)             cmd_release "${args[@]}" ;;
   erase-web)           cmd_erase_web ;;
   clean)               cmd_clean ;;

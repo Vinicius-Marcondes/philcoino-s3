@@ -32,6 +32,10 @@ even though it does not push, because it writes a commit and tags.
 **`./pc journal up`/`down`** start and stop a Postgres container holding the operator's
 shot archive.
 
+**`./pc site publish`** pushes `gh-pages`, which is the public site going live. It asks
+before pushing anyway, but a prompt inside a command is invisible to whoever approved
+the command.
+
 Everything in `allow` is read-only, a local build, or a test suite — repeatable, and
 touching nothing but this working tree.
 

@@ -8,6 +8,9 @@ load cell under the cup. The firmware runs the machine on one CPU core and serve
 WebSocket API on the other. The UI sets temperatures, drives the pump, and stops the shot on
 time or on weight.
 
+**Project site, with a step-by-step install guide in English and Portuguese:**
+<https://vinicius-marcondes.github.io/philcoino-s3/> — the source is [`site/`](site/).
+
 > ⚠️ **This project switches mains voltage into a water-filled metal vessel.**
 > Read [`docs/01-hardware.md`](docs/01-hardware.md) before wiring anything. The machine's
 > original thermal fuse and mechanical over-temperature thermostat **must stay in circuit**.
@@ -39,6 +42,7 @@ docs/          the design — read 00-overview.md first
 firmware/      ESP-IDF v6.0.2 project (C)
 app/           the web UI — React + TypeScript, built by Vite
 scripts/       bench harnesses, smoke tests, web build
+site/          the project site — home page and install guide, static, EN + PT
 ```
 
 `app/` is the whole front-end, and there is only one: it builds to a static bundle that lives in

@@ -105,6 +105,10 @@ contract, and `app/src/api/types.ts` is hand-synced to it.
 
 Building or flashing anything: `./pc help` at the repo root.
 
+Building one from scratch: the install guide on the project site, `site/guide/` in this repo
+and published from it to GitHub Pages. It walks the hardware and flashing sections of these
+docs in order and links back to them; where it and a doc disagree, the doc is right.
+
 Working on control behaviour: [05-control](05-control.md).
 
 Working on the shot journal — the separate analysis stack in `journal/`, which is not part of
