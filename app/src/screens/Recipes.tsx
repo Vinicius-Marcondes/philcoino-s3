@@ -6,9 +6,9 @@ import { parseRecipe, withContractVersion, type Recipe, type RecipeStep } from "
 import { describeExit } from "../recipePreview";
 import { downloadRecipes, newRecipe, newStep, recipeId, useRecipes } from "../store/recipes";
 
-const input = "mt-1.5 w-full rounded-[10px] border border-line bg-surface-2 px-3 py-2 text-sm text-text outline-none focus:border-accent";
-const button = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[10px] border border-line-strong bg-card px-3 py-2 text-sm font-medium text-text hover:border-dim disabled:opacity-40";
-const primary = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[10px] bg-accent px-3.5 py-2 text-sm font-medium text-accent-ink hover:bg-accent-hover disabled:opacity-40";
+const input = "mt-1.5 w-full rounded-sm border border-line-strong bg-card shadow-well px-3 py-2 text-sm text-text outline-none focus:border-accent";
+const button = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-sm border border-line-strong bg-card px-3 py-2 text-sm font-medium text-text hover:border-dim disabled:opacity-40";
+const primary = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-sm bg-accent px-3.5 py-2 text-sm font-medium text-accent-ink hover:bg-accent-hover disabled:opacity-40";
 /* Grouped by what is being measured, because "flow" meant two different things
  * in one flat grid: the scale sees what reaches the cup, while pump flow and
  * pumped volume are modelled from pump strokes and say nothing about the puck. */
@@ -59,11 +59,11 @@ export function Recipes() {
     <Hint>{journalMode
       ? <>Saved in the journal{library.syncing?" — syncing…":""}. This browser keeps the last synced copy so a shot can be pulled offline.</>
       : <>Saved in this browser only. Clearing site data removes them — export to keep a backup, or link the journal under Settings → Journal.</>}</Hint>
-    {journalMode&&!ro&&library.unsynced>0&&<div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-card px-3.5 py-2.5">
+    {journalMode&&!ro&&library.unsynced>0&&<div className="flex flex-wrap items-center gap-3 rounded-sm border border-line bg-card px-3.5 py-2.5">
       <p className="min-w-0 flex-1 text-sm text-text">{library.unsynced} recipe{library.unsynced>1?"s":""} saved in this browser {library.unsynced>1?"are":"is"} not in the journal.</p>
       <button className={button} onClick={()=>run(async()=>setMessage(`Uploaded ${await library.uploadBrowserRecipes()} recipes to the journal`))}><I.Upload size={14}/>Upload to journal</button>
     </div>}
-    {(message || library.error)&&<p role="alert" className="rounded-xl bg-hot/10 px-3.5 py-2.5 text-sm text-hot-ink">{message || library.error}</p>}
+    {(message || library.error)&&<p role="alert" className="rounded-sm bg-hot-soft px-3.5 py-2.5 text-sm text-hot-ink">{message || library.error}</p>}
     {library.blocked&&<button className={button} onClick={()=>{if(confirm("Discard the unreadable recipe data stored in this browser? This cannot be undone."))library.discard();}}>Discard stored recipes</button>}
     <div className="flex flex-wrap gap-2">
       <button className={primary} disabled={ro} onClick={()=>setDraft(newRecipe())}><I.Plus size={14}/>New recipe</button>
@@ -73,8 +73,8 @@ export function Recipes() {
         void (async()=>{try{let added=0;for(const file of files){if(file.size>1048576)throw new Error("File exceeds 1 MB");added+=await library.importFile(await file.text());}setMessage(`Imported ${added} recipes`);}catch(err){setMessage(err instanceof Error?err.message:String(err));}})();
       }}/></label>
     </div>
-    {library.recipes.length===0&&!draft&&<p className="rounded-2xl border border-dashed border-line-strong px-4 py-8 text-center text-sm text-dim">No recipes yet. Start one, or import a file exported from here or from the journal.</p>}
-    {library.recipes.map(r=><section key={r.id} className={`flex flex-col gap-3 rounded-2xl border bg-card p-4 shadow-raised ${r.id===selected?"border-accent":"border-line"}`}>
+    {library.recipes.length===0&&!draft&&<p className="rounded-md border border-dashed border-line-strong px-4 py-8 text-center text-sm text-dim">No recipes yet. Start one, or import a file exported from here or from the journal.</p>}
+    {library.recipes.map(r=><section key={r.id} className={`flex flex-col gap-3 rounded-md border bg-card p-4 shadow-raised ${r.id===selected?"border-accent":"border-line"}`}>
       <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><div className="truncate text-base font-semibold">{r.name}</div><p className="mt-0.5 font-mono text-xs text-dim">{r.brew_c} °C · {r.target_g} g · {r.steps.length} steps</p></div>{r.id===selected&&<Chip>on Live</Chip>}</div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <button className={button} disabled={ro} onClick={()=>setDraft(structuredClone(r))}>Edit</button>
@@ -83,7 +83,7 @@ export function Recipes() {
         <button className={button} disabled={ro} onClick={()=>{if(confirm(`Delete “${r.name}” from ${journalMode?"the journal":"this browser"}?`))run(()=>library.remove(r.id));}}>Delete</button>
       </div>
     </section>)}
-    {draft&&<form className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-4 shadow-raised" onSubmit={e=>{e.preventDefault();run(async()=>{if(await library.save(parseRecipe(withContractVersion(draft))))setDraft(null);});}}>
+    {draft&&<form className="flex flex-col gap-4 rounded-md border border-line bg-card p-4 shadow-raised" onSubmit={e=>{e.preventDefault();run(async()=>{if(await library.save(parseRecipe(withContractVersion(draft))))setDraft(null);});}}>
       <h2 className="label">Recipe editor</h2>
       {shown&&<RecipeChart recipe={shown}/>}
       {invalid&&<p className="text-xs text-hot-ink">Graph paused: {invalid}</p>}
@@ -92,7 +92,7 @@ export function Recipes() {
       <div className="grid grid-cols-2 gap-3"><NumberField label="Brew temperature (°C)" min={20} max={100} value={draft.brew_c} onChange={brew_c=>update({brew_c})}/><NumberField label="Target yield (g)" min={0.1} max={200} value={draft.target_g} onChange={target_g=>update({target_g})}/></div>
       <p className="text-xs text-dim">The shot stops at target yield or completion of the final step. The machine always enforces a 60 s safety ceiling.</p>
       <label className="block text-sm">First extraction step<select className={input} value={draft.extraction_step} onChange={e=>update({extraction_step:Number(e.target.value)})}>{draft.steps.map((s,i)=><option key={i} value={i}>{i+1}. {s.name}</option>)}</select></label>
-      {draft.steps.map((s,i)=><fieldset key={i} className="space-y-3 rounded-xl border border-line bg-surface-2 p-3">
+      {draft.steps.map((s,i)=><fieldset key={i} className="space-y-3 rounded-sm border border-line bg-surface-2 p-3">
         <legend className={`px-1 font-mono text-xs ${i===draft.extraction_step?"text-accent":"text-dim"}`}>STEP {String(i+1).padStart(2,"0")}{i===draft.extraction_step?" · EXTRACTION":""}</legend>
         <div className="flex gap-2"><button type="button" className={button} disabled={i===0} onClick={()=>move(i,-1)}>↑</button><button type="button" className={button} disabled={i===draft.steps.length-1} onClick={()=>move(i,1)}>↓</button><button type="button" className={button} disabled={draft.steps.length===1} onClick={()=>update({steps:draft.steps.filter((_,n)=>n!==i),extraction_step:Math.max(0,draft.extraction_step-(i<=draft.extraction_step?1:0))})}>Remove</button></div>
         <label className="block text-xs">Step name<input className={input} value={s.name} onChange={e=>step(i,{name:e.target.value})}/></label>

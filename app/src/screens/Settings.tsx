@@ -4,6 +4,7 @@ import type { Config, PumpCalResult } from "../api/types";
 import { Body, Button, Card, ErrorBanner, Header, Hint, Screen, Segmented } from "../components/Common";
 import * as I from "../components/Icons";
 import { cx } from "../cx";
+import { useDepth, type Depth } from "../depth";
 import { formatDecimal, parseDecimal } from "../format";
 import { SERIES, useChartPrefs } from "../store/chart";
 import { useRecipes } from "../store/recipes";
@@ -124,8 +125,8 @@ const Field = memo(function Field({
         inputMode={inputModeFor(signed)}
         aria-label={label}
         className={cx(
-          "h-10 w-[92px] shrink-0 rounded-[10px] border px-2.5 text-right font-mono text-[15px] tabular-nums outline-none focus:border-accent",
-          editable ? "border-line bg-surface-2 text-text" : "border-dashed border-line bg-transparent text-faint",
+          "h-10 w-[92px] shrink-0 rounded-sm border px-2.5 text-right font-mono text-[15px] tabular-nums outline-none focus:border-accent",
+          editable ? "border-line-strong bg-card text-text shadow-well" : "border-dashed border-line bg-transparent text-faint",
         )}
       />
       {suffix ? (
@@ -227,10 +228,10 @@ function Choice({
 
 /* Gaggiuino's TransitionCurve numbering — see pressure_ramp.h. */
 const RAMP_CURVES = [
-  { value: 3, label: "linear" },
-  { value: 1, label: "ease in" },
-  { value: 2, label: "ease out" },
-  { value: 0, label: "s-curve" },
+  { value: 3, label: "Linear" },
+  { value: 1, label: "Ease in" },
+  { value: 2, label: "Ease out" },
+  { value: 0, label: "S-curve" },
 ];
 
 /** One row of the About card: a label and a figure that may not be known yet. */
@@ -559,6 +560,7 @@ export function Settings() {
         <Card title="Display">
           <Hint>This browser only — none of these is sent to the machine.</Hint>
           <ThemeChoice />
+          <DepthChoice />
           <Toggle
             label="Show the graph"
             hint={
@@ -798,7 +800,7 @@ export function Settings() {
               autoComplete="off"
               spellCheck={false}
               placeholder={DEFAULT_HOST}
-              className="h-10 w-[190px] shrink-0 rounded-[10px] border border-line bg-surface-2 px-2.5 font-mono text-[15px] outline-none focus:border-accent"
+              className="h-10 w-[190px] shrink-0 rounded-sm border border-line-strong bg-card shadow-well px-2.5 font-mono text-[15px] outline-none focus:border-accent"
             />
           </div>
         </Fold>
@@ -856,7 +858,7 @@ function JournalLinkFold({ host }: { host: string }) {
           ? "offline — cached copy"
           : `${count} recipe${count === 1 ? "" : "s"}`;
   const input =
-    "h-10 w-full rounded-[10px] border border-line bg-surface-2 px-2.5 font-mono text-[14px] outline-none focus:border-accent";
+    "h-10 w-full rounded-sm border border-line-strong bg-card shadow-well px-2.5 font-mono text-[14px] outline-none focus:border-accent";
 
   return (
     <Fold title="Journal" summary={status}>
@@ -932,7 +934,7 @@ function Fold({
   children: ReactNode;
 }) {
   return (
-    <details className="group rounded-2xl border border-line bg-card shadow-raised">
+    <details className="group rounded-md border border-line bg-card shadow-raised">
       <summary className="flex min-h-[52px] cursor-pointer items-center gap-3 px-4">
         <span className="flex-1 text-[15px]">{title}</span>
         {summary !== undefined ? (
@@ -962,6 +964,29 @@ function ThemeChoice() {
     <div className="flex flex-col gap-2">
       <span className="text-[15px]">Appearance</span>
       <Segmented label="Appearance" value={pref} options={THEME_OPTIONS} onChange={setPref} />
+    </div>
+  );
+}
+
+const DEPTH_OPTIONS: { value: Depth; label: ReactNode }[] = [
+  { value: "simple", label: "Simple" },
+  { value: "barista", label: "Barista" },
+];
+
+/** How much Live shows — the same switch as the one in Live's header, and the
+ *  same store (src/depth.ts). Here as well because Settings is where someone
+ *  looks for "why does my screen look different". */
+function DepthChoice() {
+  const depth = useDepth((x) => x.depth);
+  const setDepth = useDepth((x) => x.setDepth);
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[15px]">Live screen</span>
+      <Segmented label="Live screen" value={depth} options={DEPTH_OPTIONS} onChange={setDepth} />
+      <Hint>
+        Simple shows what the machine is doing, the mode, the recipe and start. Barista adds the heater, pump and
+        pressure bars, the three shot clocks and the graph.
+      </Hint>
     </div>
   );
 }

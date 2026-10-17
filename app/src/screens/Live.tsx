@@ -1,18 +1,28 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { SELECTABLE_MODES, type SelectableMode, type ShotPhase } from "../api/types";
+import {
+  SELECTABLE_MODES,
+  type Config,
+  type SelectableMode,
+  type ShotEnd,
+  type ShotPhase,
+  type Telemetry,
+} from "../api/types";
 import {
   Bar,
   Body,
   Button,
   Card,
   Chip,
+  DepthToggle,
   ErrorBanner,
   Header,
   Hint,
   Screen,
   Segmented,
+  StatusLine,
 } from "../components/Common";
+import { Dial, HeroFigure } from "../components/Dial";
 import * as I from "../components/Icons";
 import { RecipeSelector } from "../components/RecipeSelector";
 import { ShotChart } from "../components/ShotChart";
@@ -21,7 +31,8 @@ import { formatClock, formatDecimal, formatDuration } from "../format";
 import { journal, linked } from "../api/journal";
 import { buildShotCsv, downloadShotCsv, shotFilename } from "../shotCsv";
 import { hasCompletedShot, subscribeChart, useChartPrefs } from "../store/chart";
-import { useMachine } from "../store/machine";
+import { useDepth, type Depth } from "../depth";
+import { useMachine, type Connection } from "../store/machine";
 import { useRecipes } from "../store/recipes";
 
 /* The bar is scaled to the transducer's full scale rather than to the target,
@@ -99,6 +110,130 @@ const PHASE_TEXT: Record<ShotPhase, string> = {
   extracting: "extracting",
   done: "",
 };
+
+/** The mode control's words, by depth. The VALUES posted are the API's and
+ *  never change; only what a person reads does. Someone who has never heard of
+ *  a brew mode knows what Coffee and Steam milk are, and Rest says the machine
+ *  is not heating without making it sound broken. */
+const MODE_LABEL: Record<Depth, Record<SelectableMode, string>> = {
+  simple: { idle: "Rest", brew: "Coffee", steam: "Steam milk" },
+  barista: { idle: "Idle", brew: "Brew", steam: "Steam" },
+};
+
+interface Status {
+  line: string;
+  sub?: string;
+  tone?: "hot";
+}
+
+/** The sentence at the top of Live: what the machine is doing, then what to do.
+ *
+ * Pure, over the same telemetry the rest of the screen reads, so it can never
+ * disagree with the dial under it. No time estimates: every clock on this panel
+ * comes from telemetry (docs/04-app.md), and a "ready in 2 minutes" guessed from
+ * a heating rate would be the first number on the screen that was invented.
+ * The dial shows how far there is to go instead. */
+function statusFor(
+  tel: Telemetry | null,
+  cfg: Config | null,
+  connection: Connection,
+  recipe: { name: string; target_g: number } | undefined,
+): Status {
+  if (connection !== "open" || tel === null) {
+    return connection === "connecting"
+      ? { line: "Looking for the machine…" }
+      : { line: "Can't reach the machine.", sub: "Is it switched on, and on the same Wi-Fi as this phone?" };
+  }
+  const shot = tel.shot;
+  const dec = (v: number | undefined, dp = 0) => formatDecimal(v, dp);
+  if (shot?.active) {
+    const phase = shot.phase ?? "extracting";
+    if (phase === "preinfusion") return { line: "Wetting the coffee…", sub: "Gently, before the real pressure." };
+    if (phase === "soak") return { line: "Soaking the coffee…", sub: "The pump pauses here on purpose." };
+    return {
+      line: `Pulling your shot · ${dec(shot.delivered_g)} g so far`,
+      sub: `It stops on its own at ${dec(shot.target)} g.`,
+    };
+  }
+  switch (tel.mode) {
+    case "cooldown":
+      return { line: "Cooling back down for coffee.", sub: "The pump runs with the heater off, then it switches back on its own." };
+    case "manual":
+      return { line: "In manual control.", sub: "The usual controls are paused." };
+    case "steam":
+      return tel.steam_c >= tel.setpoint_c - 3
+        ? { line: "Ready to steam.", sub: "Open the steam knob. Switch back to Coffee when you're done.", tone: "hot" }
+        : { line: "Heating for milk.", sub: "Purge the wand first, then wait for the dial.", tone: "hot" };
+    case "brew": {
+      const set = tel.setpoint_c || cfg?.brew_setpoint_c || 93;
+      if (tel.brew_c > set + 10) return { line: "Too hot for coffee right now.", sub: "Cool it down below, or give it a few minutes." };
+      if (tel.brew_c < set - 2) return { line: "Warming up.", sub: `${dec(tel.brew_c)} of ${dec(set)} °C. Grind and put a cup on while you wait.` };
+      return {
+        line: "Ready for coffee.",
+        sub: recipe ? `${recipe.name} · ${recipe.target_g} g. Put a cup on and press start.` : "Put a cup on and press start.",
+      };
+    }
+    default:
+      return { line: "Resting.", sub: "Choose Coffee to start warming up." };
+  }
+}
+
+/** How the last shot ended, in words, for the result card. Only the endings a
+ *  person did not ask for need explaining. */
+const END_TEXT: Partial<Record<ShotEnd, string>> = {
+  sensor_lost: "the pressure sensor stopped reporting",
+  timeout: "it ran past the time limit",
+  scale_stalled: "the scale stopped changing",
+  no_progress: "no coffee was coming through",
+  fault: "the machine latched a fault",
+};
+
+/** The card that appears when a shot ends: the result in one sentence.
+ *
+ * delivered_g, not net_g. The firmware freezes delivered_g at the ending, while
+ * net_g is what the scale says NOW and goes negative the moment the cup is
+ * lifted — the same trap the CSV export's latch exists for (app/AGENTS.md).
+ * Dismissed in local state and re-armed by the next shot's start edge, so it
+ * never outlives the page: nothing about a shot is kept (the "no shot history"
+ * non-goal). */
+function ShotResult({ barista }: { barista: boolean }) {
+  const active = useMachine((s) => s.telemetry?.shot?.active ?? false);
+  const end = useMachine((s) => s.telemetry?.shot?.last_end ?? "none");
+  const delivered = useMachine((s) => s.telemetry?.shot?.delivered_g);
+  const net = useMachine((s) => s.telemetry?.shot?.net_g);
+  const elapsed = useMachine((s) => s.telemetry?.shot?.elapsed_ms);
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => {
+    if (active) setDismissed(false);
+  }, [active]);
+  if (active || end === "none" || dismissed) return null;
+
+  const g = formatDecimal(delivered, 1);
+  /* Whole seconds, truncated the way formatClock() truncates, so the sentence
+   * never says 36 s beside a clock that reads 0:35. */
+  const s = String(Math.floor((elapsed ?? 0) / 1000));
+  const why = END_TEXT[end];
+  return (
+    <section className="flex flex-col gap-2.5 rounded-lg border border-line bg-card p-4 shadow-pop">
+      <div className="flex items-center justify-between gap-3">
+        <span className="label">Shot done</span>
+        <button type="button" onClick={() => setDismissed(true)} className="text-[13px] font-medium text-dim hover:text-text">
+          Dismiss
+        </button>
+      </div>
+      <p className="text-[22px] font-semibold leading-7 tracking-[-0.01em]">
+        {end === "target" || end === "recipe_complete" ? "Nice: " : end === "stopped" ? "Stopped at " : "Ended early at "}
+        <span className="font-mono font-medium">{g}</span> g in <span className="font-mono font-medium">{s}</span> s.
+      </p>
+      {why ? <p className="text-[14px] text-dim">It stopped because {why}.</p> : null}
+      {barista ? (
+        <p className="font-mono text-[13px] tabular-nums text-dim">
+          ended: {end} · scale now {formatDecimal(net, 1)} g
+        </p>
+      ) : null}
+    </section>
+  );
+}
 
 /** Roughly what uPlot's key costs below the plot, at the compacted size in
  *  index.css. Reserved rather than measured: measuring it would mean sizing the
@@ -254,9 +389,9 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
       onClick={() => void (active ? stopShot() : startShot())}
       disabled={!active && !canStart}
       className={cx(
-        "shrink-0 rounded-2xl text-center font-semibold tracking-[0.04em]",
-        "transition-opacity active:opacity-80 disabled:opacity-35",
-        active ? "bg-stop text-stop-ink ring-4 ring-bad/10" : "bg-go text-go-ink",
+        "shrink-0 rounded-md text-center font-semibold tracking-[0.04em] shadow-key",
+        "transition-[opacity,translate] enabled:active:translate-y-px disabled:opacity-35",
+        active ? "bg-stop text-stop-ink ring-4 ring-bad-soft" : "bg-go text-go-ink",
         /* Beside the chart it is tall rather than wide, which is the better
            shape for a thumb holding a phone sideways. Bounded, not flex-1:
            letting it take the whole column made a 700 px button, which is not
@@ -272,7 +407,7 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
     <button
       type="button"
       onClick={onClose}
-      className="shrink-0 rounded-[10px] border border-line-strong bg-card px-3 py-1.5 text-[13px] font-medium text-text"
+      className="shrink-0 rounded-sm border border-line-strong bg-card px-3 py-1.5 text-[13px] font-medium text-text"
     >
       Close
     </button>
@@ -293,7 +428,7 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
     <button
       type="button"
       onClick={downloadShotCsv}
-      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-line-strong bg-card px-3 py-1.5 text-[13px] font-medium text-text"
+      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-sm border border-line-strong bg-card px-3 py-1.5 text-[13px] font-medium text-text"
     >
       <I.Download size={13} />
       Save CSV
@@ -325,7 +460,7 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
           .catch((e: unknown) => setUpload({ state: "error", text: e instanceof Error ? e.message : "upload failed" }));
       }}
       className={cx(
-        "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[10px] border bg-card px-3 py-1.5 text-[13px] font-medium disabled:opacity-60",
+        "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-sm border bg-card px-3 py-1.5 text-[13px] font-medium disabled:opacity-60",
         mine?.state === "error" ? "border-hot text-hot-ink" : "border-line-strong text-text",
       )}
     >
@@ -434,6 +569,9 @@ export function Live() {
   const clearFault = useMachine((x) => x.clearFault);
   const cooldown = useMachine((x) => x.cooldown);
   const graphOn = useChartPrefs((s) => s.enabled);
+  const connection = useMachine((x) => x.connection);
+  const depth = useDepth((s) => s.depth);
+  const recipe = useRecipes((s) => s.recipes.find((r) => r.id === s.selected));
   const [expanded, setExpanded] = useState(false);
 
   const n = (v: number | undefined | null, dp = 1) => formatDecimal(v, dp);
@@ -445,23 +583,24 @@ export function Live() {
   const phase: ShotPhase = shot?.phase ?? "idle";
 
   /* A latched fault replaces the whole screen. No partial UI, and no ambiguity
-   * about whether the machine is live. */
+   * about whether the machine is live. It reads the same at both depths: the
+   * machine says, in the first person, that it is safe before anything else,
+   * then what happened, then the code for whoever is debugging it. */
   if (tel?.fault) {
     return (
       <Screen>
         <Header right={<Chip tone="bad" solid>Fault</Chip>} />
         <div className="h-1 shrink-0 bg-bad" />
         <Body>
-          <div className="flex flex-col gap-3 pt-3">
-            <span className="flex size-[52px] items-center justify-center rounded-2xl bg-bad/10 text-bad-ink">
-              <I.Warning size={26} />
+          <div className="flex flex-col gap-3 rounded-lg bg-bad-soft p-5">
+            <span className="flex size-11 items-center justify-center rounded-full bg-bad text-stop-ink">
+              <I.Warning size={22} />
             </span>
-            <span className="font-mono text-[13px] uppercase tracking-[0.06em] text-bad-ink">
-              {tel.fault}
-            </span>
-            <p className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">
-              {faultText(tel.fault, cfg?.steam_timeout_s)}
+            <p className="text-[24px] font-semibold leading-tight tracking-[-0.015em] text-bad-ink">
+              I switched the heater and pump off.
             </p>
+            <p className="text-[16px] leading-6">{faultText(tel.fault, cfg?.steam_timeout_s)}</p>
+            <span className="font-mono text-[12px] uppercase tracking-[0.06em] text-bad-ink">fault · {tel.fault}</span>
           </div>
           {/* The figures, read live rather than asserted: the firmware has cut
               the heater and pump, and this shows that it actually did. */}
@@ -474,8 +613,8 @@ export function Live() {
             </dl>
           </Card>
           <Hint>
-            The heater and pump are off. If the cause is still present it will latch again
-            immediately, which means the fault is real rather than stale.
+            If the cause is still present it will latch again immediately, which means the fault is real rather than
+            stale.
           </Hint>
         </Body>
         {/* In the slot START/STOP holds on every other screen state. */}
@@ -496,9 +635,13 @@ export function Live() {
   const bar = tel?.pressure_bar ?? null;
   const target = tel?.pressure_target_bar ?? 0;
   const active = shot?.active ?? false;
+  const barista = depth === "barista";
+  const said = statusFor(tel, cfg, connection, recipe);
 
   /* What the header says the machine is doing. Running a shot is the loud one,
-   * solid accent, because it is the state in which a glance matters most. */
+   * solid accent, because it is the state in which a glance matters most. At
+   * Simple depth the sentence below says all of this, so the chip is left out
+   * and the header holds only the lamp and the depth switch. */
   const status = active ? (
     <Chip solid>Shot running</Chip>
   ) : steam ? (
@@ -511,49 +654,67 @@ export function Live() {
     <Chip tone="dim">{mode === "manual" ? "Manual" : "Idle"}</Chip>
   );
 
+  const temp = steam ? tel?.steam_c : tel?.brew_c;
+  const setpoint = tel?.setpoint_c ?? (steam ? cfg?.steam_setpoint_c : cfg?.brew_setpoint_c);
 
   return (
     <Screen>
-      <Header right={status} />
+      <Header right={barista ? <span className="hidden sm:contents">{status}</span> : undefined} trailing={<DepthToggle />} />
       <ErrorBanner />
       <Body wide>
-        {/* Two columns from md up: readouts on the left, the things you set and
-            press on the right, under which the pinned control sits. Each column
-            stacks on its own, so a tall card on one side leaves no hole in the
-            other. On a phone the two wrappers are `display: contents` and the
-            cards fall into one column in the order a shot is made —
-            temperature, recipe, the live bars, the shot, the mode — which is
-            what the order-* classes spell out. */}
+        {/* Two columns from md up: what the machine is doing on the left, the
+            things you set and press on the right, under which the pinned
+            control sits. Each column stacks on its own, so a tall card on one
+            side leaves no hole in the other. On a phone the two wrappers are
+            `display: contents` and the cards fall into one column — the
+            sentence, the dial, then (Barista) the live detail, then what you
+            choose, nearest the thumb and the START slot — which is what the
+            order-* classes spell out.
+
+            Simple and Barista are this ONE screen with the detail cards shown
+            or not (src/depth.ts). Nothing moves between them: a card that
+            Barista adds only ever appears between two that Simple already had,
+            so switching never shifts a control a thumb has already found. */}
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:gap-4">
           <div className="contents md:flex md:min-w-0 md:flex-1 md:flex-col md:gap-4">
-          <Card className={cx("order-1 items-center text-center md:order-none", steam && "border-t-[3px] border-t-hot")}>
+          <div className="order-1 pt-1 md:order-none">
+            <StatusLine line={said.line} sub={said.sub} tone={said.tone} />
+          </div>
+          <Card className={cx("order-2 items-center gap-2 text-center md:order-none", steam && "border-t-[3px] border-t-hot")}>
             <span className={cx("label", steam && "text-hot-ink")}>{steam ? "Steam" : "Brew"}</span>
-            <span
-              className={cx(
-                "font-mono text-[68px] font-light leading-none tracking-[-0.04em] tabular-nums sm:text-[72px]",
-                steam && "text-hot-ink",
-              )}
+            {/* The dial is the plate; the number is the reading. Brew is
+                scaled 20–100 °C and steam 80–150 °C, so a cold machine shows a
+                short arc, never a needle parked at nothing. */}
+            <Dial
+              value={temp}
+              min={steam ? 80 : 20}
+              max={steam ? 150 : 100}
+              major={steam ? 2 : 4}
+              setpoint={setpoint}
+              hot={steam}
+              label={`${steam ? "Steam" : "Brew"} temperature ${n(temp, 1)} °C, setpoint ${n(setpoint, 0)} °C`}
             >
-              {n(steam ? tel?.steam_c : tel?.brew_c, 1)}
-              <span className="ml-1 text-2xl tracking-normal text-dim">°C</span>
-            </span>
-            <div className="grid w-full grid-cols-2 border-t border-line pt-3">
-              <div>
-                <div className="label text-[10px]">Setpoint</div>
-                <div className="font-mono text-lg tabular-nums">{n(tel?.setpoint_c, 1)} °C</div>
-              </div>
-              <div className="border-l border-line">
-                <div className="label text-[10px]">{steam ? "Brew probe" : "Steam probe"}</div>
-                <div className="font-mono text-lg tabular-nums text-dim">
-                  {n(steam ? tel?.brew_c : tel?.steam_c, 1)} °C
+              <HeroFigure value={n(temp, 1)} unit="°C" hot={steam} />
+            </Dial>
+            {barista ? (
+              <div className="grid w-full grid-cols-2 border-t border-line pt-3">
+                <div>
+                  <div className="label text-[10px]">Setpoint</div>
+                  <div className="font-mono text-lg tabular-nums">{n(tel?.setpoint_c, 1)} °C</div>
+                </div>
+                <div className="border-l border-line">
+                  <div className="label text-[10px]">{steam ? "Brew probe" : "Steam probe"}</div>
+                  <div className="font-mono text-lg tabular-nums text-dim">
+                    {n(steam ? tel?.brew_c : tel?.steam_c, 1)} °C
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : null}
           </Card>
           {/* Only while steaming, and only when the feature is on: a session
               budget of 0 s used means it has not been enabled. The pump reads
               3 % on the bar below during a dose, which is easy to miss. */}
-          {steam && (cfg?.steam_fill_pct ?? 0) > 0 ? (
+          {barista && steam && (cfg?.steam_fill_pct ?? 0) > 0 ? (
             <Card className="order-3 md:order-none">
               <div className="flex items-center justify-between">
                 <h2 className="label">Water fill</h2>
@@ -567,7 +728,8 @@ export function Live() {
               />
             </Card>
           ) : null}
-          <Card className="order-4 md:order-none">
+          {barista ? (
+          <Card className="order-4 gap-4 md:order-none">
             <Bar
               label="Heater"
               value={`${Math.round((tel?.heater ?? 0) * 100)}%`}
@@ -611,6 +773,8 @@ export function Live() {
               fill={bar !== null && bar > PRESSURE_WARN_BAR ? "bg-hot" : "bg-accent"}
             />
           </Card>
+          ) : null}
+          {barista ? (
           <Card className="order-5 md:order-none">
             <div className="flex items-center justify-between gap-3">
               <h2 className="label">Scale</h2>
@@ -621,7 +785,7 @@ export function Live() {
             <div className="flex items-baseline justify-between gap-3">
               <span className="font-mono text-[44px] font-light leading-none tracking-[-0.03em] tabular-nums">
                 {n(tel?.weight_g, 2)}
-                <span className="ml-1 text-lg tracking-normal text-dim">g</span>
+                <span className="ml-1 font-sans text-lg tracking-normal text-dim">g</span>
               </span>
               {active ? (
                 <span className="font-mono text-lg tabular-nums text-dim">/ {n(shot?.target, 1)} g</span>
@@ -630,7 +794,7 @@ export function Live() {
 
             {active ? (
               <>
-                <div className="h-2.5 rounded-full bg-sunken">
+                <div className="h-2.5 rounded-full bg-sunken shadow-well">
                   <div
                     className="h-2.5 rounded-full bg-accent transition-[width] duration-100"
                     style={{
@@ -651,7 +815,7 @@ export function Live() {
                 and it FREEZES these three at the ending, so the finished shot's
                 times stay on screen instead of blanking to 0:00 at the one moment
                 they are worth reading. */}
-            <div className="flex border-t border-line pt-3">
+            <div className="flex gap-2 rounded-md bg-sunken px-3.5 py-3 shadow-well">
               <Clock
                 label="Pre-infusion"
                 ms={shot?.preinfusion_ms}
@@ -662,7 +826,7 @@ export function Live() {
             </div>
 
             {active && shot?.disturbed ? (
-              <div className="flex items-center gap-2.5 rounded-xl bg-warn/10 px-3.5 py-2.5 text-[13px] text-warn-ink">
+              <div className="flex items-center gap-2.5 rounded-sm bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn-ink">
                 <I.Warning />
                 Scale disturbed — the yield is read at the cut
               </div>
@@ -674,9 +838,21 @@ export function Live() {
               </span>
             ) : null}
           </Card>
+          ) : null}
+          {/* Simple keeps one warning from the scale card, because it is about
+              the cup and not about the machine's internals. */}
+          {!barista && active && shot?.disturbed ? (
+            <div className="order-5 flex items-center gap-2.5 rounded-sm bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn-ink md:order-none">
+              <I.Warning />
+              Something knocked the scale — the yield is read at the cut.
+            </div>
+          ) : null}
           </div>
           <div className="contents md:flex md:w-[360px] md:shrink-0 md:flex-col md:gap-4">
-          <div className="order-2 md:order-none">
+          <div className="order-6 md:order-none">
+            <ShotResult barista={barista} />
+          </div>
+          <div className="order-7 md:order-none">
             <RecipeSelector />
           </div>
           {/* The graph is NOT on this screen, only behind this button — on every
@@ -687,31 +863,33 @@ export function Live() {
               START/STOP control all ended up. See app/AGENTS.md before putting a
               chart back on Live, however much room a wide screen seems to have.
 
+              Barista only: it is the deepest view this panel has.
+
               Nothing is lost by not drawing: the recorder in store/chart.ts
               subscribes at module scope, so it runs whether or not a chart is
               mounted. Open this ten seconds into an extraction and the curve is
               there from t = 0. */}
-          {graphOn ? (
+          {graphOn && barista ? (
             <button
               type="button"
               onClick={() => setExpanded(true)}
               className={cx(
-                "flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-line-strong bg-card text-[15px] font-medium text-text hover:border-dim",
-                "order-6 md:order-none",
+                "flex h-12 shrink-0 items-center justify-center gap-2 rounded-sm border border-line-strong bg-card text-[15px] font-medium text-text hover:bg-surface-2",
+                "order-8 md:order-none",
               )}
             >
               <I.Profile size={18} />
               Shot graph
             </button>
           ) : null}
-          <div className="order-7 md:order-none">
+          <div className="order-9 md:order-none">
             <Segmented
               big
               label="Mode"
               value={(SELECTABLE_MODES as readonly string[]).includes(mode) ? (mode as SelectableMode) : null}
               options={SELECTABLE_MODES.map((m: SelectableMode) => ({
                 value: m,
-                label: m,
+                label: MODE_LABEL[depth][m],
                 hot: m === "steam",
               }))}
               onChange={(m) => setMode(m)}
@@ -719,7 +897,7 @@ export function Live() {
             />
           </div>
           {mode === "cooldown" ? (
-            <Card className="order-8 md:order-none">
+            <Card className="order-10 md:order-none">
               <p className="text-sm">
                 Cooling the boiler back to brew temperature. The pump is running and the heater is
                 off.
@@ -727,7 +905,7 @@ export function Live() {
             </Card>
           ) : null}
           {tooHotToBrew && !active && mode !== "cooldown" ? (
-            <div className="order-9 flex flex-col gap-2 md:order-none">
+            <div className="order-11 flex flex-col gap-2 md:order-none">
               <Button label="Cool down for brewing" tone="plain" onClick={() => void cooldown()} />
               <Hint>
                 The boiler is well above brew temperature. Cooling runs the pump with the heater
@@ -741,15 +919,16 @@ export function Live() {
 
       {/* START / STOP, pinned below the scrolling column so it is in the same
           place whatever the screen above it holds — never scrolled away, never
-          moved by a card appearing. Disabled, it keeps its size and says why
-          inside itself rather than vanishing. */}
+          moved by a card appearing, and identical at both depths. Disabled, it
+          keeps its size and says why inside itself rather than vanishing, in
+          the words the mode control is using. */}
       <Pinned>
         <Button
           big
           label={active ? "STOP" : "START SHOT"}
           tone={active ? "danger" : "go"}
           disabled={!active && mode !== "brew"}
-          reason="switch to brew"
+          reason={barista ? "switch to brew" : "choose Coffee first"}
           onClick={() => void (active ? stopShot() : startShot())}
         />
       </Pinned>

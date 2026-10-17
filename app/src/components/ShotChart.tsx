@@ -112,7 +112,7 @@ function phaseBands(u: uPlot) {
   ctx.beginPath();
   ctx.rect(left, top, width, height);
   ctx.clip();
-  ctx.font = `${Math.round(10 * devicePixelRatio)}px "Geist Mono", ui-monospace, monospace`;
+  ctx.font = `${Math.round(10 * devicePixelRatio)}px "JetBrains Mono", ui-monospace, monospace`;
   ctx.textBaseline = "top";
 
   for (let i = 0; i < x.length; i++) {
@@ -188,7 +188,7 @@ export function ShotChart({
     const gridStroke = token("--pc-line");
     /* The figures on the axes in the same mono as every other figure on the
      * panel. A canvas cannot inherit a font, so it is named — never a colour. */
-    const font = '10px "Geist Mono", ui-monospace, monospace';
+    const font = '10px "JetBrains Mono", ui-monospace, monospace';
 
     const chart = new uPlot(
       {

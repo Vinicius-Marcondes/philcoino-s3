@@ -71,7 +71,7 @@ export function Scale() {
                 onChange={(e) => setKnown(e.target.value)}
                 inputMode="decimal"
                 aria-label="Known mass in grams"
-                className="h-12 w-full rounded-xl border border-line bg-surface-2 pl-3.5 pr-10 font-mono text-[17px] tabular-nums outline-none focus:border-accent"
+                className="h-12 w-full rounded-sm border border-line-strong bg-card shadow-well pl-3.5 pr-10 font-mono text-[17px] tabular-nums outline-none focus:border-accent"
               />
               <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center font-mono text-[13px] text-faint">
                 g

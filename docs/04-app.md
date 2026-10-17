@@ -120,6 +120,41 @@ already existed.
 
 The default screen and the one that matters.
 
+**It is used by two people at two depths.** A switch in the header, Simple or Barista, decides
+how much of it shows. It is kept per browser in `localStorage` under `philcoino.depth`, beside
+`philcoino.theme` and `philcoino.chart`, and is never a config field: a phone on the counter
+can stay Simple while a laptop stays Barista. `src/depth.ts` holds it; Settings → Display has
+the same switch.
+
+- **Simple** (the default) reads top to bottom:
+  - a sentence saying what the machine is doing and what to do next ("Ready for coffee.",
+    "Warming up.", "Pulling your shot · 24 g so far"), built by `statusFor()` in
+    `screens/Live.tsx` from the same telemetry as everything else;
+  - the temperature on a VU-style dial;
+  - the recipe cards;
+  - the mode, worded **Rest · Coffee · Steam milk**;
+  - START.
+- **Barista** adds what the sketch below shows: the setpoint and other probe, the heater, pump
+  and pressure bars, the scale card with the three clocks, the water fill and the shot graph
+  button. The mode reads **Idle · Brew · Steam**.
+
+It is **one** Live screen with cards shown or hidden, not a second implementation of it. A card
+Barista adds only appears between two that Simple already shows, so switching never moves a
+control someone has already found. The values posted to `/api/mode` are the API's whatever the
+words say. **Nothing that keeps the machine safe depends on the depth**: the shot slot, a fault,
+the connection lamp and SIMULATED read the same at both.
+
+The status sentence gives **no time estimate**. Every clock on this panel comes from telemetry
+(below), and "ready in about two minutes" guessed from a heating rate would be the first
+invented number on the screen. The dial shows how far there is to go instead.
+
+When a shot ends, a dismissible card says how it went ("Nice: 36.2 g in 35 s."). It reads
+`delivered_g`, which the firmware freezes at the ending, never `net_g`, which goes negative the
+moment the cup is lifted. It is local state, re-armed by the next start edge, and dies with the
+page.
+
+The sketch is the Barista layout:
+
 ```
 ┌─────────────────────────────┐
 │  ●  philcoino-s3.local         │   connection dot: green / amber / red
@@ -171,6 +206,9 @@ The default screen and the one that matters.
   only when it is switched on. It used to be a card here and two passes went into making that
   card readable on a phone; see below for why it left.
 - Mode is a segmented control; changing it posts `/api/mode`.
+- Recipes are a horizontal rail of cards: the name, the first line of the recipe's notes, the
+  temperature and the yield. **There is no line drawing of the profile on them.** That keeps the
+  "no chart on Live" rule to the letter; the shape lives on the Recipes tab.
 - The big button is Start when idle and Stop during a shot. It is the largest touch target on
   the screen, because it is the one you reach for with a cup in the other hand.
 - When a fault is latched, the whole screen is replaced by the fault code, an explanation, and
@@ -256,14 +294,28 @@ renders and no component reads a colour.
 
 ### The look
 
-Since the rebrand the panel uses the journal's design system — "a precise instrument": cool
-neutrals, one blue accent, Geist for words and Geist Mono for every figure — copied into
-`src/index.css`, not imported. Two things are the machine's own. The **type scale**: a reading
-is 68–72 px, because this is glanced at standing up with a cup in the other hand. And three
-colours: `hot` for heat (orange, so a steaming boiler never reads as a fault), and `go` / `stop`
-for the shot control alone.
+The panel follows the **Philcoino design system**
+(https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7), "a well-kept hi-fi in a warm kitchen", in
+its **Walnut & Brass** palette. The palette has light and dark themes:
 
-What the rebrand did **not** change, because none of it is style:
+- linen and walnut grounds;
+- one petrol-teal accent for actions;
+- brass for identity only: the steam in the mark, the dial's needle, the product name;
+- Bricolage Grotesque for words and JetBrains Mono for every figure.
+
+The values live in `src/index.css`. This panel moved first; the journal still carries the
+previous "precise instrument" values until its own rollout.
+
+Two things are the machine's own:
+
+- **The type scale.** A reading is 64–72 px, because this is glanced at standing up with a cup
+  in the other hand.
+- **Three colours.** `hot` is heat, orange so a steaming boiler never reads as a fault. `go`
+  and `stop` are for the shot control alone.
+
+Brass is never a state: amber already means warn, and the two must not be confused.
+
+What the redesigns did **not** change, because none of it is style:
 
 - **START / STOP sits in one pinned slot** under the scrolling column, never scrolled away and
   never moved by a card appearing above it. Disabled, it keeps its size and says why inside
@@ -278,7 +330,8 @@ Settings keeps the everyday sections open (Temperature, Shot, Pressure, Display)
 commissioning ones — steam fill, both calibrations, pump, both PID sets, connection — under
 "Advanced & calibration", so a setpoint is not a scroll past the PID gains. Display carries the
 Light / Dark / System switch (`src/theme.ts`, browser-only). From `md` up the tab bar moves to
-the top and Live takes two columns; the other screens keep a phone-width measure.
+the top and Live takes two columns; the other screens keep a phone-width measure. Display also
+carries the Simple / Barista switch described under [Live](#live).
 
 ## The shot graph
 
