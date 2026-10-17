@@ -230,29 +230,31 @@ Several docs carry explicit "not yet run on hardware" markers; keep them honest.
 "a well-kept hi-fi in a warm kitchen", palette **Walnut & Brass**. It is the design for all three
 surfaces and is being rolled out one at a time:
 
-- **The machine panel (`app/`) follows it now.** Read its README, its `03-machine.md` section and
-  the component cards before touching `app/`. Its tokens are in `app/src/index.css`, and
-  `docs/04-app.md` "The look" records the choices that are the machine's own.
-- **The journal and the site still follow the Rebrand canvas below** until their own rollouts.
-  When one moves, update this section in the same change.
+- **The machine panel (`app/`) and the journal (`journal/client/`) follow it now.** Read its
+  README and the section for the surface (`03-machine.md` or `04-journal.md`) and the component
+  cards before touching either. The tokens are in `app/src/index.css` and
+  `journal/client/src/index.css`. `docs/04-app.md` "The look" and `docs/07-journal.md` "The
+  screens" record the choices that are each surface's own.
+- **The site still follows its own canvas, composed from the Rebrand canvas below**, until its
+  rollout. When it moves, update this section in the same change.
 
 Read it with the Artifact tool (`action: "read"`, `path: "project/README.md"`), never with
 WebFetch or curl. Three alternative palettes (Aluminium & Cobalt, Oat & Plum, Valve & Dial) are
 recorded in its Palettes section for a possible future theme picker, and are not in use.
 
-### The Rebrand canvas (journal and site, until they move)
+### The Rebrand canvas (the site, until it moves)
 
 **https://claude.ai/artifact/7rJ58Ynd85txCHFVyqrnWm** — the "Philcoino Rebrand" Design canvas.
-It is the design both UIs were rebuilt from, and it is still the reference for every visual change
-to `journal/client/` (and, through the site canvas, `site/`). Its `Machine*` boards are
-superseded by the design system above and kept only as history. Read it with the Artifact tool (`action: "read"`, `path:
+It is the design both UIs were rebuilt from. It remains the reference for `site/`, through the site
+canvas. Its `Machine*` and journal boards are superseded by the design system above and are kept
+only as history. Read it with the Artifact tool (`action: "read"`, `path:
 "project/<board>.dc.html"`), never with WebFetch or curl.
 
 | Boards | What they are |
 |---|---|
 | `Components`, `MachineFoundations` | the shared parts and the machine's tokens, type scale and colours — read these first |
 | `Machine*` (`LiveReady`, `LiveShot`, `LiveSteam`, `Fault`, `Graph`, `Recipes`, `Scale`, `Settings`, `Desktop`) | the machine panel **as it was** — superseded for `app/` |
-| `Main`, `Home`, `Shots`, `Shot`, `Compare`, `Beans`, `Recipes`, `Import`, `SignIn`, `Phone*` | the journal, `journal/client/` |
+| `Main`, `Home`, `Shots`, `Shot`, `Compare`, `Beans`, `Recipes`, `Import`, `SignIn`, `Phone*` | the journal **as it was** — superseded for `journal/client/` |
 
 **Before touching any screen, component or style, read the board for it and match it** — layout,
 spacing, radii, type, colour and the states it draws. A new screen or control is composed from

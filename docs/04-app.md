@@ -321,8 +321,8 @@ its **Walnut & Brass** palette. The palette has light and dark themes:
 - brass for identity only: the steam in the mark, the dial's needle, the product name;
 - Bricolage Grotesque for words and JetBrains Mono for every figure.
 
-The values live in `src/index.css`. This panel moved first; the journal still carries the
-previous "precise instrument" values until its own rollout.
+The values live in `src/index.css`. The journal carries the same system in its own copy
+(`docs/07-journal.md`, "The screens"), and the two agree byte for byte on the chart series.
 
 Two things are the machine's own:
 

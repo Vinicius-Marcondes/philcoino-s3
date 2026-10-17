@@ -102,7 +102,7 @@ export function Recipes() {
         <div className="flex flex-wrap items-start gap-5">
           <nav
             aria-label="Recipe library"
-            className="w-full overflow-hidden rounded-[14px] border border-line bg-card shadow-raised md:w-[340px] md:shrink-0"
+            className="w-full overflow-hidden rounded-md border border-line bg-card shadow-raised md:w-[340px] md:shrink-0"
           >
             {entries.map((e) => {
               const on = current?.id === e.id;
@@ -114,7 +114,7 @@ export function Recipes() {
                   onClick={() => setSelected(e.id)}
                   className={cx(
                     "flex w-full flex-col gap-1 border-b border-line px-[18px] py-3.5 text-left last:border-0 transition-colors",
-                    on ? "bg-accent/10 shadow-[inset_2px_0_0_var(--pc-accent)]" : "hover:bg-surface-2",
+                    on ? "bg-accent-soft shadow-[inset_2px_0_0_var(--pc-accent)]" : "hover:bg-surface-2",
                   )}
                 >
                   <span className="flex items-baseline justify-between gap-3 text-sm">
@@ -133,7 +133,7 @@ export function Recipes() {
           </nav>
 
           {current !== null && (
-            <article className="min-w-0 flex-1 basis-[480px] rounded-[14px] border border-line bg-card shadow-raised">
+            <article className="min-w-0 flex-1 basis-[480px] rounded-md border border-line bg-card shadow-raised">
               <header className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-4">
                 <div className="flex min-w-0 flex-col gap-1">
                   <h2 className="text-xl font-semibold tracking-[-0.015em]">{current.recipe.name}</h2>

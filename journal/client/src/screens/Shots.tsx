@@ -143,7 +143,7 @@ export function Shots({
     <div className="flex flex-col gap-5 pb-24">
       <PageHeader title="Shots" count={shots === null ? undefined : (visible?.length ?? 0)} />
 
-      <div className="sticky top-[57px] z-10 -mx-1 flex flex-wrap items-center gap-2.5 rounded-[14px] border border-line bg-card/95 p-2.5 shadow-raised backdrop-blur md:top-[69px]">
+      <div className="sticky top-[57px] z-10 -mx-1 flex flex-wrap items-center gap-2.5 rounded-md border border-line bg-card/95 p-2.5 shadow-raised backdrop-blur md:top-[69px]">
         <SearchInput value={q} onChange={setQ} placeholder="Search notes" shortcut="/" inputRef={search} />
         <Select
           aria-label="Bean"
@@ -199,7 +199,7 @@ export function Shots({
           </Empty>
         </Card>
       ) : (
-        <div className="overflow-x-auto rounded-[14px] border border-line bg-card shadow-raised">
+        <div className="overflow-x-auto rounded-md border border-line bg-card shadow-raised">
           <div className="min-w-[960px]">
             <div className={cx(ROW, "h-10 border-b border-line")}>
               <span className={CHECK_SLOT} />
@@ -348,7 +348,7 @@ function ShotRow({
         </span>
         <span>
           {unwritten ? (
-            <span className="inline-flex h-6 items-center rounded-md border border-dashed border-warn px-2 text-[11px] text-warn-ink">
+            <span className="inline-flex h-6 items-center rounded-[6px] border border-dashed border-warn px-2 text-[11px] text-warn-ink">
               add notes
             </span>
           ) : (
@@ -387,12 +387,12 @@ function CompareTray({
       aria-label="Compare selection"
       className="fixed inset-x-0 bottom-[88px] z-20 flex justify-center px-4 md:bottom-6"
     >
-      <div className="flex max-w-full flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-card py-2.5 pl-4 pr-2.5 shadow-pop">
+      <div className="flex max-w-full flex-wrap items-center gap-2.5 rounded-md border border-line bg-card py-2.5 pl-4 pr-2.5 shadow-pop">
         <span className="label hidden sm:inline">Compare</span>
         {picked.map((s, i) => (
           <span
             key={s.id}
-            className="inline-flex h-[30px] items-center gap-2 rounded-lg border border-line bg-surface-2 pl-2.5 pr-1 text-[13px]"
+            className="inline-flex h-[30px] items-center gap-2 rounded-sm border border-line bg-surface-2 pl-2.5 pr-1 text-[13px]"
           >
             <span
               className="h-[3px] w-3.5 rounded-full"

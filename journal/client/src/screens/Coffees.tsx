@@ -160,7 +160,7 @@ function BeanCard({
   }
 
   return (
-    <article className="flex flex-col rounded-[14px] border border-line bg-card shadow-raised">
+    <article className="flex flex-col rounded-md border border-line bg-card shadow-raised">
       <div className="flex flex-col gap-1 px-5 pb-3.5 pt-[18px]">
         {/* "Most recent" is the server's order: open bags first, then by their
             latest shot, so the first open bag with a shot is the one being
@@ -169,7 +169,7 @@ function BeanCard({
           <span
             className={cx(
               "h-[7px] w-[7px] rounded-full",
-              coffee.archived ? "bg-line-strong" : current ? "bg-accent ring-[3px] ring-accent/15" : "bg-line-strong",
+              coffee.archived ? "bg-line-strong" : current ? "bg-accent ring-[3px] ring-accent-soft" : "bg-line-strong",
             )}
           />
           <span className={cx("label text-[10px]", current && "text-accent")}>
@@ -276,7 +276,7 @@ function CoffeeForm({
 
   return (
     <form
-      className="flex flex-col gap-3 rounded-[14px] border-[1.5px] border-dashed border-line-strong bg-surface-2 p-5"
+      className="flex flex-col gap-3 rounded-md border-[1.5px] border-dashed border-line-strong bg-surface-2 p-5"
       onSubmit={(e) => {
         e.preventDefault();
         setError(null);

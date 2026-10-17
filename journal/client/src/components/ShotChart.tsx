@@ -185,7 +185,7 @@ export function ShotChart({ layers, visible, height, colorBy }: Props) {
     /* The figures on the axes are set in the same mono as every other figure
      * on the page. A canvas cannot inherit a font, so it is named here — the
      * family only, never a colour. */
-    const font = '10px "Geist Mono Variable", ui-monospace, monospace';
+    const font = '10px "JetBrains Mono Variable", ui-monospace, monospace';
 
     const axis = {
       stroke: axisColor,

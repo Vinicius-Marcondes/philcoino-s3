@@ -228,7 +228,7 @@ function Shell({ onOut }: { onOut: () => void }) {
                 "journal" floating beside the name rather than under its line. */}
             <span className="inline-flex items-baseline gap-1">
               <span className="text-[15px] font-semibold leading-none tracking-[-0.02em]">philcoino</span>
-              <span className="label hidden text-[14px] leading-none sm:inline">journal</span>
+              <span className="label hidden text-[12px] leading-none text-brass-ink sm:inline">journal</span>
             </span>
           </a>
           {TABS.map((t) => (
@@ -244,7 +244,7 @@ function Shell({ onOut }: { onOut: () => void }) {
               {t.label}
               {t.path === "/shots" && unjournaled > 0 && (
                 <span
-                  className="rounded-full bg-warn/10 px-1.5 font-mono text-[11px] text-warn-ink"
+                  className="rounded-full bg-warn-soft px-1.5 font-mono text-[11px] text-warn-ink"
                   title={`${unjournaled} without notes`}
                 >
                   {unjournaled}
@@ -280,7 +280,7 @@ function Shell({ onOut }: { onOut: () => void }) {
             className={cx(
               buttonClass("accent", "sm"),
               "hidden h-9 px-3.5 md:inline-flex",
-              head === "upload" && "ring-[3px] ring-accent/15",
+              head === "upload" && "ring-[3px] ring-accent-soft",
             )}
           >
             <I.Upload size={14} />
@@ -306,7 +306,7 @@ function Shell({ onOut }: { onOut: () => void }) {
         <a
           {...linkProps("/upload")}
           aria-label="Import shots"
-          className="flex h-[52px] w-[52px] items-center justify-center justify-self-center rounded-2xl bg-accent text-accent-ink shadow-pop"
+          className="flex h-[52px] w-[52px] items-center justify-center justify-self-center rounded-md bg-accent text-accent-ink shadow-pop"
         >
           <I.Upload size={22} />
         </a>
@@ -370,7 +370,7 @@ function AccountMenu({ onOut, active }: { onOut: () => void; active: boolean }) 
     };
   }, [open]);
 
-  const row = "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-surface-2";
+  const row = "flex h-9 items-center gap-2.5 rounded-sm px-2.5 text-[13px] hover:bg-surface-2";
 
   return (
     <div ref={root} className="relative ml-1.5">
@@ -390,7 +390,7 @@ function AccountMenu({ onOut, active }: { onOut: () => void; active: boolean }) 
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-30 mt-2 flex w-64 flex-col rounded-xl border border-line bg-card p-1.5 shadow-pop"
+          className="absolute right-0 top-full z-30 mt-2 flex w-64 flex-col rounded-sm border border-line bg-card p-1.5 shadow-pop"
         >
           <a role="menuitem" {...linkProps("/account")} className={cx(row, "text-text")}>
             Account &amp; password

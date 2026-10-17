@@ -99,7 +99,7 @@ export function Compare({ ids }: { ids: string[] }) {
             <div
               key={s.id}
               className={cx(
-                "flex flex-col gap-2 rounded-xl border border-line bg-card px-4 py-3.5 shadow-raised transition-opacity",
+                "flex flex-col gap-2 rounded-sm border border-line bg-card px-4 py-3.5 shadow-raised transition-opacity",
                 off && "opacity-50",
               )}
               style={{ borderTop: `3px solid var(${colourOf(i)})` }}
@@ -115,7 +115,7 @@ export function Compare({ ids }: { ids: string[] }) {
                   aria-pressed={!off}
                   aria-label={off ? "Show this shot" : "Hide this shot"}
                   title={off ? "Show this shot" : "Hide this shot"}
-                  className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-dim hover:bg-sunken hover:text-text"
+                  className="ml-auto flex h-7 w-7 items-center justify-center rounded-[6px] text-dim hover:bg-sunken hover:text-text"
                 >
                   {/* Kept visible when hidden, just faded: the card is how you
                     * know which one you are turning back on. */}
@@ -135,7 +135,7 @@ export function Compare({ ids }: { ids: string[] }) {
         })}
       </div>
 
-      <section aria-label="Overlaid traces" className="rounded-[14px] border border-line bg-card shadow-raised">
+      <section aria-label="Overlaid traces" className="rounded-md border border-line bg-card shadow-raised">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3.5">
           {SERIES.map((s) => {
             const on = visible.includes(s.key);
@@ -173,7 +173,7 @@ export function Compare({ ids }: { ids: string[] }) {
         </p>
       </section>
 
-      <section aria-label="Side by side" className="overflow-x-auto rounded-[14px] border border-line bg-card shadow-raised">
+      <section aria-label="Side by side" className="overflow-x-auto rounded-md border border-line bg-card shadow-raised">
         <table className="w-full min-w-[720px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-line">

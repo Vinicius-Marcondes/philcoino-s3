@@ -37,7 +37,7 @@ export function Gate({ subtitle, children }: { subtitle: ReactNode; children: Re
             <div className="mt-1.5 text-sm text-dim">{subtitle}</div>
           </div>
         </div>
-        <div className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-6 shadow-pop">
+        <div className="flex flex-col gap-3 rounded-md border border-line bg-card p-6 shadow-pop">
           {children}
         </div>
         <div className="text-center font-mono text-[11px] text-faint">journal {JOURNAL_VERSION}</div>

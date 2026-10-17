@@ -126,15 +126,16 @@
  *
  * COPIED byte for byte from journal/client/src/index.css. A trace has to read
  * the same on both pages: comparing a curve in the journal against one
- * remembered from the kitchen is the point. Change one, change both. */
+ * remembered from the kitchen is the point. Change one, change both. Warmed
+ * for the walnut grounds with the journal's redesign, in the same commit. */
 :root {
-  --pc-chart-pressure: #2f5bea;
-  --pc-chart-flow: #139e73;
-  --pc-chart-pumpflow: #0a93b8;
-  --pc-chart-weight: #8a4fe0;
-  --pc-chart-temp: #e0532a;
-  --pc-chart-pump: #8b929e;
-  --pc-chart-heater: #c48a0c;
+  --pc-chart-pressure: #2f5fb3;
+  --pc-chart-flow: #2a8463;
+  --pc-chart-pumpflow: #2a879e;
+  --pc-chart-weight: #7c4fb5;
+  --pc-chart-temp: #cc5526;
+  --pc-chart-pump: #8a7d71;
+  --pc-chart-heater: #a97a10;
 }
 
 :root {
@@ -238,13 +239,13 @@
 
   /* Lifted, not inverted. The same hues against #121519 need more lightness
    * to carry as a thin line. */
-  --pc-chart-pressure: #7c93ff;
-  --pc-chart-flow: #3cc995;
-  --pc-chart-pumpflow: #3fc2e0;
-  --pc-chart-weight: #b794ff;
-  --pc-chart-temp: #ff8757;
-  --pc-chart-pump: #8b929e;
-  --pc-chart-heater: #e8b23f;
+  --pc-chart-pressure: #86a8ea;
+  --pc-chart-flow: #5fc79e;
+  --pc-chart-pumpflow: #5cc0d6;
+  --pc-chart-weight: #b898ea;
+  --pc-chart-temp: #ff9060;
+  --pc-chart-pump: #a39788;
+  --pc-chart-heater: #e2b64a;
 }
 
 /* The small uppercase mono label that names every readout and section — the

@@ -124,10 +124,9 @@ What it means for edits here:
   `theme-color` meta tags in `index.html` in step with the tokens.
 
   **The palette is the Philcoino design system's Walnut & Brass**
-  (https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7). This panel moved to it first; the journal
-  follows in its own rollout, so for now the two differ in everything except the `--pc-chart-*`
-  series. Those stay byte for byte the same as `journal/client/src/index.css` and move together
-  when the journal does: a curve has to read the same on both pages.
+  (https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7), and so is the journal's, in its own copy.
+  The `--pc-chart-*` series must stay byte for byte the same as `journal/client/src/index.css`
+  and change in both in the same commit: a curve has to read the same on both pages.
 
   The token *names* did not change (the design's `surface` is this file's `card`), so the move
   was a change of values plus what the system added:

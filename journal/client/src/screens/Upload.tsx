@@ -60,15 +60,15 @@ export function Upload() {
         onClick={() => input.current?.click()}
         disabled={busy}
         className={cx(
-          "flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-2xl border-[1.5px] border-dashed px-6 py-10 text-center transition-colors",
+          "flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-md border-[1.5px] border-dashed px-6 py-10 text-center transition-colors",
           over > 0
-            ? "border-accent bg-accent/10"
+            ? "border-accent bg-accent-soft"
             : "border-line-strong bg-card hover:border-accent hover:bg-accent/5",
         )}
       >
         <span
           className={cx(
-            "flex h-[52px] w-[52px] items-center justify-center rounded-[14px] border border-line bg-card shadow-raised text-accent",
+            "flex h-[52px] w-[52px] items-center justify-center rounded-md border border-line bg-card shadow-raised text-accent",
             busy && "animate-pulse",
           )}
         >
@@ -108,7 +108,7 @@ export function Upload() {
           ["Drop it here", "The date comes from the filename — keep the name the machine gave it."],
           ["Write it up", "Bean, grind and taste: the half the machine can't see."],
         ].map(([t, d], i) => (
-          <li key={t} className="flex flex-col gap-1.5 rounded-xl border border-line p-4">
+          <li key={t} className="flex flex-col gap-1.5 rounded-sm border border-line p-4">
             <span className="font-mono text-[11px] text-accent">{String(i + 1).padStart(2, "0")}</span>
             <span className="text-sm font-medium">{t}</span>
             <span className="text-[13px] leading-relaxed text-dim">{d}</span>
@@ -130,7 +130,7 @@ function Result({ result }: { result: UploadResponse }) {
   return (
     <section
       aria-labelledby="res"
-      className="overflow-hidden rounded-[14px] border border-line bg-card shadow-raised"
+      className="overflow-hidden rounded-md border border-line bg-card shadow-raised"
     >
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3.5">
         <h2 id="res" className="text-[15px] font-semibold">
@@ -159,9 +159,9 @@ function Result({ result }: { result: UploadResponse }) {
             <span
               className={cx(
                 "mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
-                r.outcome === "imported" && "bg-ok/10 text-ok",
+                r.outcome === "imported" && "bg-ok-soft text-ok",
                 r.outcome === "duplicate" && "bg-sunken text-dim",
-                r.outcome === "error" && "bg-bad/10 text-bad",
+                r.outcome === "error" && "bg-bad-soft text-bad",
               )}
               aria-label={r.outcome}
             >

@@ -41,6 +41,7 @@ export function Shot({ id }: { id: string }) {
     SERIES.filter((s) => s.on).map((s) => s.key),
   );
   const near = useNeighbours(id);
+  const [tab, setTab] = useTab();
 
   useEffect(() => {
     setShot(null);
@@ -159,6 +160,8 @@ export function Shot({ id }: { id: string }) {
         </div>
       </div>
 
+      <Summary shot={shot} />
+
       {/* Derived from the field, never from a stored sentence — which is why
         * this clears the moment a date is saved. `warnings` below is written
         * once at ingest and cannot. */}
@@ -194,85 +197,192 @@ export function Shot({ id }: { id: string }) {
         </Callout>
       ))}
 
-      <section
-        aria-label="Shot trace"
-        className="rounded-[14px] border border-line bg-card shadow-raised"
-      >
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3.5">
-          {SERIES.map((s) => {
-            const on = visible.includes(s.key);
-            return (
-              <Chip
-                key={s.key}
-                on={on}
-                swatch={s.token}
-                dashed={s.dash !== undefined}
-                onClick={() =>
-                  setVisible((v) => (on ? v.filter((k) => k !== s.key) : [...v, s.key]))
-                }
-              >
-                {s.label}
-              </Chip>
-            );
-          })}
-          <span className="ml-auto hidden text-xs text-faint lg:inline">
-            drag to zoom · double-click to reset
-          </span>
-        </div>
-        <div className="p-3 sm:p-4">
-          {samples === null ? (
-            <Spinner label="reading samples" />
-          ) : (
-            <ShotChart layers={layers} visible={visible} height={360} colorBy="series" />
-          )}
-        </div>
-      </section>
+      {/* The rabbit hole, in order of depth: what you thought of it, what the
+          machine measured, and everything the file carried. ALL THREE STAY
+          MOUNTED and only the inactive ones are hidden — unmounting Notes
+          would silently drop an unsaved write-up and take ⌘S with it, and the
+          chart keeps its zoom across a tab switch. */}
+      <ShotTabs tab={tab} onTab={setTab} />
 
-      <div className="flex flex-wrap items-start gap-5">
+      <div role="tabpanel" id="panel-notes" aria-labelledby="tab-notes" hidden={tab !== "notes"}>
         <Journal
           shot={shot}
           coffees={coffees}
           onSaved={setShot}
           onNext={near.older === null ? undefined : () => navigate(`/shots/${near.older}`)}
         />
+      </div>
+
+      <div role="tabpanel" id="panel-numbers" aria-labelledby="tab-numbers" hidden={tab !== "numbers"} className="flex flex-col gap-5">
+        <section
+          aria-label="Shot trace"
+          className="rounded-md border border-line bg-card shadow-raised"
+        >
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3.5">
+            {SERIES.map((s) => {
+              const on = visible.includes(s.key);
+              return (
+                <Chip
+                  key={s.key}
+                  on={on}
+                  swatch={s.token}
+                  dashed={s.dash !== undefined}
+                  onClick={() =>
+                    setVisible((v) => (on ? v.filter((k) => k !== s.key) : [...v, s.key]))
+                  }
+                >
+                  {s.label}
+                </Chip>
+              );
+            })}
+            <span className="ml-auto hidden text-xs text-faint lg:inline">
+              drag to zoom · double-click to reset
+            </span>
+          </div>
+          <div className="p-3 sm:p-4">
+            {samples === null ? (
+              <Spinner label="reading samples" />
+            ) : (
+              <ShotChart layers={layers} visible={visible} height={360} colorBy="series" />
+            )}
+          </div>
+        </section>
         <Figures shot={shot} />
       </div>
 
-      <Fold
-        title="Recipe"
-        summary={
-          shot.recipe === null ? (
-            "not recorded in this file"
+      <div role="tabpanel" id="panel-raw" aria-labelledby="tab-raw" hidden={tab !== "raw"} className="flex flex-col gap-5">
+        <Fold
+          title="Recipe"
+          summary={
+            shot.recipe === null ? (
+              "not recorded in this file"
+            ) : (
+              <span className="font-mono">
+                {shot.recipe.name} · {shot.recipe.brew_c} °C · {shot.recipe.target_g} g ·{" "}
+                {shot.recipe.steps.length} steps
+              </span>
+            )
+          }
+          right={
+            shot.recipe !== null && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  saveRecipe();
+                }}
+                className={buttonClass("ghost", "sm")}
+              >
+                Save to library
+              </button>
+            )
+          }
+        >
+          {shot.recipe === null ? (
+            <p className="text-sm text-dim">Recipe information is unavailable for this shot.</p>
           ) : (
-            <span className="font-mono">
-              {shot.recipe.name} · {shot.recipe.brew_c} °C · {shot.recipe.target_g} g ·{" "}
-              {shot.recipe.steps.length} steps
-            </span>
-          )
-        }
-        right={
-          shot.recipe !== null && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                saveRecipe();
-              }}
-              className={buttonClass("ghost", "sm")}
-            >
-              Save to library
-            </button>
-          )
-        }
-      >
-        {shot.recipe === null ? (
-          <p className="text-sm text-dim">Recipe information is unavailable for this shot.</p>
-        ) : (
-          <RecipeDetails recipe={shot.recipe} />
-        )}
-      </Fold>
+            <RecipeDetails recipe={shot.recipe} />
+          )}
+        </Fold>
+        <Config shot={shot} />
+      </div>
+    </div>
+  );
+}
 
-      <Config shot={shot} />
+/* ------------------------------------------------- summary and tabs -- */
+
+/** The tags the machine's taste question becomes (server/src/ingest.ts). */
+const TASTE_TAGS = ["sour", "just right", "bitter"];
+
+/** The shot read back as a sentence, before any table: what came out, from
+ *  what, in how long, and what the person at the machine said about it.
+ *
+ * Built only from fields the record HAS — a figure that is null is left out of
+ * the sentence rather than guessed, and nothing here is stored, so improving
+ * the wording reaches every shot. Figures are mono, the words around them are
+ * not, the same split the rest of the system draws. */
+function Summary({ shot }: { shot: ShotDetail }) {
+  const fig = (v: number, dp: number, unit: string) => (
+    <>
+      <strong className="font-mono font-medium">{v.toFixed(dp)}</strong> {unit}
+    </>
+  );
+  const taste = shot.tags.find((t) => TASTE_TAGS.includes(t));
+  if (shot.yield_g === null && shot.duration_s === null && taste === undefined) return null;
+  return (
+    <p className="max-w-[70ch] text-[17px] leading-7">
+      {shot.yield_g !== null && <>{fig(shot.yield_g, 1, "g")}</>}
+      {shot.yield_g !== null && shot.dose_g !== null && <> from {fig(shot.dose_g, 1, "g")}</>}
+      {shot.duration_s !== null && (
+        <>
+          {shot.yield_g === null ? "Ran for " : " in "}
+          {fig(shot.duration_s, 0, "s")}
+        </>
+      )}
+      {shot.ratio !== null && (
+        <>
+          , a <strong className="font-mono font-medium">1:{shot.ratio.toFixed(1)}</strong> ratio
+        </>
+      )}
+      {shot.peak_bar !== null && <>, peaking at {fig(shot.peak_bar, 1, "bar")}</>}.
+      {taste !== undefined && (
+        <>
+          {" "}
+          At the machine it tasted <strong className="font-semibold text-brass-ink">{taste}</strong>.
+        </>
+      )}
+    </p>
+  );
+}
+
+type Tab = "notes" | "numbers" | "raw";
+const TABS: { key: Tab; label: string; hint?: string }[] = [
+  { key: "notes", label: "Notes" },
+  { key: "numbers", label: "Numbers" },
+  { key: "raw", label: "Raw", hint: "csv" },
+];
+
+/** Which tab, kept in the URL hash so a reload — or a shared link — lands on
+ *  it. replaceState rather than pushState: switching tabs is not a navigation,
+ *  and Back should leave the shot, not step through its tabs. */
+function useTab(): [Tab, (t: Tab) => void] {
+  const read = (): Tab => {
+    const h = window.location.hash.slice(1);
+    return h === "numbers" || h === "raw" ? h : "notes";
+  };
+  const [tab, set] = useState<Tab>(read);
+  const choose = useCallback((t: Tab) => {
+    set(t);
+    window.history.replaceState(window.history.state, "", t === "notes" ? window.location.pathname + window.location.search : `#${t}`);
+  }, []);
+  return [tab, choose];
+}
+
+function ShotTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
+  return (
+    <div role="tablist" aria-label="Shot detail" className="flex gap-5 border-b border-line">
+      {TABS.map((t) => {
+        const on = tab === t.key;
+        return (
+          <button
+            key={t.key}
+            id={`tab-${t.key}`}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            aria-controls={`panel-${t.key}`}
+            onClick={() => onTab(t.key)}
+            className={cx(
+              "relative -mb-px flex h-10 items-center gap-1 border-b-2 px-0.5 text-[14px] transition-colors",
+              on ? "border-accent font-semibold text-text" : "border-transparent font-medium text-dim hover:text-text",
+            )}
+          >
+            {t.label}
+            {t.hint !== undefined && <span className="font-mono text-[10px] text-faint">{t.hint}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -339,7 +449,7 @@ function NeighbourLink({
       {dir === "right" && <I.ChevronRight size={12} />}
     </>
   );
-  const cls = "inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line px-2.5";
+  const cls = "inline-flex h-[30px] items-center gap-1.5 rounded-sm border border-line px-2.5";
   if (to === null) {
     return (
       <span className={cx(cls, "text-faint opacity-50")} aria-disabled="true">
@@ -358,7 +468,7 @@ function NeighbourLink({
 
 function Figures({ shot }: { shot: ShotDetail }) {
   return (
-    <section className="min-w-0 flex-[2_1_340px] rounded-[14px] border border-line bg-card shadow-raised">
+    <section className="min-w-0 flex-[2_1_340px] rounded-md border border-line bg-card shadow-raised">
       <header className="border-b border-line px-5 py-3.5">
         <h2 className="text-[15px] font-semibold">What happened</h2>
       </header>
@@ -497,7 +607,7 @@ function Journal({
   return (
     <section
       aria-labelledby="journal"
-      className="min-w-0 flex-[3_1_560px] rounded-[14px] border border-line bg-card shadow-raised"
+      className="min-w-0 flex-[3_1_560px] rounded-md border border-line bg-card shadow-raised"
     >
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-5 py-3.5">
         <h2 id="journal" className="text-[15px] font-semibold">
@@ -566,7 +676,7 @@ function Journal({
           />
         </Field>
 
-        <div className="flex flex-wrap gap-x-8 gap-y-4 rounded-xl border border-line bg-surface-2 p-4">
+        <div className="flex flex-wrap gap-x-8 gap-y-4 rounded-sm border border-line bg-surface-2 p-4">
           <div className="flex flex-col gap-1.5">
             <span className="label">Overall</span>
             <div className="-ml-1.5">
@@ -593,7 +703,7 @@ function Journal({
 
       {/* Sticky to the bottom of the viewport while the form is on screen, so
           the save is never a scroll away from the field just typed in. */}
-      <footer className="sticky bottom-[72px] flex flex-wrap items-center gap-3 rounded-b-[14px] border-t border-line bg-card/95 px-5 py-3 backdrop-blur md:bottom-0">
+      <footer className="sticky bottom-[72px] flex flex-wrap items-center gap-3 rounded-b-md border-t border-line bg-card/95 px-5 py-3 backdrop-blur md:bottom-0">
         <span
           className={cx(
             "h-[7px] w-[7px] rounded-full",
@@ -673,7 +783,7 @@ function Fold({
   return (
     <details
       open={defaultOpen}
-      className="group rounded-[14px] border border-line bg-card shadow-raised"
+      className="group rounded-md border border-line bg-card shadow-raised"
     >
       <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4">
         <span className="text-dim transition-transform group-open:rotate-90">
@@ -722,7 +832,7 @@ function Config({ shot }: { shot: ShotDetail }) {
       )}
       <details className="mt-5">
         <summary className="cursor-pointer text-xs text-dim hover:text-text">The file's preamble</summary>
-        <pre className="mt-2 overflow-x-auto rounded-[10px] border border-line bg-surface-2 p-3 font-mono text-[11px] leading-relaxed">
+        <pre className="mt-2 overflow-x-auto rounded-sm border border-line bg-surface-2 p-3 font-mono text-[11px] leading-relaxed">
           {shot.preamble.map((l) => `# ${l}`).join("\n")}
           {"\n"}
           {shot.header}

@@ -30,26 +30,36 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 
 /** The raised panel every section sits on. `title` renders the small mono
  *  label; `heading` a full-size one, for the panel that is the point of its
- *  page. */
+ *  page. `feature` lays a brass wash over it — for the ONE card a page is
+ *  about (the dial-in loop on Home), and no more than one, or it stops
+ *  meaning anything. */
 export function Card({
   children,
   className,
   title,
   heading,
   right,
+  feature,
 }: {
   children: ReactNode;
   className?: string;
   title?: ReactNode;
   heading?: ReactNode;
   right?: ReactNode;
+  feature?: boolean;
 }) {
   return (
-    <section className={cx("rounded-[14px] border border-line bg-card shadow-raised", className)}>
+    <section
+      className={cx(
+        "rounded-md border border-line bg-card shadow-raised",
+        feature === true && "bg-[linear-gradient(var(--pc-brass-soft),var(--pc-brass-soft))]",
+        className,
+      )}
+    >
       {(title !== undefined || heading !== undefined) && (
         <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-3.5">
           {heading !== undefined ? (
-            <h2 className="text-[15px] font-semibold">{heading}</h2>
+            <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{heading}</h2>
           ) : (
             <h2 className="label">{title}</h2>
           )}
@@ -106,15 +116,16 @@ export type ButtonSize = "sm" | "md" | "lg";
  *  cmd-click, which a button that navigates does not. */
 export function buttonClass(kind: ButtonKind = "plain", size: ButtonSize = "md"): string {
   return cx(
-    "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-colors disabled:pointer-events-none disabled:opacity-40",
-    size === "sm" && "h-8 rounded-lg px-3 text-[13px]",
-    size === "md" && "h-[38px] rounded-[10px] px-4 text-sm",
-    size === "lg" && "h-12 rounded-xl px-5 text-[15px]",
-    kind === "accent" && "bg-accent text-accent-ink hover:bg-accent-hover",
-    kind === "ink" && "bg-text text-bg hover:opacity-90",
-    kind === "plain" && "border border-line-strong bg-card text-text hover:border-dim",
+    /* A key that goes down a pixel when pressed, like an enamel button. */
+    "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-medium transition-[background-color,border-color,translate] enabled:active:translate-y-px disabled:pointer-events-none disabled:opacity-40",
+    size === "sm" && "h-8 rounded-sm px-3 text-[13px]",
+    size === "md" && "h-[38px] rounded-sm px-4 text-sm",
+    size === "lg" && "h-12 rounded-sm px-5 text-[15px]",
+    kind === "accent" && "bg-accent text-accent-ink shadow-key hover:bg-accent-hover",
+    kind === "ink" && "bg-text text-bg shadow-key hover:opacity-90",
+    kind === "plain" && "border border-line-strong bg-card text-text hover:bg-surface-2",
     kind === "ghost" && "text-dim hover:bg-sunken hover:text-text",
-    kind === "danger" && "border border-line text-bad-ink hover:border-bad",
+    kind === "danger" && "border border-line-strong bg-card text-bad-ink hover:bg-bad-soft",
   );
 }
 
@@ -247,7 +258,7 @@ export function Segmented<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="inline-flex shrink-0 rounded-[10px] border border-line bg-sunken p-[3px]"
+      className="inline-flex shrink-0 rounded-sm bg-sunken p-[3px] shadow-well"
     >
       {options.map((o) => {
         const on = o.value === value;
@@ -298,7 +309,7 @@ export function Menu({
     };
   }, [open]);
 
-  const row = "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] hover:bg-surface-2";
+  const row = "flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-[13px] hover:bg-surface-2";
 
   return (
     <div ref={root} className="relative">
@@ -315,7 +326,7 @@ export function Menu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-30 mt-1.5 flex w-56 flex-col rounded-xl border border-line bg-card p-1.5 shadow-pop"
+          className="absolute right-0 top-full z-30 mt-1.5 flex w-56 flex-col rounded-sm border border-line bg-card p-1.5 shadow-pop"
         >
           {items.map((it, i) =>
             it === "divider" ? (
@@ -391,7 +402,7 @@ export function Toaster() {
       className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 sm:bottom-6"
     >
       {message !== null && (
-        <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-xl bg-text py-3 pl-4 pr-3 text-[13px] text-bg shadow-pop">
+        <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-sm bg-text py-3 pl-4 pr-3 text-[13px] text-bg shadow-pop">
           <span className={kind === "ok" ? "text-ok" : "text-bad"}>
             {kind === "ok" ? <I.Check /> : <I.CircleX />}
           </span>
@@ -408,7 +419,7 @@ export function Toaster() {
 /* --------------------------------------------------------------- fields -- */
 
 export const INPUT =
-  "w-full rounded-[10px] border border-line bg-card px-3 text-sm text-text transition-[border-color,box-shadow] outline-none focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--pc-accent)_14%,transparent)]";
+  "w-full rounded-sm border border-line-strong bg-card px-3 text-sm text-text shadow-well transition-[border-color,box-shadow] outline-none focus:border-accent focus:shadow-[0_0_0_3px_var(--pc-accent-soft)]";
 
 /** A label over a control. The label is the mono legend, so a form reads like
  *  the faceplate of the thing it describes. */
@@ -489,7 +500,7 @@ export function SearchInput({
   inputRef?: React.Ref<HTMLInputElement>;
 }) {
   return (
-    <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-line bg-surface-2 px-3 text-faint focus-within:border-accent">
+    <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-sm border border-line bg-surface-2 px-3 text-faint focus-within:border-accent">
       <I.Search size={15} />
       <input
         ref={inputRef}
@@ -543,7 +554,7 @@ export function Readout({
 }) {
   return (
     <dl
-      className={cx("grid overflow-hidden rounded-[10px] border border-line", className)}
+      className={cx("grid overflow-hidden rounded-sm border border-line", className)}
       style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
     >
       {items.map((it, i) => (
@@ -580,7 +591,7 @@ export function Stars({ n, size = 13 }: { n: number | null; size?: number }) {
   return (
     <span className="inline-flex items-center gap-px" title={`${n} of 5`} aria-label={`${n} of 5`}>
       {[1, 2, 3, 4, 5].map((i) => (
-        <span key={i} className={i <= n ? "text-warn" : "text-line-strong"}>
+        <span key={i} className={i <= n ? "text-brass" : "text-line-strong"}>
           <I.Star size={size} filled={i <= n} />
         </span>
       ))}
@@ -610,7 +621,7 @@ export function StarInput({
           onClick={() => onChange(value === String(i) ? "" : String(i))}
           className={cx(
             "flex items-center justify-center transition-colors",
-            i <= n ? "text-warn" : "text-line-strong hover:text-dim",
+            i <= n ? "text-brass" : "text-line-strong hover:text-dim",
           )}
           style={{ width: size + 12, height: size + 12 }}
         >
@@ -649,7 +660,7 @@ export function Scale({
               aria-pressed={on}
               onClick={() => onChange(on ? "" : String(n))}
               className={cx(
-                "rounded-md font-mono text-xs transition-colors",
+                "rounded-[6px] font-mono text-xs transition-colors",
                 tall === true ? "h-9" : "h-7",
                 on ? "bg-text text-card" : "border border-line bg-card text-dim hover:border-dim",
               )}
@@ -702,24 +713,27 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
 
 /** A sentence that needs reading. `info` is a statement, `warn` a doubt about
  *  the data, `bad` something that failed. */
+/** A message in the flow of a page. `tip` is the brass one — the coach that
+ *  teaches coffee ("sour and fast? grind finer"), never system state. */
 export function Callout({
   kind = "info",
   children,
 }: {
-  kind?: "info" | "warn" | "bad";
+  kind?: "info" | "warn" | "bad" | "tip";
   children: ReactNode;
 }) {
   return (
     <div
       className={cx(
-        "flex gap-2.5 rounded-[10px] px-3.5 py-3 text-[13px] leading-relaxed",
+        "flex gap-2.5 rounded-sm px-3.5 py-3 text-[13px] leading-relaxed",
         kind === "info" && "border border-line bg-surface-2 text-dim",
-        kind === "warn" && "bg-warn/10 text-warn-ink",
-        kind === "bad" && "bg-bad/10 text-bad-ink",
+        kind === "warn" && "bg-warn-soft text-warn-ink",
+        kind === "bad" && "bg-bad-soft text-bad-ink",
+        kind === "tip" && "bg-brass-soft text-text",
       )}
     >
-      <span className="mt-0.5 shrink-0">
-        {kind === "info" ? <I.Info /> : kind === "warn" ? <I.Warning /> : <I.CircleX />}
+      <span className={cx("mt-0.5 shrink-0", kind === "tip" && "text-brass-ink")}>
+        {kind === "info" ? <I.Info /> : kind === "warn" ? <I.Warning /> : kind === "tip" ? <I.Bulb /> : <I.CircleX />}
       </span>
       <div className="min-w-0">{children}</div>
     </div>
@@ -738,8 +752,8 @@ export function EndBadge({ ended }: { ended: string | null }) {
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
-        good ? "bg-ok/10 text-ok-ink" : "bg-warn/10 text-warn-ink",
+        "inline-flex items-center gap-1.5 rounded-[6px] px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+        good ? "bg-ok-soft text-ok-ink" : "bg-warn-soft text-warn-ink",
       )}
     >
       <span className={cx("h-[5px] w-[5px] rounded-full", good ? "bg-ok" : "bg-warn")} />
@@ -753,7 +767,7 @@ export function Tag({ children, tone }: { children: ReactNode; tone?: "warn" }) 
   return (
     <span
       className={cx(
-        "rounded-md border border-dashed px-1.5 py-px font-mono text-[10px] uppercase tracking-[0.06em] whitespace-nowrap",
+        "rounded-[6px] border border-dashed px-1.5 py-px font-mono text-[10px] uppercase tracking-[0.06em] whitespace-nowrap",
         tone === "warn" ? "border-warn text-warn-ink" : "border-line-strong text-dim",
       )}
     >

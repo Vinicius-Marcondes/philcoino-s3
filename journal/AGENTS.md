@@ -182,19 +182,23 @@ tidied the reader back into a strict match.
 - **A `layers` array literal in JSX rebuilds the chart every render.** Keep the identity stable
   (module const, or `useMemo` whose deps genuinely do not churn).
 
-## The palette: the chart series are copied from `app/`, the rest leads it
+## The palette: one design system, two copies
 
-`client/src/index.css` holds the design system — tokens, the `label` utility, the uPlot chrome —
-and `client/src/components/Common.tsx` the component recipes built on it. Both are written to move
-into `app/` when the machine's UI is rebranded, which is why they use `app/`'s token **names**
-(`--pc-bg`, `--pc-card`, `--pc-line`, `--pc-text`, `--pc-dim`, `--pc-accent`) and name no colour
-outside the stylesheet.
+The look is the **Philcoino design system**, Walnut & Brass
+(https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7). `client/src/index.css` holds its values —
+tokens, the `label` utility, the uPlot chrome — and `client/src/components/Common.tsx` the
+component recipes built on it.
 
-Until then the two files **disagree on the UI tokens and must agree on `--pc-chart-*`**, copied
-byte for byte, light and dark. **Copied, not imported** — these two build separately and always
-will. Change a series colour in one and you change it in both, in the same commit, or accept that
-a curve looks different depending on which page you are on — which defeats the point of comparing
-them.
+`app/src/index.css` carries the same system for the machine. They use the same token **names**
+(`--pc-bg`, `--pc-card`, `--pc-line`, `--pc-text`, `--pc-dim`, `--pc-accent`, the `*-soft`
+grounds, `brass*`), and both name no colour outside the stylesheet. Use the radius tokens
+(`rounded-sm/md/lg` = 10/16/24, which deliberately override Tailwind's) rather than pixel values,
+and brass for identity only (the mark, stars, the one featured card), never a state.
+
+The two files **must agree on `--pc-chart-*`** (and `--pc-shot-*` here), byte for byte, light and
+dark. **Copied, not imported** — these two build separately and always will. Change a series colour
+in one and you change it in both, in the same commit, or accept that a curve looks different
+depending on which page you are on — which defeats the point of comparing them.
 
 So the rule from `app/AGENTS.md` holds here too: **no hex code in a `.ts` or `.tsx` file.** The
 one sanctioned exception is the chart reading `--pc-chart-*` by name through `getComputedStyle`,
@@ -206,10 +210,15 @@ because uPlot strokes a canvas and a canvas cannot be given a class.
 lines and `resolve()` in `theme.ts` must agree, and both read the `pc-theme` key. The dark values
 exist once, under `:root[data-theme="dark"]`. The charts rebuild on `useResolvedTheme()` — uPlot
 reads colours once, so a chart keyed only on the OS media query would keep the old palette after
-a switch by hand. `app/` still follows the OS alone.
+a switch by hand.
 
-The fonts (Geist, Geist Mono) are **bundled** from `@fontsource-variable`, not linked from a font
-CDN: the machine has no internet, and the system has to work there unchanged.
+The key stays `pc-theme` although `app/` uses `philcoino.theme`. The two are different origins, so
+a shared name would share nothing, and renaming this one would drop every saved choice.
+
+The fonts (Bricolage Grotesque, JetBrains Mono) are **bundled** from `@fontsource-variable`, not
+linked from a font CDN, because the same system has to work on the machine, which has no internet.
+`app/` ships the same faces as files. The two chart canvases name the mono face by string
+(`"JetBrains Mono Variable"`), because a canvas cannot inherit a font.
 
 ## This project is outside the machine's build
 
