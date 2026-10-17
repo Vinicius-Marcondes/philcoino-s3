@@ -115,6 +115,9 @@ describe("the 19 s shot, figure by figure", () => {
        * this whole field exists to end, not an error. */
       app_version: null,
       firmware_version: null,
+      /* Nobody was asked: the question on the machine's result card is newer
+       * than every fixture. */
+      taste: null,
     });
   });
 
@@ -282,5 +285,30 @@ describe("the version stamp", () => {
     expect(shot.meta.app_version).toBeNull();
     expect(shot.meta.firmware_version).toBeNull();
     onlyPredatesWarnings(shot.warnings);
+  });
+});
+
+describe("the taste answer", () => {
+  const base = read("shot-2026-09-21-0934-30s-33.3g-target.csv");
+  const withLine = (line: string) => base.replace(/^(#[^\n]*\n)/, `$1# ${line}\n`);
+
+  test("is absent, and null, on every file written before the question", () => {
+    for (const f of readdirSync(DIR).filter((n) => n.endsWith(".csv"))) {
+      expect(parseShotCsv(read(f)).meta.taste).toBeNull();
+    }
+  });
+
+  test("each of the three words is read, and none of them is config", () => {
+    for (const t of ["sour", "right", "bitter"] as const) {
+      const p = parseShotCsv(withLine(`taste=${t}`));
+      expect(p.meta.taste).toBe(t);
+      expect(Object.keys(p.config ?? {})).not.toContain("taste");
+    }
+  });
+
+  test("a word this build does not know is not a fact about the shot", () => {
+    const p = parseShotCsv(withLine("taste=meh"));
+    expect(p.meta.taste).toBeNull();
+    expect(Object.keys(p.config ?? {})).not.toContain("taste");
   });
 });

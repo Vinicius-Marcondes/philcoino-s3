@@ -108,6 +108,23 @@ journal; the journal never calls the machine, and the firmware never calls anyth
 
 `server/test/tokens.test.ts` pins each of these.
 
+**How a shot tasted arrives inside the file, not through a new route.** The machine's result card
+asks "how did it taste?" and writes the answer as a `taste=sour|right|bitter` preamble key on the
+upload. Ingest files it, on first insert only, as a tag: "sour", "just right" or "bitter".
+
+- **A tag, not a column.** It is exactly what a tag already is, a word the operator could have
+  typed, and it stays editable.
+- **It does not mark the shot as journaled.** It still waits in "needs notes".
+- **`reingest` never writes `tags`**, so a tag removed by hand is not resurrected from the file.
+- **No route was widened.** The token still opens only `POST /api/shots`, as `tokens.test.ts`
+  pins. Setting a tag after upload would have needed `PATCH /api/shots/:id` on a token, which is
+  the widening the rule above forbids.
+- **An unknown word is dropped, not stored** (`meta.taste` is null). `taste` is in `META_KEYS`, so
+  it never reaches `config`.
+- **The order is part of the contract.** A journal older than this would file the key under
+  `config` as if it were a machine setting, so the journal is deployed before the machine page
+  that sends it.
+
 ### The wire format still has three implementations
 
 `app/AGENTS.md` forbids a fourth home for the wire format. This project consumes the **CSV file

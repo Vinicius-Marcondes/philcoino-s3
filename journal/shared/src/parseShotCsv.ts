@@ -62,7 +62,17 @@ export interface ShotMeta {
    *  reach the endpoint — the two are indistinguishable from here, and neither
    *  is an error. */
   firmware_version: string | null;
+  /** How the shot tasted, answered on the machine's result card before it
+   *  sent the file — one of three words, nothing finer. Null when nobody
+   *  answered, on every file from before the question existed, and on any
+   *  value this build does not know (a misspelt word is not a fact about the
+   *  shot). Ingest files it as a tag; it is never a setting. */
+  taste: Taste | null;
 }
+
+/** The machine's three answers, as `app/src/shotCsv.ts` writes them. */
+export type Taste = "sour" | "right" | "bitter";
+const TASTES: readonly Taste[] = ["sour", "right", "bitter"];
 
 /** Columnar, because that is uPlot's own data shape and roughly a third the
  *  bytes of row objects over the wire. `extra` holds columns this build has
@@ -189,6 +199,7 @@ const META_KEYS = new Set([
   "sim",
   "app_version",
   "firmware_version",
+  "taste",
 ]);
 
 function metaString(fields: Map<string, string>, key: string): string | null {
@@ -290,6 +301,7 @@ export function parseShotCsv(text: string): ParsedShot {
      * and must not reach a column as "". */
     app_version: metaString(fields, "app_version"),
     firmware_version: metaString(fields, "firmware_version"),
+    taste: (TASTES as readonly string[]).includes(fields.get("taste") ?? "") ? (fields.get("taste") as Taste) : null,
   };
 
   const configUnavailable = fields.get("config") === "unavailable";

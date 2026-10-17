@@ -91,7 +91,13 @@ const configLines = (c: Config): string[] => [
  * as a few text rows above the data. The alternative was a second file, which
  * is two things to keep together for one shot.
  */
-function preamble(snap: LogSnapshot): string[] {
+/** How the shot tasted, as asked on Live's result card. The three words are
+ *  the whole vocabulary: they need no coffee knowledge to answer, and each maps
+ *  to one grind hint. Written as the `taste` preamble key; the journal reads it
+ *  (META_KEYS in journal/shared/src/parseShotCsv.ts) and files it as a tag. */
+export type Taste = "sour" | "right" | "bitter";
+
+function preamble(snap: LogSnapshot, taste?: Taste): string[] {
   const tel = useMachine.getState().telemetry;
   const ota = useMachine.getState().ota;
   const { x } = chartSnapshot();
@@ -148,7 +154,12 @@ function preamble(snap: LogSnapshot): string[] {
      * firmware older than that endpoint is permanent. Both keys must stay in
      * META_KEYS in journal/shared/src/parseShotCsv.ts: a key added here and not
      * there lands in the config map and reads as a machine setting. */
-    `app_version=${APP_VERSION} firmware_version=${cell(ota?.version ?? null)}`,
+    /* `taste` rides on this line only when someone answered. A NEW preamble
+     * key, which like a new column is additive: an old journal would file it
+     * under config, which is why the journal is deployed before a machine
+     * that sends it (docs/08-releases.md). */
+    `app_version=${APP_VERSION} firmware_version=${cell(ota?.version ?? null)}` +
+      (taste ? ` taste=${taste}` : ""),
   ];
 
   /* Stated rather than implied. A file cut off at the cap is a short file for a
@@ -173,11 +184,11 @@ function preamble(snap: LogSnapshot): string[] {
 }
 
 /** The whole file. */
-export function buildShotCsv(): string {
+export function buildShotCsv(taste?: Taste): string {
   const snap = logSnapshot();
   const rows = snap.rows[0]?.length ?? 0;
 
-  const out = preamble(snap);
+  const out = preamble(snap, taste);
   out.push(snap.columns.map((c) => c.header).join(","));
   for (let i = 0; i < rows; i++) {
     out.push(snap.columns.map((c, col) => cell(snap.rows[col]?.[i] ?? null, c.dp)).join(","));

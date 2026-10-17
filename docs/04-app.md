@@ -153,6 +153,24 @@ When a shot ends, a dismissible card says how it went ("Nice: 36.2 g in 35 s.").
 moment the cup is lifted. It is local state, re-armed by the next start edge, and dies with the
 page.
 
+**When the machine is linked to the journal, the card asks one question: how did it taste?**
+
+- **The answers are Sour · Just right · Bitter.** They need no coffee vocabulary, and each comes
+  back with the one adjustment it implies ("Next time, grind a little finer"). The tap is the
+  save: it sends the finished shot to the journal exactly as `upload shot` does, with a
+  `taste=sour|right|bitter` key added to the preamble. The journal files that key as a tag.
+- **"Save without rating"** sends it with no key.
+- **The card and the overlay's `upload shot` share one state** (`store/upload.ts`). The first
+  send wins and the other reports it. That matters because they would otherwise send different
+  bytes, which the journal's sha256 dedupe would take for two shots.
+- **Nothing is kept here**: the state clears at the next start edge, like the buffer it sends.
+
+For that card to have anything to send, **a linked journal arms the recorder too**. Before, only
+the graph's master switch did, which left the person most likely to answer — at Simple depth, with
+the graph off — with no recording at all. Arming is still decided once, at the start edge, so a
+page opened mid-shot still records nothing. The graph switch still decides whether a chart is
+drawn.
+
 The sketch is the Barista layout:
 
 ```
@@ -498,7 +516,9 @@ does not cross the "no shot history" non-goal. That argument is made in full in
 a second press reports the duplicate rather than doubling the archive. It keeps nothing either:
 the file leaves, and the buffer is wiped on the next start edge as before. That is the one
 integration shape the roadmap always allowed — `app/` POSTing its finished buffer out. A failure
-is spelled out in the overlay's status line, since a phone has no hover.
+is spelled out in the overlay's status line, since a phone has no hover. Live's result card sends
+the same file, optionally with a `taste=` answer, and shares this button's state so a shot goes
+once (see [Live](#live)).
 
 It is styled like `close` and deliberately **not** like `START/STOP`: it touches nothing on the
 machine, and a third button in that idiom invites exactly one wrong tap. It also materialises at
