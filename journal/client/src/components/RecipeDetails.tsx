@@ -30,7 +30,7 @@ export function RecipeDetails({ recipe }: { recipe: Recipe }) {
       {recipe.notes !== "" && (
         <p className="whitespace-pre-wrap text-sm leading-relaxed text-dim">{recipe.notes}</p>
       )}
-      <div className="rounded-[10px] border border-line bg-surface-2 p-2">
+      <div className="rounded-sm border border-line bg-surface-2 p-2">
         <RecipeChart recipe={recipe} />
       </div>
       <ol className="flex flex-col">

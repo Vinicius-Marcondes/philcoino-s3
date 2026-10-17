@@ -28,7 +28,9 @@ import { parseRecipe, type Recipe } from "../recipes";
 import { create } from "zustand";
 
 import type { Config, ShotPhase, Telemetry } from "../api/types";
+import { linked } from "../api/journal";
 import { useMachine } from "./machine";
+import { useRecipes } from "./recipes";
 
 /* ------------------------------------------------------------------ series */
 
@@ -611,8 +613,16 @@ const record = (t: Telemetry) => {
      * one once the shot has ended, and that is the confusion the whole
      * "locked during extraction" rule exists to prevent. It also means turning
      * the switch on mid-shot does nothing until the next one, which is what the
-     * disabled control in Settings promises. */
-    if (!useChartPrefs.getState().enabled) return;
+     * disabled control in Settings promises.
+     *
+     * A linked journal arms it too. Saving a shot from Live's result card — one
+     * tap, with how it tasted — needs this buffer, and the person most likely to
+     * tap it is the one at Simple depth with the graph switched off. The rule
+     * is unchanged otherwise: armed at the start edge or not at all, wiped at the
+     * next, and gone with the page. The graph switch still decides whether a
+     * chart is DRAWN; it no longer decides alone whether the shot is kept long
+     * enough to save. */
+    if (!useChartPrefs.getState().enabled && !linked(useRecipes.getState().link)) return;
     reset();
     recording = true;
     if (shot.recipe_id) {

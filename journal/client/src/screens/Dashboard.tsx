@@ -77,7 +77,7 @@ export function Dashboard() {
               : `${d.unjournaled} shot${d.unjournaled === 1 ? " is" : "s are"} waiting for notes.`}
           </h1>
         </div>
-        <dl className="flex overflow-hidden rounded-xl border border-line bg-card shadow-raised">
+        <dl className="flex overflow-hidden rounded-sm border border-line bg-card shadow-raised">
           <Count label="Shots" n={d.total_shots} />
           <Count label="This week" n={d.shots_this_week} />
           <Count label="No notes" n={d.unjournaled} warn={d.unjournaled > 0} />
@@ -110,15 +110,20 @@ function Count({ label, n, warn }: { label: string; n: number; warn?: boolean })
 
 /* ------------------------------------------------------- needs notes -- */
 
+/** The taste answered on the machine's result card, if this shot carries one.
+ *  Ingest files it as one of these three tags (server/src/ingest.ts). */
+const TASTE_TAGS = ["sour", "just right", "bitter"];
+const tasted = (s: ShotSummary): string | undefined => s.tags.find((t) => TASTE_TAGS.includes(t));
+
 function Queue({ shots, total }: { shots: ShotSummary[]; total: number }) {
   const more = total - shots.length;
   return (
     <section
       aria-labelledby="queue"
-      className="overflow-hidden rounded-[14px] border border-line bg-card shadow-raised"
+      className="overflow-hidden rounded-md border border-line bg-card shadow-raised"
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-3.5">
-        <span className="h-2 w-2 rounded-full bg-warn ring-4 ring-warn/15" />
+        <span className="h-2 w-2 rounded-full bg-warn ring-4 ring-warn-soft" />
         <h2 id="queue" className="text-[15px] font-semibold">
           Needs notes
         </h2>
@@ -139,6 +144,11 @@ function Queue({ shots, total }: { shots: ShotSummary[]; total: number }) {
               <span className="w-36">
                 <span className="block text-sm font-medium">{formatWhen(s.pulled_at)}</span>
                 <span className="block text-xs text-dim">{s.coffee?.name ?? "No bean set"}</span>
+                {/* Already half a note: what the person at the machine said.
+                    The write-up starts from it rather than from nothing. */}
+                {tasted(s) !== undefined && (
+                  <span className="mt-0.5 block text-xs text-brass-ink">tasted “{tasted(s)}”</span>
+                )}
               </span>
               <span className="w-16 text-sm">
                 <Num v={s.duration_s} dp={1} unit="s" />
@@ -178,7 +188,9 @@ function Queue({ shots, total }: { shots: ShotSummary[]; total: number }) {
 function DialIn({ d }: { d: DashboardResponse }) {
   const c = d.current_coffee;
   return (
-    <section className="flex min-w-0 flex-[3_1_560px] flex-col rounded-[14px] border border-line bg-card shadow-raised">
+    /* The one featured card on Home, brass-washed: dialling in is the loop the
+     * journal exists for, and it is the panel a person should end up at. */
+    <section className="flex min-w-0 flex-[3_1_560px] flex-col rounded-md border border-line bg-card bg-[linear-gradient(var(--pc-brass-soft),var(--pc-brass-soft))] shadow-raised">
       <header className="flex items-baseline gap-3 px-5 pb-1 pt-4">
         <h2 className="label">Dialling in</h2>
         {c !== null && (
@@ -212,7 +224,7 @@ function DialIn({ d }: { d: DashboardResponse }) {
           </div>
           <Scatter points={d.dial_in} />
           {d.dial_in_hint !== null && (
-            <p className="mx-5 mb-5 flex gap-2.5 rounded-[10px] border border-line bg-surface-2 px-3.5 py-3 text-sm leading-relaxed">
+            <p className="mx-5 mb-5 flex gap-2.5 rounded-sm border border-line bg-surface-2 px-3.5 py-3 text-sm leading-relaxed">
               <span className="mt-0.5 shrink-0 text-accent">
                 <I.Bulb />
               </span>
@@ -352,7 +364,7 @@ function LastShot({ d }: { d: DashboardResponse }) {
   const written = s.rating !== null || s.notes !== null;
 
   return (
-    <section className="flex min-w-0 flex-[2_1_340px] flex-col rounded-[14px] border border-line bg-card shadow-raised">
+    <section className="flex min-w-0 flex-[2_1_340px] flex-col rounded-md border border-line bg-card shadow-raised">
       <header className="flex items-baseline gap-3 px-5 pb-1 pt-4">
         <h2 className="label">Last shot</h2>
         <Link to={`/shots/${s.id}`} className="ml-auto text-[13px]">
@@ -417,7 +429,7 @@ function Consistency({ spreads }: { spreads: Spread[] }) {
     >
       {/* Hairlines between cells as the gap showing through, so they stay
           right whether the grid is one, two or four columns wide. */}
-      <div className="grid gap-px overflow-hidden rounded-b-[14px] bg-line sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-px overflow-hidden rounded-b-md bg-line sm:grid-cols-2 lg:grid-cols-4">
         {spreads.map((s) => (
           <div key={s.label} className="flex flex-col gap-1.5 bg-card px-5 py-4">
             <span className="text-[13px] text-dim">{s.label}</span>

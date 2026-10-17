@@ -16,6 +16,7 @@ import {
   stepIndexOf,
   ShotCsvError,
   type PulledAtSource,
+  type Taste,
   type UploadResult,
 } from "shared";
 
@@ -38,6 +39,9 @@ export interface IngestInput {
    *  only when the filename does not carry a stamp. */
   mtime?: Date | undefined;
 }
+
+/** The tag each answer becomes. Words a person would write, not the CSV's. */
+const TASTE_TAG: Record<Taste, string> = { sour: "sour", right: "just right", bitter: "bitter" };
 
 export async function ingestFile(input: IngestInput): Promise<UploadResult> {
   const { filename, text } = input;
@@ -170,6 +174,13 @@ export async function ingestFile(input: IngestInput): Promise<UploadResult> {
         extractS: metrics.extract_s,
         brewCMean: metrics.brew_c_mean,
         brewCSd: metrics.brew_c_sd,
+        /* The one journal field the FILE may fill, and only here, on first
+         * insert: how the shot tasted, if the machine's result card asked and
+         * got an answer. A tag rather than a column because it is exactly what
+         * a tag already is — a word the operator could have typed — and it
+         * stays editable like any other. reingest.ts never writes `tags`, so a
+         * tag removed by hand is not resurrected from the file. */
+        ...(parsed.meta.taste ? { tags: [TASTE_TAG[parsed.meta.taste]] } : {}),
       })
       .returning({ id: shots.id });
 

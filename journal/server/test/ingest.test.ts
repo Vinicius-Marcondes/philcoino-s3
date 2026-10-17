@@ -237,6 +237,21 @@ describe("ingest", () => {
     expect(rows[0]!.extra).toBeNull();
   });
 
+  test("a taste answer from the machine becomes a tag, never a setting", async () => {
+    /* The machine's result card adds `taste=` to the preamble when someone
+     * answers "how did it taste?". It must land as an editable tag and be held
+     * out of `config`, where an unknown key would read as a machine setting. */
+    const base = read("shot-2026-09-21-0934-30s-33.3g-target.csv");
+    const text = base.replace(/^(#[^\n]*\n)/, "$1# taste=right\n");
+    const r = await ingestFile({ filename: "tasted.csv", text });
+    expect(r.outcome, r.message ?? "").toBe("imported");
+    const [shot] = await db.select().from(shots).where(eq(shots.id, r.id!));
+    expect(shot!.tags).toEqual(["just right"]);
+    expect(Object.keys(shot!.config ?? {})).not.toContain("taste");
+    expect(shot!.journaledAt).toBeNull();
+    await db.delete(shots).where(eq(shots.id, r.id!));
+  });
+
   test("deleting a shot takes its samples with it", async () => {
     const [shot] = await db.select().from(shots).where(eq(shots.filename, "renamed.csv"));
     await db.delete(shots).where(eq(shots.id, shot!.id));

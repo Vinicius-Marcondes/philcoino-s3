@@ -30,8 +30,9 @@ function Svg({ size = 16, children, ...rest }: P & { children: ReactNode }) {
 }
 
 /** The mark: an espresso cup on its saucer, with two wisps of steam. The steam
- *  carries the accent — the one coloured stroke, as the needle was in the gauge
- *  this replaced — and everything else is the text colour. `detailed` is the
+ *  carries brass — the one coloured stroke, identity rather than an action, as
+ *  the needle was in the gauge this replaced — and everything else is the text
+ *  colour. `detailed` is the
  *  large sign-in version with finer strokes; the default is drawn heavier so it
  *  still reads at 22 px in the header. */
 export function Mark({ size = 22, detailed = false }: { size?: number; detailed?: boolean }) {
@@ -48,7 +49,7 @@ export function Mark({ size = 22, detailed = false }: { size?: number; detailed?
       </g>
       <path
         d={detailed ? "M16.5 7c-2 2.5 2 4.5 0 7.5M24.5 5c-2 2.5 2 4.5 0 7.5" : "M16.5 6c-2.2 2.8 2.2 5 0 9M24.5 6c-2.2 2.8 2.2 5 0 9"}
-        className="text-accent"
+        className="text-brass"
         stroke="currentColor"
         strokeWidth={w}
         strokeLinecap="round"

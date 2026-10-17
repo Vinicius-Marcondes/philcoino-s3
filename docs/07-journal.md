@@ -108,6 +108,23 @@ journal; the journal never calls the machine, and the firmware never calls anyth
 
 `server/test/tokens.test.ts` pins each of these.
 
+**How a shot tasted arrives inside the file, not through a new route.** The machine's result card
+asks "how did it taste?" and writes the answer as a `taste=sour|right|bitter` preamble key on the
+upload. Ingest files it, on first insert only, as a tag: "sour", "just right" or "bitter".
+
+- **A tag, not a column.** It is exactly what a tag already is, a word the operator could have
+  typed, and it stays editable.
+- **It does not mark the shot as journaled.** It still waits in "needs notes".
+- **`reingest` never writes `tags`**, so a tag removed by hand is not resurrected from the file.
+- **No route was widened.** The token still opens only `POST /api/shots`, as `tokens.test.ts`
+  pins. Setting a tag after upload would have needed `PATCH /api/shots/:id` on a token, which is
+  the widening the rule above forbids.
+- **An unknown word is dropped, not stored** (`meta.taste` is null). `taste` is in `META_KEYS`, so
+  it never reaches `config`.
+- **The order is part of the contract.** A journal older than this would file the key under
+  `config` as if it were a machine setting, so the journal is deployed before the machine page
+  that sends it.
+
 ### The wire format still has three implementations
 
 `app/AGENTS.md` forbids a fourth home for the wire format. This project consumes the **CSV file
@@ -273,25 +290,47 @@ build number, sign-out and the **Light / Dark / System** appearance switch live 
 account button (the sign-in page carries the switch on its own). System is the default; a choice
 is kept in this browser's `localStorage` and nowhere else.
 
-**The design system lives in `journal/client/src/index.css`** — "a precise instrument": cool
-neutrals, one blue accent, Geist for words and Geist Mono for every figure and label, bundled
-rather than fetched because the machine's UI will take the same files and has no internet. The
-token *names* are the ones `app/` already uses, so moving the machine to this look is a change of
-values, not a rename — and the machine has since moved (`docs/04-app.md`, "The look"): the two
-now share the tokens, the fonts and the theme switch, and the `--pc-chart-*` series stay copied
-byte for byte, because a curve has to look the same here as it does in the kitchen. Copied rather
-than imported, because these build separately; what differs is the machine's larger type and its
-three extra colours for heat and the shot control.
+**The look is the Philcoino design system**
+(https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7), "a well-kept hi-fi in a warm kitchen", in its
+**Walnut & Brass** palette, the same as the machine's (`docs/04-app.md`, "The look"). Its values
+live in `journal/client/src/index.css`:
 
-- **Home** — the shots still waiting for notes first, because taste fades and that is the one job
-  here with a clock on it; then the dial-in loop below, the last shot, repeatability and recent.
+- linen and walnut grounds;
+- one petrol-teal accent for actions;
+- brass for identity only: the steam in the mark, star ratings, the product name, and the one
+  featured card on Home;
+- Bricolage Grotesque for words and JetBrains Mono for every figure and label.
+
+The fonts come from `@fontsource-variable`, bundled rather than fetched.
+
+The two stylesheets are copies, not imports, because these build separately. They share the token
+*names*, the values and the `--pc-chart-*` series byte for byte, because a curve has to look the
+same here as it does in the kitchen. What differs is the machine's larger type and its three extra
+colours for heat and the shot control.
+
+**The theme key stays `pc-theme`.** The journal is on a different origin from the machine, so a
+shared key would share nothing, and renaming it would drop every saved choice.
+
+- **Home** — opens with a sentence about you ("7 shots are waiting for notes."), then the shots
+  still waiting, because taste fades and that is the one job here with a clock on it. A shot saved
+  from the machine's result card already shows what it tasted like ("tasted "just right""). Below
+  are the dial-in loop (the page's one brass-washed card), the last shot, repeatability and
+  recent.
 - **Shots** — a sticky filter bar (search with `/`, bean, all / needs notes / rated), grouped by
   day; ticking up to four opens a compare tray that shows each shot in the colour compare will
   draw it in.
-- **Shot** — the full chart with series chips, then the journal editor beside the derived figures,
-  then the recipe and the machine config that was in force when the shot *started*, folded away.
-  The editor tracks unsaved changes, saves with ⌘S, and J/K (or "Next shot") step through the
-  list without going back to it.
+- **Shot** — first a sentence reading the shot back in plain words, built only from fields the
+  record has: "**33.3** g from **18.0** g in **30** s, a **1:1.9** ratio, peaking at **9.1** bar.
+  At the machine it tasted just right." A null figure is left out of it, never guessed. Then three
+  tabs, ordered from friendly to deep:
+  - **Notes** is the journal editor.
+  - **Numbers** is the chart with its series chips and the derived figures.
+  - **Raw** is the recipe and the machine config in force when the shot *started*.
+
+  The tab is kept in the URL hash, so a reload or a shared link lands on it. All three panels
+  stay mounted and only the inactive ones are hidden: unmounting Notes would silently drop an
+  unsaved write-up and take ⌘S with it. The editor tracks unsaved changes, saves with ⌘S, and J/K
+  (or "Next shot") step through the list without going back to it.
 - **Compare** — two to four shots on one set of axes, **coloured by shot** with the channel as line
   style, because on that screen the shot is what needs telling apart. An alignment toggle switches
   between t=0 and first drop: two shots that both took 6 s to first drop but ran 4 s and 9 s of

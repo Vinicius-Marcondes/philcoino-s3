@@ -247,7 +247,7 @@ function DevicesCard() {
           </Button>
         </form>
         {fresh !== null && (
-          <div className="flex flex-col gap-2 rounded-lg border border-line bg-sunken p-3">
+          <div className="flex flex-col gap-2 rounded-sm border border-line bg-sunken p-3">
             <span className="label">Copy it now — it is not shown again</span>
             <code className="break-all font-mono text-[13px] text-text">{fresh}</code>
             <div className="flex gap-2">
@@ -269,7 +269,7 @@ function DevicesCard() {
           </div>
         )}
         {tokens.length > 0 && (
-          <ul className="flex flex-col divide-y divide-line rounded-lg border border-line">
+          <ul className="flex flex-col divide-y divide-line rounded-sm border border-line">
             {tokens.map((t) => (
               <li key={t.id} className="flex items-center gap-3 px-3 py-2.5">
                 <div className="flex min-w-0 flex-1 flex-col">

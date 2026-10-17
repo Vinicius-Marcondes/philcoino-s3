@@ -28,12 +28,13 @@ import { RecipeSelector } from "../components/RecipeSelector";
 import { ShotChart } from "../components/ShotChart";
 import { cx } from "../cx";
 import { formatClock, formatDecimal, formatDuration } from "../format";
-import { journal, linked } from "../api/journal";
-import { buildShotCsv, downloadShotCsv, shotFilename } from "../shotCsv";
+import { linked } from "../api/journal";
+import { downloadShotCsv, type Taste } from "../shotCsv";
 import { hasCompletedShot, subscribeChart, useChartPrefs } from "../store/chart";
 import { useDepth, type Depth } from "../depth";
 import { useMachine, type Connection } from "../store/machine";
 import { useRecipes } from "../store/recipes";
+import { useUpload } from "../store/upload";
 
 /* The bar is scaled to the transducer's full scale rather than to the target,
  * so the reading does not silently rescale when the target changes. */
@@ -188,20 +189,38 @@ const END_TEXT: Partial<Record<ShotEnd, string>> = {
   fault: "the machine latched a fault",
 };
 
-/** The card that appears when a shot ends: the result in one sentence.
+/** The three answers, in the order a tongue meets them, with the one thing to
+ *  do about each. The hint is the whole point of asking: it turns a word
+ *  anyone can say into the adjustment an expert would make. */
+const TASTES: { value: Taste; label: string; hint: string }[] = [
+  { value: "sour", label: "Sour", hint: "Next time, grind a little finer." },
+  { value: "right", label: "Just right", hint: "Keep the grind where it is." },
+  { value: "bitter", label: "Bitter", hint: "Next time, grind a little coarser." },
+];
+
+/** The card that appears when a shot ends: the result in one sentence, and —
+ *  when the journal is linked — one tap to keep it with how it tasted.
  *
  * delivered_g, not net_g. The firmware freezes delivered_g at the ending, while
  * net_g is what the scale says NOW and goes negative the moment the cup is
  * lifted — the same trap the CSV export's latch exists for (app/AGENTS.md).
  * Dismissed in local state and re-armed by the next shot's start edge, so it
- * never outlives the page: nothing about a shot is kept (the "no shot history"
- * non-goal). */
+ * never outlives the page: nothing about a shot is kept on the machine (the
+ * "no shot history" non-goal). Saving SENDS the shot to the journal, which is
+ * where shots are kept; store/upload.ts holds that state, shared with the
+ * overlay's Upload button so the shot is never sent twice. */
 function ShotResult({ barista }: { barista: boolean }) {
   const active = useMachine((s) => s.telemetry?.shot?.active ?? false);
   const end = useMachine((s) => s.telemetry?.shot?.last_end ?? "none");
   const delivered = useMachine((s) => s.telemetry?.shot?.delivered_g);
   const net = useMachine((s) => s.telemetry?.shot?.net_g);
   const elapsed = useMachine((s) => s.telemetry?.shot?.elapsed_ms);
+  const link = useRecipes((s) => s.link);
+  /* A recording exists only for a shot whose start edge this page saw, with
+   * the graph on or the journal linked (store/chart.ts). */
+  const recorded = useSyncExternalStore(subscribeChart, hasCompletedShot);
+  const upload = useUpload((s) => s.upload);
+  const send = useUpload((s) => s.send);
   const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
     if (active) setDismissed(false);
@@ -213,8 +232,12 @@ function ShotResult({ barista }: { barista: boolean }) {
    * never says 36 s beside a clock that reads 0:35. */
   const s = String(Math.floor((elapsed ?? 0) / 1000));
   const why = END_TEXT[end];
+  const canSave = linked(link) && recorded;
+  const chosen = TASTES.find((t) => t.value === upload?.taste);
+  const sent = upload?.state === "done" || upload?.state === "dupe";
+
   return (
-    <section className="flex flex-col gap-2.5 rounded-lg border border-line bg-card p-4 shadow-pop">
+    <section className="flex flex-col gap-3 rounded-lg border border-line bg-card p-4 shadow-pop">
       <div className="flex items-center justify-between gap-3">
         <span className="label">Shot done</span>
         <button type="button" onClick={() => setDismissed(true)} className="text-[13px] font-medium text-dim hover:text-text">
@@ -230,6 +253,62 @@ function ShotResult({ barista }: { barista: boolean }) {
         <p className="font-mono text-[13px] tabular-nums text-dim">
           ended: {end} · scale now {formatDecimal(net, 1)} g
         </p>
+      ) : null}
+
+      {canSave && !sent ? (
+        <div className="flex flex-col gap-2 border-t border-line pt-3">
+          <span className="text-[14px] text-dim">How did it taste?</span>
+          <div role="group" aria-label="Taste" className="grid grid-cols-3 gap-2">
+            {TASTES.map((t) => (
+              <button
+                key={t.value}
+                type="button"
+                disabled={upload?.state === "busy"}
+                aria-pressed={upload?.taste === t.value}
+                onClick={() => send(t.value)}
+                className={cx(
+                  "h-12 rounded-sm border text-[15px] font-medium transition-colors enabled:active:translate-y-px disabled:opacity-60",
+                  upload?.taste === t.value
+                    ? "border-accent bg-accent text-accent-ink shadow-key"
+                    : "border-line-strong bg-card text-text hover:bg-surface-2",
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              disabled={upload?.state === "busy"}
+              onClick={() => send()}
+              className="text-[13px] font-medium text-dim hover:text-text disabled:opacity-60"
+            >
+              Save without rating
+            </button>
+            {upload?.state === "busy" ? <span className="text-[13px] text-dim">Saving…</span> : null}
+          </div>
+          {upload?.state === "error" ? (
+            /* A phone has no hover, so the reason cannot live only in a tooltip. */
+            <p role="alert" className="text-[13px] text-hot-ink">
+              Couldn't save: {upload.text}. Tap again to retry.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {sent ? (
+        <div className="flex flex-col gap-1 border-t border-line pt-3">
+          <p className="text-[14px] font-medium text-ok-ink">
+            {upload?.state === "dupe" ? "Already in your journal" : "Saved to your journal"}
+            {chosen ? ` · tasted ${chosen.label.toLowerCase()}` : ""}.
+          </p>
+          {chosen ? <p className="text-[14px] text-dim">{chosen.hint}</p> : null}
+        </div>
+      ) : null}
+
+      {!linked(link) && barista ? (
+        <p className="text-[13px] text-dim">Link the journal in Settings to keep shots and how they tasted.</p>
       ) : null}
     </section>
   );
@@ -342,12 +421,10 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
    * re-renders on a chart event, and it does so twice a shot. */
   const finished = useSyncExternalStore(subscribeChart, hasCompletedShot);
   const link = useRecipes((x) => x.link);
-  const [upload, setUpload] = useState<{ state: "busy" | "done" | "dupe" | "error"; text?: string } | null>(null);
-  /* Cleared when the buffer stops holding a finished shot — the next start
-   * edge — so a new shot's button does not report the last one's "uploaded". */
-  useEffect(() => {
-    if (!finished) setUpload(null);
-  }, [finished]);
+  /* Shared with Live's result card (store/upload.ts), so whichever sends the
+   * shot first wins and the other reports it — never two copies. */
+  const upload = useUpload((x) => x.upload);
+  const send = useUpload((x) => x.send);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -446,19 +523,7 @@ function ShotChartOverlay({ onClose }: { onClose: () => void }) {
       type="button"
       disabled={mine?.state === "busy"}
       title={mine?.state === "error" ? mine.text : undefined}
-      onClick={() => {
-        /* Named at the press, exactly as the download is: shotFilename() reads
-         * the clock, and the file name is the journal's only record of when. */
-        setUpload({ state: "busy" });
-        journal
-          .uploadShot(link, buildShotCsv(), shotFilename())
-          .then((r) => {
-            const row = r.results[0];
-            if (row?.outcome === "error") setUpload({ state: "error", text: row.message ?? "the journal could not read it" });
-            else setUpload({ state: row?.outcome === "duplicate" ? "dupe" : "done" });
-          })
-          .catch((e: unknown) => setUpload({ state: "error", text: e instanceof Error ? e.message : "upload failed" }));
-      }}
+      onClick={() => send()}
       className={cx(
         "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-sm border bg-card px-3 py-1.5 text-[13px] font-medium disabled:opacity-60",
         mine?.state === "error" ? "border-hot text-hot-ink" : "border-line-strong text-text",

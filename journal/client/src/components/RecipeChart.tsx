@@ -32,7 +32,7 @@ function stepBands(preview: RecipePreview) {
     ctx.beginPath();
     ctx.rect(u.bbox.left, top, u.bbox.width, height);
     ctx.clip();
-    ctx.font = `${Math.round(10 * px)}px "Geist Mono Variable", ui-monospace, monospace`;
+    ctx.font = `${Math.round(10 * px)}px "JetBrains Mono Variable", ui-monospace, monospace`;
     ctx.textBaseline = "top";
     preview.steps.forEach((s, i) => {
       const x0 = u.valToPos(s.t0, "x", true), x1 = u.valToPos(s.t1, "x", true);
@@ -82,7 +82,7 @@ export function RecipeChart({ recipe, height = 220 }: { recipe: Recipe; height?:
     const el = holder.current;
     if (!el) return;
     const axis = token("--pc-faint"), grid = token("--pc-line");
-    const font = '10px "Geist Mono Variable", ui-monospace, monospace';
+    const font = '10px "JetBrains Mono Variable", ui-monospace, monospace';
     const pressure = token("--pc-chart-pressure"), flow = token("--pc-chart-pumpflow");
     const chart = new uPlot({
       width: el.clientWidth || 320,

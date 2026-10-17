@@ -98,6 +98,11 @@ What it means for edits here:
   every chart drawn from every file ever exported. Neither is detectable from the reading side.
   **Change `journal/shared/src/columns.ts` in the same commit**, and check
   `journal/shared/test/` still passes against the fixtures.
+- **A new PREAMBLE key is the same as a new column, with one difference: it must be added to
+  `META_KEYS` in `journal/shared/src/parseShotCsv.ts`.** Otherwise the reader files it under
+  `config` and shows it as a machine setting. `app_version`, `firmware_version` and `taste` are
+  all there for that reason. `taste` is written only when Live's result card got an answer, and
+  the journal turns it into a tag.
 - The distinction between `SERIES` and `LOG_COLUMNS` below is now mirrored over there as well —
   `columns.ts` records, `client/src/components/series.ts` draws. Do not collapse it in either
   place.
@@ -119,10 +124,9 @@ What it means for edits here:
   `theme-color` meta tags in `index.html` in step with the tokens.
 
   **The palette is the Philcoino design system's Walnut & Brass**
-  (https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7). This panel moved to it first; the journal
-  follows in its own rollout, so for now the two differ in everything except the `--pc-chart-*`
-  series. Those stay byte for byte the same as `journal/client/src/index.css` and move together
-  when the journal does: a curve has to read the same on both pages.
+  (https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7), and so is the journal's, in its own copy.
+  The `--pc-chart-*` series must stay byte for byte the same as `journal/client/src/index.css`
+  and change in both in the same commit: a curve has to read the same on both pages.
 
   The token *names* did not change (the design's `surface` is this file's `card`), so the move
   was a change of values plus what the system added:
@@ -187,6 +191,14 @@ What it means for edits here:
   logs both, and half the log columns are never drawn at all. Merging them means one of the two
   jobs quietly losing. The recorder fills both from the same frame in the same push, which is what
   keeps a row and a sample the same instant.
+- **The recorder arms on the start edge when the graph switch is on OR the journal is linked**
+  (`record()` in `store/chart.ts`). The second condition exists so Live's result card can save a
+  shot for someone at Simple depth with the graph off. Do not move the check off the start edge:
+  armed mid-shot is half a curve.
+- **One upload state for the page, in `store/upload.ts`.** The result card and the overlay's
+  `upload shot` both send the finished shot. With local state each, both could send, and the
+  card's `taste=` line makes its bytes differ, so the journal's sha256 dedupe would keep two
+  shots. The first send wins.
 - **`save CSV` appears only when a shot has FINISHED** (`hasCompletedShot()`), never mid-shot: a
   file saved halfway through is half a shot that looks exactly like a whole one — the same
   confusion the start-edge arming rule exists to prevent. The export changes nothing about
