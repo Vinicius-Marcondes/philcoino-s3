@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Philcoino — an ESP32-S3 espresso machine controller</title>
-<meta name="description" content="A retrofit controller for a single-boiler espresso machine: an ESP32-S3 that holds brew and steam temperature, profiles pressure and flow, stops on weight, and serves its own web panel.">
+<title>Philcoino: controlador ESP32-S3 para máquina de espresso single-boiler</title>
+<meta name="description" content="Controlador retrofit para máquina de espresso single-boiler: um ESP32-S3 que segura a temperatura de extração e de vapor, faz perfil de pressão e fluxo, corta a extração pelo peso e serve o próprio painel web.">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-<link rel="alternate" hreflang="en" href="./">
-<link rel="alternate" hreflang="pt-BR" href="pt/">
+<link rel="alternate" hreflang="pt-BR" href="./">
+<link rel="alternate" hreflang="en" href="en/">
+<link rel="alternate" hreflang="x-default" href="./">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@300;400;500&display=swap" rel="stylesheet">
@@ -16,30 +17,30 @@
 <script src="assets/site.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main">Pular para o conteúdo</a>
 
 <header class="topbar wrap">
   <div class="container">
-    <nav class="bar" aria-label="Primary">
+    <nav class="bar" aria-label="Principal">
       <a class="brand" href="./">
         <svg width="24" height="24" viewBox="0 0 48 48" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21h24v6c0 6.6-5.4 12-12 12S9 33.6 9 27z"/><path d="M33 23.5h2.5a4.5 4.5 0 0 1 0 9H32"/><path d="M5 43h32"/></g><path d="M16.5 6c-2.2 2.8 2.2 5 0 9M24.5 6c-2.2 2.8 2.2 5 0 9" stroke="var(--accent)" stroke-width="3.25" stroke-linecap="round"/></svg>
         <span class="brand-name">philcoino</span><span class="lbl">S3</span>
       </a>
-      <a class="navlink" href="./" aria-current="page">Overview</a>
-      <a class="navlink" href="guide/">Install guide</a>
+      <a class="navlink" href="./" aria-current="page">Visão geral</a>
+      <a class="navlink" href="guide/">Guia de instalação</a>
       <a class="navlink" href="https://github.com/Vinicius-Marcondes/philcoino-s3/tree/main/docs">Docs</a>
       <span class="spacer"></span>
-      <div class="seg" role="group" aria-label="Language"><a href="./" hreflang="en" aria-current="true">EN</a><a href="pt/" hreflang="pt-BR" lang="pt-BR">PT</a></div>
+      <div class="seg" role="group" aria-label="Idioma"><a href="./" hreflang="pt-BR" aria-current="true">PT</a><a href="en/" hreflang="en" lang="en">EN</a></div>
       <a class="extlink" href="https://github.com/Vinicius-Marcondes/philcoino-s3">GitHub<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
-      <button class="iconbtn" type="button" data-theme-toggle aria-label="Switch between light and dark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+      <button class="iconbtn" type="button" data-theme-toggle aria-label="Alternar entre claro e escuro"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
       <button class="menubtn" type="button" data-menu-toggle aria-expanded="false" aria-controls="menu" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </nav>
     <nav class="menu" id="menu" aria-label="Menu">
-      <a href="./" aria-current="page">Overview</a>
-      <a href="guide/">Install guide</a>
+      <a href="./" aria-current="page">Visão geral</a>
+      <a href="guide/">Guia de instalação</a>
       <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/tree/main/docs">Docs</a>
       <a href="https://github.com/Vinicius-Marcondes/philcoino-s3">GitHub</a>
-      <div class="seg" role="group" aria-label="Language"><a href="./" hreflang="en" aria-current="true">EN</a><a href="pt/" hreflang="pt-BR" lang="pt-BR">PT</a></div>
+      <div class="seg" role="group" aria-label="Idioma"><a href="./" hreflang="pt-BR" aria-current="true">PT</a><a href="en/" hreflang="en" lang="en">EN</a></div>
     </nav>
   </div>
 </header>
@@ -49,18 +50,18 @@
 
     <section class="hero">
       <div class="hero-copy">
-        <span class="lbl">Espresso machine retrofit · ESP32-S3</span>
-        <h1>A single-boiler espresso machine, controlled from any browser.</h1>
-        <p class="hero-sub">Philcoino reads two thermocouples, a pressure sensor and a scale, drives the heater and the pump, and serves its own web panel over your Wi-Fi. Pressure and flow profiling, shots that stop on weight, and nothing to install.</p>
+        <span class="lbl">Retrofit de máquina de espresso</span>
+        <h1>Controlador ESP32-S3 para máquina de espresso <span class="nowrap">single-boiler</span>.</h1>
+        <p class="hero-sub">O Philcoino lê dois termopares, um transdutor de pressão e uma balança embaixo da xícara. Ele aciona a resistência por um SSR e a bomba por um dimmer, e serve o painel web direto da flash da placa para qualquer navegador da sua rede. Faz perfil de pressão e fluxo e corta a extração no peso alvo.</p>
         <div class="row">
-          <a class="btn btn-primary" href="guide/">Read the install guide<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-          <a class="btn" href="https://github.com/Vinicius-Marcondes/philcoino-s3">View the source</a>
+          <a class="btn btn-primary" href="guide/">Ler o guia de instalação<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          <a class="btn" href="https://github.com/Vinicius-Marcondes/philcoino-s3">Ver o código</a>
         </div>
         <div class="row row-sm">
           <span class="chip">ESP32-S3</span>
           <span class="chip">ESP-IDF 6.0.2</span>
           <span class="chip">React + Vite</span>
-          <span class="chip chip-dashed">CC BY-NC 4.0 parts</span>
+          <span class="chip chip-dashed">trechos sob CC BY-NC 4.0</span>
         </div>
       </div>
 
@@ -68,183 +69,182 @@
         <div class="panel" aria-hidden="true">
           <div class="between">
             <span class="pill"><span class="dot"></span><span class="mono">philcoino-s3.local</span></span>
-            <span class="state">extracting</span>
+            <span class="state" lang="en">extracting</span>
           </div>
           <div class="readouts">
-            <div class="readout"><span class="lbl">Brew</span><span class="hero-num">93.0<small>°C</small></span></div>
-            <div class="readout end"><span class="lbl">Cup</span><span class="mid-num">28.4<small>g</small><span class="of"> / 36</span></span><span class="clock">0:18.4</span></div>
+            <div class="readout"><span class="lbl" lang="en">Brew</span><span class="hero-num">93.0<small>°C</small></span></div>
+            <div class="readout end"><span class="lbl" lang="en">Cup</span><span class="mid-num">28.4<small>g</small><span class="of"> / 36</span></span><span class="clock">0:18.4</span></div>
           </div>
           <div class="bars">
-            <div class="meter"><div class="meter-head"><span>Pressure <span class="tgt">→ 9.0</span></span><span class="mono">8.6 bar</span></div><div class="track"><div class="fill" style="width: 62%"></div><span class="mark" style="left: 65%"></span></div></div>
-            <div class="meter"><div class="meter-head"><span>Pump</span><span class="mono">74%</span></div><div class="track"><div class="fill" style="width: 74%"></div></div></div>
-            <div class="meter"><div class="meter-head"><span>Heater</span><span class="mono">62%</span></div><div class="track"><div class="fill hot" style="width: 62%"></div></div></div>
+            <div class="meter"><div class="meter-head"><span lang="en">Pressure <span class="tgt">→ 9.0</span></span><span class="mono">8.6 bar</span></div><div class="track"><div class="fill" style="width: 62%"></div><span class="mark" style="left: 65%"></span></div></div>
+            <div class="meter"><div class="meter-head"><span lang="en">Pump</span><span class="mono">74%</span></div><div class="track"><div class="fill" style="width: 74%"></div></div></div>
+            <div class="meter"><div class="meter-head"><span lang="en">Heater</span><span class="mono">62%</span></div><div class="track"><div class="fill hot" style="width: 62%"></div></div></div>
           </div>
-          <div class="stop">STOP</div>
+          <div class="stop" lang="en">STOP</div>
         </div>
-        <figcaption>The live screen mid-shot, drawn from the machine panel's own components.</figcaption>
+        <figcaption>Ilustração da tela ao vivo do painel no meio de uma extração. O painel é em inglês.</figcaption>
       </figure>
     </section>
 
-    <aside class="callout bad big" aria-label="Safety warning">
+    <aside class="callout bad big" aria-label="Aviso de segurança">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bad-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>
       <div>
-        <strong>This project switches mains voltage into a water-filled metal vessel.</strong>
-        <p>The machine's original thermal fuse and mechanical over-temperature thermostat must stay in circuit. No firmware interlock replaces them. If you aren't confident with mains wiring, have an electrician do that half. <a href="guide/#safety">Read the safety step first.</a></p>
+        <strong>Este projeto chaveia 127 V numa caldeira de metal cheia de água.</strong>
+        <p>O fusível térmico e o termostato de segurança originais da máquina continuam no circuito. Nenhuma proteção do firmware substitui os dois. Se você não tem segurança para mexer na parte de força, chame um eletricista para ela. <a href="guide/#safety">Leia a etapa 1 do guia antes de comprar as peças.</a></p>
       </div>
     </aside>
 
     <section class="section" aria-labelledby="does">
       <div class="section-head">
-        <span class="lbl">What it does</span>
-        <h2 id="does" class="section-title">Everything the original switches did, and the parts they couldn't.</h2>
+        <h2 id="does" class="section-title">O que faz</h2>
       </div>
       <div class="grid-auto">
         <div class="card feature hot">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0z"/></svg>
-          <h3>Brew and steam on one boiler</h3>
-          <p>A PID holds the brew temperature on the bottom sensor and the steam temperature on the top one. Each sensor has its own offset.</p>
+          <h3>Extração e vapor na mesma caldeira</h3>
+          <p>Um PID segura a temperatura de extração pelo termopar de baixo e a de vapor pelo de cima. Cada termopar tem o seu offset, limitado a ±20 °C.</p>
         </div>
         <div class="card feature">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18c3 0 4-10 7-10s3 6 5 6 3-3 6-3"/></svg>
-          <h3>Pressure and flow profiling</h3>
-          <p>The pump runs on whole-mains-cycle skipping, with a control law and flow model ported from Gaggiuino. Pre-infusion, soak and ramps.</p>
+          <h3>Perfil de pressão e fluxo</h3>
+          <p>A bomba trabalha pulando ciclos inteiros da rede (PSM), entre 50 % e 90 % de potência, com a lei de controle e o modelo de fluxo do Gaggiuino. A extração passa por pré-infusão, soak e extração, com rampas de pressão entre as fases.</p>
         </div>
         <div class="card feature">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M6 20l2-9h8l2 9M12 11V7M9 4h6"/></svg>
-          <h3>Stops on weight or time</h3>
-          <p>A load cell under the cup ends the shot at its target yield, or a timer does. Calibrate the scale from the panel.</p>
+          <h3>Corte no peso</h3>
+          <p>Uma célula de carga embaixo da xícara zera quando a extração começa e desliga a bomba um pouco antes do peso alvo, para compensar o que ainda pinga. A calibração é feita pelo painel.</p>
         </div>
         <div class="card feature">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></svg>
-          <h3>Recipes</h3>
-          <p>Build shots from pressure and flow steps with ramps between them. Save them in the browser, swap them as JSON files, or keep them in the journal.</p>
+          <h3>Receitas em etapas</h3>
+          <p>Monte uma receita com etapas de pressão e de fluxo e rampas entre elas. Ela fica salva no navegador, pode ser exportada como JSON ou guardada no diário.</p>
         </div>
         <div class="card feature">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-          <h3>Live at 10 Hz</h3>
-          <p>Telemetry streams over a WebSocket to every open browser. Download any shot as a CSV when it ends.</p>
+          <h3>Telemetria a 10 Hz</h3>
+          <p>Os dados chegam por WebSocket a todo navegador aberto. Quando a extração termina, dá para baixar o CSV dela.</p>
         </div>
         <div class="card feature">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></svg>
-          <h3>Its own web panel, updated over Wi-Fi</h3>
-          <p>The UI lives in the board's flash, so any phone or laptop on the network is a client. Flash it by cable once; after that, <code>./pc ota</code> updates the firmware and the panel over Wi-Fi.</p>
+          <h3>Painel na flash, atualizado por OTA</h3>
+          <p>O painel fica gravado na flash da placa e abre em qualquer navegador da rede, sem app. Só a primeira gravação precisa de cabo USB. Depois, o <code>./pc ota</code> manda firmware e painel pelo Wi-Fi, e um firmware que não dá boot volta para a versão anterior.</p>
         </div>
       </div>
     </section>
 
     <section class="section" aria-labelledby="built">
       <div class="section-head">
-        <span class="lbl">How it's built</span>
-        <h2 id="built" class="section-title">One core runs the machine. The other talks to you.</h2>
-        <p class="lead">The control core owns every bit of machine state. The networking core reads a guarded snapshot and sends commands back through a queue, so no network request ever touches the heater or the pump directly.</p>
+        <h2 id="built" class="section-title">Controle no núcleo 0, rede no núcleo 1</h2>
+        <p class="lead">Só o núcleo 0 mexe no estado da máquina. O núcleo 1 lê um snapshot protegido desse estado e devolve comandos por uma fila, então nenhuma requisição de rede aciona a resistência ou a bomba diretamente.</p>
       </div>
       <div class="flow">
         <div class="card">
-          <span class="lbl">Sensors &amp; actuators</span>
+          <span class="lbl">Sensores e atuadores</span>
           <ul>
-            <li>2× MAX6675 thermocouples</li>
-            <li>Pressure transducer</li>
-            <li>HX711 + load cell</li>
-            <li class="hot">SSR → heater</li>
-            <li class="acc">Triac dimmer → pump</li>
+            <li>2× termopar + MAX6675</li>
+            <li>Transdutor de pressão</li>
+            <li>HX711 + célula de carga</li>
+            <li class="hot">SSR → resistência</li>
+            <li class="acc">Dimmer → bomba</li>
           </ul>
         </div>
         <div class="flow-arrow" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16M16 5l4 4-4 4M20 15H4M8 11l-4 4 4 4"/></svg></div>
         <div class="card core core0">
-          <span class="lbl">Core 0 · real time</span>
+          <span class="lbl">Núcleo 0 · tempo real</span>
           <ul class="mono">
-            <li class="kv"><span>control</span><span>250 ms</span></li>
-            <li class="kv"><span>heater window</span><span>20 ms</span></li>
-            <li class="kv"><span>scale</span><span>12 ms</span></li>
-            <li class="kv"><span>zero-cross ISR</span><span>120 Hz</span></li>
+            <li class="kv"><span>controle</span><span>250 ms</span></li>
+            <li class="kv"><span>resistência</span><span>10 ms</span></li>
+            <li class="kv"><span>bomba</span><span>10 ms</span></li>
+            <li class="kv"><span>ISR de zero-cross</span><span>120 Hz</span></li>
           </ul>
+          <span class="note">a resistência liga e desliga numa janela de 1 s</span>
         </div>
         <div class="flow-arrow" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16M16 5l4 4-4 4M20 15H4M8 11l-4 4 4 4"/></svg></div>
         <div class="card core core1">
-          <span class="lbl">Core 1 · networking</span>
+          <span class="lbl">Núcleo 1 · rede</span>
           <ul class="mono">
-            <li>REST handlers</li>
-            <li>web UI files</li>
-            <li class="kv"><span>telemetry push</span><span>100 ms</span></li>
+            <li>handlers REST</li>
+            <li>arquivos do painel</li>
+            <li class="kv"><span>telemetria</span><span>100 ms</span></li>
+            <li class="kv"><span>balança</span><span>20 ms</span></li>
           </ul>
-          <span class="note">snapshot in, commands out by queue</span>
+          <span class="note">lê o snapshot, manda comandos pela fila</span>
         </div>
         <div class="flow-arrow" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16M16 5l4 4-4 4M20 15H4M8 11l-4 4 4 4"/></svg></div>
         <div class="card">
-          <span class="lbl">Your browser</span>
-          <p style="color: var(--text)">HTTP + WebSocket at <span class="mono">philcoino-s3.local</span></p>
-          <span class="note">Any phone or laptop on the same Wi-Fi.</span>
+          <span class="lbl">Seu navegador</span>
+          <p style="color: var(--text)">HTTP + WebSocket em <span class="mono">philcoino-s3.local</span></p>
+          <span class="note">Qualquer celular ou notebook no mesmo Wi-Fi.</span>
         </div>
       </div>
     </section>
 
     <section class="parts" aria-labelledby="hw">
       <div class="parts-copy">
-        <span class="lbl">The hardware</span>
-        <h2 id="hw" class="section-title sm">Six parts and a dev board.</h2>
-        <p>Everything the machine senses sits on one header and everything it drives on the other. The guide follows this exact build, a Philco Coffee Express 15 Bar on 127 V, pin for pin.</p>
-        <a class="more" href="guide/#parts">See the parts list →</a>
+        <span class="lbl">O hardware</span>
+        <h2 id="hw" class="section-title sm">Um ESP32-S3 e cinco módulos</h2>
+        <p>Os sensores ficam num header da placa e os drivers no outro, o que mantém os fios separados. O guia documenta uma montagem só, uma Philco Coffee Express 15 Bar em 127 V, pino a pino.</p>
+        <a class="more" href="guide/#parts">Ver a lista de peças →</a>
       </div>
       <div class="parts-grid grid-auto">
-        <div class="part"><b>ESP32-S3-N16R8</b><span>16 MB flash, 8 MB PSRAM</span></div>
-        <div class="part"><b>2× MAX6675 + K-type</b><span>brew and steam sensors</span></div>
-        <div class="part"><b>Pressure transducer</b><span>G1/4, 0.5–4.5 V, 200 psi</span></div>
-        <div class="part"><b>HX711 + load cell</b><span>the cup scale</span></div>
-        <div class="part"><b>RobotDyn AC dimmer</b><span>pump, with zero-cross</span></div>
-        <div class="part"><b>Fotek SSR-40DA</b><span>heater, on a heatsink</span></div>
+        <div class="part"><b>ESP32-S3-N16R8</b><span>16 MB de flash, 8 MB de PSRAM</span></div>
+        <div class="part"><b>2× MAX6675 + termopar tipo K</b><span>extração e vapor</span></div>
+        <div class="part"><b>Transdutor de pressão</b><span>G1/4, 0,5–4,5 V, 200 psi</span></div>
+        <div class="part"><b>HX711 + célula de carga</b><span>a balança da xícara</span></div>
+        <div class="part"><b>Dimmer AC RobotDyn</b><span>bomba, com zero-cross</span></div>
+        <div class="part"><b>Fotek SSR-40DA</b><span>resistência, num dissipador</span></div>
       </div>
     </section>
 
     <section class="section" aria-labelledby="install">
       <div class="section-head">
-        <span class="lbl">Install</span>
-        <h2 id="install" class="section-title">From bare board to first shot.</h2>
+        <h2 id="install" class="section-title">Instalação em sete etapas</h2>
+        <p class="lead">A oitava, o diário de extrações, é opcional.</p>
       </div>
       <ol class="steps grid-auto">
-        <li class="card"><span class="n bad">01</span><b>Safety first</b><span>The backstops that stay in circuit, and 3.3 V logic only.</span></li>
-        <li class="card"><span class="n">02–04</span><b>Parts, toolchain, first flash</b><span>ESP-IDF 6.0.2 and one command, onto a bare board running the simulator. The only flash that needs a cable.</span></li>
-        <li class="card"><span class="n">05–06</span><b>Wiring and bring-up</b><span>The pin map, then one subsystem at a time, mains last.</span></li>
-        <li class="card"><span class="n ok">07</span><b>First shot</b><span>Calibrate the scale, the sensor offsets and the pressure zero.</span></li>
+        <li class="card"><span class="n bad">01</span><b>Antes de começar</b><span>As proteções de hardware que ficam no circuito, e por que toda a lógica é 3,3 V.</span></li>
+        <li class="card"><span class="n">02–04</span><b>Peças, software e primeira gravação</b><span>Instale o ESP-IDF 6.0.2 e o Bun e grave a placa ainda solta, rodando o simulador. É a única gravação por cabo.</span></li>
+        <li class="card"><span class="n">05–06</span><b>Fiação e bring-up</b><span>Ligue a parte de baixa tensão e teste um subsistema por vez. A parte de força vem por último.</span></li>
+        <li class="card"><span class="n ok">07</span><b>Calibração e extração</b><span>Calibre a balança, os offsets dos termopares e o zero da pressão, e faça a primeira extração.</span></li>
       </ol>
       <div class="install-row">
         <div class="term">
-          <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
+          <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copiado"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copiar</span></button></div>
 <pre><span class="p">$ </span>git clone https://github.com/Vinicius-Marcondes/philcoino-s3
 <span class="p">$ </span>cd philcoino-s3 &amp;&amp; (cd app &amp;&amp; bun install)
 <span class="p">$ </span>./pc idf set-target esp32s3
-<span class="p">$ </span>./pc deploy        <span class="c"># build the UI and firmware, flash both</span></pre>
+<span class="p">$ </span>./pc deploy        <span class="c"># compila painel e firmware e grava os dois</span></pre>
         </div>
-        <a class="btn btn-sm" href="guide/">Open the full guide<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        <a class="btn btn-sm" href="guide/">Abrir o guia completo<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       </div>
     </section>
 
     <section class="split" aria-labelledby="not">
       <div>
-        <span class="lbl">Deliberately left out</span>
-        <h2 id="not" class="section-title sm">One machine, one person, one Wi-Fi network.</h2>
-        <p class="lead" style="font-size: 14px">This is a rewrite of a project that grew past the point of being fun. Each of these is something the old one grew and then had to carry.</p>
+        <h2 id="not" class="section-title sm">O que fica de fora</h2>
+        <p class="lead" style="font-size: 14px">Uma máquina, uma pessoa, uma rede Wi-Fi. Este projeto reescreve um anterior, e cada item da lista existia nele e teve que ser mantido.</p>
       </div>
       <ul class="nots grid-auto">
-        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>No cloud</li>
-        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>No accounts or login</li>
-        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>No TLS</li>
-        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>No mobile app</li>
-        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>No shot history on the machine</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Sem nuvem</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Sem conta nem login</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Sem TLS</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Sem app de celular: o navegador é o único cliente</li>
+        <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Sem histórico de extrações na máquina</li>
       </ul>
     </section>
 
-    <section class="grid-auto pair" aria-label="The journal and credits">
+    <section class="grid-auto pair" aria-label="O diário e os créditos">
       <div class="card">
-        <span class="lbl">Optional · the shot journal</span>
-        <h3>Keep your shots somewhere else.</h3>
-        <p>The machine stores no history. The journal is a separate server you run yourself: it reads the CSVs the panel downloads, and keeps beans, notes, comparisons and your recipe library. The machine never connects to it.</p>
-        <a class="more" href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/07-journal.md">About the journal →</a>
+        <span class="lbl">Opcional</span>
+        <h3>O diário de extrações</h3>
+        <p>A máquina não guarda histórico. O diário é um servidor à parte que você mesmo hospeda: ele importa os CSVs das extrações e guarda cafés, notas de degustação e receitas. O painel pode enviar extrações para ele, mas a máquina em si nunca se conecta ao diário.</p>
+        <a class="more" href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/07-journal.md">Sobre o diário (em inglês) →</a>
       </div>
       <div class="card">
-        <span class="lbl">Built on Gaggiuino</span>
-        <h3>The control system is a port, on purpose.</h3>
-        <p>The pump control law, flow model, pressure ramps, recipe phases and steam fill all come from <a href="https://github.com/Zer0-bit/gaggiuino">Gaggiuino</a>. Those files keep its <strong>CC BY-NC 4.0</strong> licence: credit required, and no commercial use. The Kalman filter is a port of <a href="https://github.com/denyssene/SimpleKalmanFilter">SimpleKalmanFilter</a> (MIT).</p>
-        <a class="more" href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/05-control.md">What was ported, and where it differs →</a>
+        <span class="lbl">Créditos</span>
+        <h3>Controle da bomba portado do Gaggiuino</h3>
+        <p>A lei de controle da bomba, o modelo de fluxo, as rampas de pressão, o executor de fases das receitas e o enchimento de água no vapor são portados do <a href="https://github.com/Zer0-bit/gaggiuino">Gaggiuino</a>, não reimplementados. Esses arquivos seguem sob a licença <strong>CC BY-NC 4.0</strong> do projeto original, que exige crédito e proíbe uso comercial. O filtro de Kalman é um port do <a href="https://github.com/denyssene/SimpleKalmanFilter">SimpleKalmanFilter</a> (MIT).</p>
+        <a class="more" href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/05-control.md">O que foi portado e onde difere (em inglês) →</a>
       </div>
     </section>
   </div>
@@ -254,13 +254,13 @@
   <div class="container foot-inner">
     <div class="foot-brand">
       <svg width="20" height="20" viewBox="0 0 48 48" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21h24v6c0 6.6-5.4 12-12 12S9 33.6 9 27z"/><path d="M33 23.5h2.5a4.5 4.5 0 0 1 0 9H32"/><path d="M5 43h32"/></g></svg>
-      <span>philcoino-s3 · a home retrofit, built in the open</span>
+      <span>philcoino-s3 · retrofit ESP32-S3 para a Philco Coffee Express</span>
     </div>
     <div class="foot-links">
       <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/tree/main/docs">Docs</a>
       <a href="https://github.com/Vinicius-Marcondes/philcoino-s3">GitHub</a>
       <a href="https://github.com/Zer0-bit/gaggiuino">Gaggiuino</a>
-      <div class="seg" role="group" aria-label="Language"><a href="./" hreflang="en" aria-current="true">EN</a><a href="pt/" hreflang="pt-BR" lang="pt-BR">PT</a></div>
+      <div class="seg" role="group" aria-label="Idioma"><a href="./" hreflang="pt-BR" aria-current="true">PT</a><a href="en/" hreflang="en" lang="en">EN</a></div>
     </div>
   </div>
 </footer>

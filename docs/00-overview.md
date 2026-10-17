@@ -11,8 +11,8 @@ via a web UI the firmware serves from its own flash.
 
 - Hold a **brew temperature** and a separate **steam temperature** on the same boiler
 - Control **pump power** before and during extraction, capped at 90 %
-- **Extract by weight** — stop when the cup reaches a target
-- **Extract by time** — stop after a target duration
+- **Extract by weight** — stop when the cup reaches a target. Brew-by-time was dropped on
+  purpose; time survives only as a safety abort (see [05-control](05-control.md#stopping-by-weight))
 - Build browser-stored **recipes** with pressure/flow steps, ramps, JSON files and journal storage
 - **Calibrate the scale** and **offset each temperature sensor**
 - Stream live telemetry to every connected client at 10 Hz
@@ -51,8 +51,9 @@ first flash the cable is only for recovery.
         │   │  tick controller │ ─────────► │  web UI files    │          │
         │   │  set duty        │            │ telemetry 100 ms │ ───────► │ WebSocket
         │   ├──────────────────┤            │  push WS frames  │          │
-        │   │ heater   20 ms   │            └──────────────────┘          │
-        │   │ scale    12 ms   │  commands           ▲                    │
+        │   │ heater   10 ms   │            │ scale     20 ms  │          │
+        │   │  (1 s window)    │            └──────────────────┘          │
+        │   │ pump     10 ms   │  commands           ▲                    │
         │   │ ZC ISR  120 Hz   │ ◄───────────────────┘                    │
         │   └──────────────────┘   (queue)                                │
         └─────────────────────────────────────────────────────────────────┘
@@ -112,7 +113,8 @@ contract, and `app/src/api/types.ts` is hand-synced to it.
 
 Building or flashing anything: `./pc help` at the repo root.
 
-Building one from scratch: the install guide on the project site, `site/guide/` in this repo
+Building one from scratch: the install guide on the project site, `site/guide/` (Portuguese)
+and `site/en/guide/` (English) in this repo,
 and published from it to GitHub Pages. It walks the hardware and flashing sections of these
 docs in order and links back to them; where it and a doc disagree, the doc is right.
 

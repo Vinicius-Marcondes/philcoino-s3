@@ -112,6 +112,8 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.03em; }
 p { margin: 0; }
 svg { flex: none; }
 .skip { position: absolute; left: -9999px; }
+/* A hyphenated term the line must not split, e.g. "single-boiler" in a headline. */
+.nowrap { white-space: nowrap; }
 .skip:focus { left: 16px; top: 16px; z-index: 10; padding: 8px 12px; background: var(--surface); border-radius: 8px; }
 
 /* The instrument's legend — the small uppercase mono label. */

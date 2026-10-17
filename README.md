@@ -8,7 +8,7 @@ load cell under the cup. The firmware runs the machine on one CPU core and serve
 WebSocket API on the other. The UI sets temperatures, drives the pump, and stops the shot on
 time or on weight.
 
-**Project site, with a step-by-step install guide in English and Portuguese:**
+**Project site, with a step-by-step install guide in Portuguese, and in English under `/en/`:**
 <https://vinicius-marcondes.github.io/philcoino-s3/> — the source is [`site/`](site/).
 
 > ⚠️ **This project switches mains voltage into a water-filled metal vessel.**
@@ -130,7 +130,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 </details>
 
 Requires ESP-IDF **v6.0.2**. The board is an ESP32-S3-N16R8 (16 MB flash, 8 MB octal PSRAM),
-flashed over native USB.
+flashed over its UART bridge port — see above.
 
 Wi-Fi credentials and the simulator flag live in menuconfig, under **Philcoino**:
 

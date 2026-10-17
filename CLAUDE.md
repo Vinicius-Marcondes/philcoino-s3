@@ -183,8 +183,8 @@ client, that directory is not your concern and changing it is not part of your c
 **`site/` summarises the docs; it does not replace them.** Every number in the install guide
 (pins, ratings, measured values) links to the `docs/` section that owns it, and the doc wins a
 disagreement. It still goes stale silently, so **a change to the pin map, the parts, the bring-up
-order, the `./pc` flashing commands or a menuconfig option updates `site/guide/` and
-`site/pt/guide/` in the same commit** — both languages, step and section ids identical between
+order, the `./pc` flashing commands or a menuconfig option updates `site/guide/` (Portuguese, the
+default) and `site/en/guide/` in the same commit** — both languages, step and section ids identical between
 them, because the language switch carries the hash across. Plain HTML and one stylesheet, no
 build step and no workflow: `./pc site dev` serves it, `./pc site publish` pushes the committed
 tree to `gh-pages` and asks first. Its design is the "Philcoino Site" canvas,

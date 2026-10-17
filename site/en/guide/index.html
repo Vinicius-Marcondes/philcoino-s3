@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install guide · Philcoino</title>
+<meta name="description" content="Fit the Philcoino controller to a single-boiler espresso machine: safety, parts, toolchain, flashing, wiring, bring-up and the first shot.">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="alternate" hreflang="pt-BR" href="../../guide/">
+<link rel="alternate" hreflang="en" href="./">
+<link rel="alternate" hreflang="x-default" href="../../guide/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/site.css">
+<script>(function(){var t;try{t=localStorage.getItem("philcoino.site.theme")}catch(e){}var r=document.documentElement;r.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");r.classList.add("js")})();</script>
+<script src="../../assets/site.js" defer></script>
+</head>
+<body data-guide="Philcoino install guide">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar wrap">
+  <div class="container-wide">
+    <nav class="bar" aria-label="Primary">
+      <a class="brand" href="../">
+        <svg width="24" height="24" viewBox="0 0 48 48" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21h24v6c0 6.6-5.4 12-12 12S9 33.6 9 27z"/><path d="M33 23.5h2.5a4.5 4.5 0 0 1 0 9H32"/><path d="M5 43h32"/></g><path d="M16.5 6c-2.2 2.8 2.2 5 0 9M24.5 6c-2.2 2.8 2.2 5 0 9" stroke="var(--accent)" stroke-width="3.25" stroke-linecap="round"/></svg>
+        <span class="brand-name">philcoino</span><span class="lbl">S3</span>
+      </a>
+      <a class="navlink" href="../">Overview</a>
+      <a class="navlink" href="./" aria-current="page">Install guide</a>
+      <a class="navlink" href="https://github.com/Vinicius-Marcondes/philcoino-s3/tree/main/docs">Docs</a>
+      <span class="spacer"></span>
+      <div class="seg" role="group" aria-label="Language"><a href="../../guide/" hreflang="pt-BR" lang="pt-BR">PT</a><a href="./" hreflang="en" aria-current="true">EN</a></div>
+      <a class="extlink" href="https://github.com/Vinicius-Marcondes/philcoino-s3">GitHub<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
+      <button class="iconbtn" type="button" data-theme-toggle aria-label="Switch between light and dark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+      <button class="menubtn" type="button" data-menu-toggle aria-expanded="false" aria-controls="menu" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </nav>
+    <nav class="menu" id="menu" aria-label="Menu">
+      <a href="../">Overview</a>
+      <a href="./" aria-current="page">Install guide</a>
+      <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/tree/main/docs">Docs</a>
+      <a href="https://github.com/Vinicius-Marcondes/philcoino-s3">GitHub</a>
+      <div class="seg" role="group" aria-label="Language"><a href="../../guide/" hreflang="pt-BR" lang="pt-BR">PT</a><a href="./" hreflang="en" aria-current="true">EN</a></div>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="container-wide guide">
+
+    <button class="stepbtn" type="button" data-steps-toggle aria-expanded="false" aria-controls="steps">
+      <span class="mono">01 / 08</span><span class="t">Safety</span>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--dim)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+
+    <nav class="side" id="steps" aria-label="Install steps">
+      <span class="lbl">Install guide</span>
+      <ol>
+        <li><a class="s" href="#safety"><span class="num">1</span>Safety</a></li>
+        <li><a class="s" href="#parts"><span class="num">2</span>Parts</a></li>
+        <li><a class="s" href="#software"><span class="num">3</span>Software</a></li>
+        <li><a class="s" href="#flash"><span class="num">4</span>First flash</a></li>
+        <li><a class="s" href="#wiring"><span class="num">5</span>Wiring</a></li>
+        <li><a class="s" href="#bring-up"><span class="num">6</span>Bring-up</a></li>
+        <li><a class="s" href="#first-shot"><span class="num">7</span>Calibration and first shot</a></li>
+        <li><a class="s opt" href="#journal"><span class="num">8</span>Journal <span class="lbl">optional</span></a></li>
+      </ol>
+      <div class="ref">
+        <span class="lbl">Reference</span>
+        <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md">01 · Hardware</a>
+        <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/02-firmware.md">02 · Firmware</a>
+        <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/04-app.md">04 · Web panel</a>
+        <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/05-control.md">05 · Control</a>
+      </div>
+    </nav>
+
+    <main id="main" class="article">
+
+      <!-- 1 ─────────────────────────────────────────────────────────────── -->
+      <article class="step" id="safety" data-title="Safety">
+        <header class="step-head">
+          <span class="lbl">Step 1 of 8</span>
+          <h1>Read the safety rules</h1>
+          <p class="step-lead">This build switches mains into a water-filled metal boiler. Read this step before you buy parts, and again before the machine is first plugged in.</p>
+        </header>
+
+        <aside class="callout bad" aria-label="Danger">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--bad-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>
+          <div><strong>Firmware is not a safety device.</strong><span>Firmware can crash, hang or ship with a bug. Only the hardware protections below still work when it does. Do not remove any of them.</span></div>
+        </aside>
+
+        <section>
+          <h2 id="backstops">Keep these hardware protections</h2>
+          <ul>
+            <li><strong>Keep the machine's original thermal fuse and over-temperature thermostat in series with the heating element.</strong> SSRs usually fail shorted, which leaves the heater on permanently. The thermostat and the fuse are then the only things that cut it.</li>
+            <li>Fuse the mains supply, sized for the heater plus the pump.</li>
+            <li>Bond the boiler and the chassis to protective earth, and confirm continuity with a meter.</li>
+            <li>Route mains and low-voltage wiring apart. The thermocouple and load-cell leads carry microvolt signals.</li>
+            <li>Mount the SSR on a heatsink. It dissipates about 11 W at full duty, and a counterfeit Fotek is a 12–16 A part with a 40 A label.</li>
+            <li>Leave the dimmer's opto-isolated zero-cross output isolated.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="working">Open the machine safely</h2>
+          <p>Unplug the machine. Espresso machines hold pressurised hot water and mains-charged capacitors, so depressurise and discharge it before you open the case. If you aren't confident wiring mains, have an electrician do the mains side and keep to the low-voltage half yourself.</p>
+        </section>
+
+        <section>
+          <h2 id="logic">Power the modules at 3.3 V</h2>
+          <p>The ESP32-S3 is not 5 V tolerant: the absolute maximum on any GPIO is about 3.6 V. The MAX6675 modules and the dimmer also run at 5 V, and powered that way they drive 5 V into the GPIO pins and damage them. Power them all at 3.3 V.</p>
+          <div class="table">
+            <table>
+              <thead><tr><th class="lbl">Module</th><th class="lbl">Supply</th><th class="lbl">At 5 V</th></tr></thead>
+              <tbody>
+                <tr><td>MAX6675 modules (×2)</td><td class="mono">3.3 V</td><td class="dim">SO drives 5 V into GPIO 5 and 8</td></tr>
+                <tr><td>Dimmer, logic side</td><td class="mono">3.3 V</td><td class="dim">ZC drives 5 V into GPIO 42</td></tr>
+                <tr><td>Pressure transducer</td><td class="mono">5 V</td><td class="warn">only through the divider in step 5</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section>
+          <h2 id="interlocks">Firmware interlocks</h2>
+          <p>Each interlock turns the heater and the pump off and latches a fault, which stays until you clear it in the panel. Interlocks are a second layer; the hardware protections above still apply.</p>
+          <ul>
+            <li>Over-temperature: brew thermocouple above 100 °C while brewing or above 140 °C while the boiler is hot; steam thermocouple above 140 °C.</li>
+            <li>An open thermocouple, an implausible reading, or no valid reading for more than 2 s.</li>
+            <li>Thermal runaway: over 95 % heater duty for more than 2 minutes with less than 5 °C of rise.</li>
+            <li>Steam mode left on for 15 minutes.</li>
+            <li>No mains zero-cross for more than 20 ms.</li>
+            <li>The control task stops checking in with the watchdog.</li>
+            <li>At boot, the SSR and the pump are driven low before Wi-Fi starts.</li>
+          </ul>
+          <p class="src">Authoritative: <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md">docs/01-hardware.md</a> · <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/02-firmware.md#safety-interlocks">docs/02-firmware.md § Safety interlocks</a></p>
+        </section>
+      </article>
+
+      <!-- 2 ─────────────────────────────────────────────────────────────── -->
+      <article class="step" id="parts" data-title="Parts">
+        <header class="step-head">
+          <span class="lbl">Step 2 of 8</span>
+          <h1>Buy the parts</h1>
+          <p class="step-lead">This guide documents one machine: a Philco Coffee Express 15 Bar (code 53901026) on 127 V, 60 Hz mains. Other single-boiler machines may work, but every value here was measured on this one.</p>
+        </header>
+
+        <section>
+          <h2 id="bom">Parts list</h2>
+          <div class="table">
+            <table>
+              <thead><tr><th class="lbl">Part</th><th class="lbl">For</th><th class="lbl">Notes</th></tr></thead>
+              <tbody>
+                <tr><td>ESP32-S3-N16R8 dev board, 44-pin</td><td class="dim">the controller</td><td class="dim">16 MB flash, 8 MB octal PSRAM, two USB-C ports</td></tr>
+                <tr><td>2× MAX6675 module + FTARB03-K probe</td><td class="dim">brew and steam temperature</td><td class="dim">K-type, ungrounded junction, cable rated to 250 °C</td></tr>
+                <tr><td>Pressure transducer, G1/4</td><td class="dim">pressure</td><td><span class="warn">0.5–4.5 V over 0–200 psi.</span> <span class="dim">Not the 0–5 V variant: the 0.5 V live zero is how a disconnected sensor is detected.</span></td></tr>
+                <tr><td>2× 10 kΩ resistor, 100 nF capacitor</td><td class="dim">the transducer's divider</td><td class="dim">tolerance doesn't matter; the scale is a setting</td></tr>
+                <tr><td>HX711 module + load cell</td><td class="dim">the cup scale</td><td class="dim">a 10 samples/s module is fine</td></tr>
+                <tr><td>RobotDyn AC dimmer, 8 A, 4-pin</td><td class="dim">the pump</td><td class="dim">VCC, GND, ZC, DIM; opto-isolated</td></tr>
+                <tr><td>Fotek SSR-40DA or clone</td><td class="dim">the heater</td><td class="dim">with a finned heatsink and thermal paste. Treat it as a 12 A part.</td></tr>
+                <tr><td>5 V supply</td><td class="dim">the board</td><td class="dim">also feeds the transducer from the board's 5 V pin</td></tr>
+                <tr><td>Mains fuse, earth wire</td><td class="dim">safety</td><td class="dim">see step 1</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section>
+          <h2 id="machine">Machine parameters</h2>
+          <div class="table">
+            <table>
+              <thead><tr><th class="lbl">Parameter</th><th class="lbl">Value</th></tr></thead>
+              <tbody>
+                <tr><td>Heater</td><td class="mono">850 W</td></tr>
+                <tr><td>Boiler</td><td>stainless steel</td></tr>
+                <tr><td>Pump</td><td>ULKA 48 W, 110 V, a half-wave load</td></tr>
+                <tr><td>Lowest useful pump power</td><td class="mono">50 %</td></tr>
+                <tr><td>Shower spring</td><td>about 5 bar: nothing leaves the group below it</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Other owners have fitted PIDs, dimmers and gauges to this machine. Read the Clube do Café thread <a href="https://forum.clubedocafe.net/topic/8492-philco-coffee-express-15-bar-troca-de-informa%C3%A7%C3%B5es/">Philco Coffee Express 15 bar, troca de informações</a> (in Portuguese) and see the printable mounts on <a href="https://www.thingiverse.com/thing:6167309">Thingiverse</a>.</p>
+          <p class="src">Authoritative: <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#machine-parameters">docs/01-hardware.md § Machine parameters</a></p>
+        </section>
+      </article>
+
+      <!-- 3 ─────────────────────────────────────────────────────────────── -->
+      <article class="step" id="software" data-title="Software">
+        <header class="step-head">
+          <span class="lbl">Step 3 of 8</span>
+          <h1>Install the software</h1>
+          <p class="step-lead">Install ESP-IDF for the firmware and Bun for the panel. The <code>./pc</code> script drives both. This step needs no wiring.</p>
+        </header>
+
+        <aside class="callout info" aria-label="Note">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+          <div><strong>Tested on macOS only.</strong><span><code>./pc</code> looks for the board on <code>/dev/cu.*</code>. On Linux, pass the port with <code>--port</code>; this is untested.</span></div>
+        </aside>
+
+        <section>
+          <h2 id="prereqs">Install the tools</h2>
+          <ul>
+            <li><strong>ESP-IDF v6.0.2</strong>, exactly that version, from <a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/">Espressif's installer</a>. <code>./pc</code> expects its activate script at <code>~/.espressif/tools/activate_idf_v6.0.2.sh</code>. If yours is elsewhere, set <code>IDF_ACTIVATE</code> to its path.</li>
+            <li><strong><a href="https://bun.sh">Bun</a></strong>, which installs the panel's packages and runs Vite.</li>
+            <li><strong>git</strong>.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="clone">Clone the repository</h2>
+          <div class="term">
+            <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
+<pre><span class="p">$ </span>git clone https://github.com/Vinicius-Marcondes/philcoino-s3
+<span class="p">$ </span>cd philcoino-s3
+<span class="p">$ </span>(cd app &amp;&amp; bun install)     <span class="c"># the panel's packages</span>
+<span class="p">$ </span>./pc idf set-target esp32s3  <span class="c"># once per clone</span>
+<span class="p">$ </span>./pc help                    <span class="c"># every other command</span></pre>
+          </div>
+        </section>
+
+        <section>
+          <h2 id="config">Set Wi-Fi and turn on the simulator</h2>
+          <p>Open the configuration menu and go to the <strong>Philcoino</strong> section:</p>
+          <div class="term">
+            <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
+<pre><span class="p">$ </span>./pc menuconfig</pre>
+          </div>
+          <div class="table">
+            <table>
+              <thead><tr><th class="lbl">Setting</th><th class="lbl">Set it to</th></tr></thead>
+              <tbody>
+                <tr><td>Wi-Fi SSID, Wi-Fi password</td><td class="dim">your network</td></tr>
+                <tr><td>mDNS hostname</td><td class="dim"><code>philcoino-s3</code>, unless another device on your network already uses that name. A clash renames the board without warning.</td></tr>
+                <tr><td>Simulate hardware</td><td><strong>on</strong> <span class="dim">for now (you turn it off in step 6)</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>menuconfig writes these to <code>firmware/sdkconfig</code>, which git ignores. Do not put your Wi-Fi password in <code>sdkconfig.defaults</code>: that file is committed.</p>
+        </section>
+      </article>
+
+      <!-- 4 ─────────────────────────────────────────────────────────────── -->
+      <article class="step" id="flash" data-title="First flash">
+        <header class="step-head">
+          <span class="lbl">Step 4 of 8</span>
+          <h1>Flash the bare board</h1>
+          <p class="step-lead">Flash the board over USB with nothing wired to it. This is the only flash that needs a cable. With the simulator on, the board serves the real panel against a simulated boiler and scale, so you can test the software before wiring anything.</p>
+        </header>
+
+        <section>
+          <h2 id="port">Connect the UART bridge port</h2>
+          <p>Plug the cable into the UART bridge port, not the native USB port. On macOS every reset through the native port lands in download mode, and the board won't flash cleanly.</p>
+          <div class="table">
+            <table>
+              <thead><tr><th class="lbl">Port</th><th class="lbl">What it is</th><th class="lbl">Use it for</th></tr></thead>
+              <tbody>
+                <tr><td><strong>UART bridge</strong></td><td class="dim">a USB-serial chip on UART0</td><td><strong>flashing and monitoring</strong></td></tr>
+                <tr><td>Native USB</td><td class="dim">the ESP32-S3's own USB, GPIO 19 and 20</td><td class="dim">an optional second log view</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>To reset the board, press RESET; don't unplug it.</p>
+          <p class="src">Authoritative: <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#which-usb-c-port-to-use">docs/01-hardware.md § Which USB-C port to use</a></p>
+        </section>
+
+        <section>
+          <h2 id="deploy">Build and flash</h2>
+          <div class="term">
+            <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
+<pre><span class="p">$ </span>./pc deploy     <span class="c"># build the panel and the firmware, flash both</span>
+<span class="p">$ </span>./pc monitor    <span class="c"># watch it boot and join Wi-Fi</span></pre>
+          </div>
+          <p><code>./pc</code> finds the port itself. If it picks the wrong one, name it: <code>./pc deploy --port /dev/cu.usbserial-…</code>.</p>
+        </section>
+
+        <section>
+          <h2 id="open">Open the panel</h2>
+          <p>On any phone or laptop on the same Wi-Fi, open <a class="mono" href="http://philcoino-s3.local/">http://philcoino-s3.local/</a>. A <span class="chip">SIMULATED</span> badge means the simulator is answering. If the name doesn't resolve on that device, use the IP address from the boot log.</p>
+        </section>
+
+        <section>
+          <h2 id="ota">Update over Wi-Fi from now on</h2>
+          <p>After this first cable flash, use <code>./pc ota</code> for every update, firmware and panel, with the board already inside the machine. Keep the cable for recovery.</p>
+          <div class="term">
+            <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
+<pre><span class="p">$ </span>./pc ota              <span class="c"># firmware, plus the panel if it changed</span>
+<span class="p">$ </span>./pc ota --web-only   <span class="c"># just the panel, no reboot</span></pre>
+          </div>
+          <p>The machine must be idle: not brewing, steaming, cooling down, faulted or in manual mode. New firmware goes into the spare slot and runs after a reboot; if it fails to boot, the bootloader rolls back to the previous image. The panel has only one copy, so a failed panel push leaves the board answering with an error page (HTTP 503) until you push again.</p>
+        </section>
+
+        <aside class="callout info" aria-label="Note">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+          <div><strong>Board starts on USB but not on its own 5 V supply?</strong><span>On this build, the board didn't start its application on a cold power-on until GPIO 0 was connected to 3.3 V. The proposed permanent fix, a 10 kΩ pull-up from GPIO 0 to 3.3 V, is not yet verified. Do not wire GPIO 0 straight to 3.3 V: pressing BOOT then shorts 3.3 V to ground. <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#external-psu-cold-start-failure--gpio0-2026-10-13">Details in docs/01-hardware.md.</a></span></div>
+        </aside>
+      </article>
+
+      <!-- 5 ─────────────────────────────────────────────────────────────── -->
+      <article class="step" id="wiring" data-title="Wiring">
+        <header class="step-head">
+          <span class="lbl">Step 5 of 8</span>
+          <h1>Wire the low-voltage side</h1>
+          <p class="step-lead">Connect the sensors, the scale and the two drivers to the ESP32-S3. Sensors go on the VIN-side header and drivers on the other, which keeps the leads apart.</p>
+        </header>
+
+        <aside class="callout bad" aria-label="Danger">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--bad-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>
+          <div><strong>Keep the machine unplugged for this whole step.</strong><span>Depressurise and discharge it before you open it. The heater and the pump are not connected to mains until step 6, after the low-voltage side reads correctly.</span></div>
+        </aside>
+
+        <aside class="callout warn" aria-label="Warning">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--warn-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>
+          <div><strong>Check every VCC is 3.3 V before connecting signals.</strong><span>Measure each peripheral's VCC with a meter before any signal wire touches the board. A 5 V supply damages GPIO pins with no visible sign.</span></div>
+        </aside>
+
+        <section>
+          <h2 id="pin-map">Wire to this pin map</h2>
+          <div class="table">
+            <table>
+              <thead><tr><th class="lbl">Module</th><th class="lbl">Signal</th><th class="lbl">GPIO</th><th class="lbl">Header</th><th class="lbl">Notes</th></tr></thead>
+              <tbody>
+                <tr><td>Brew MAX6675 (bottom)</td><td class="mono">SCK · SO · CS</td><td class="mono">4 · 5 · 7</td><td class="dim">VIN side</td><td class="dim">clock shared with steam</td></tr>
+                <tr><td>Steam MAX6675 (top)</td><td class="mono">SCK · SO · CS</td><td class="mono">4 · 8 · 9</td><td class="dim">VIN side</td><td class="dim">SO pulled up</td></tr>
+                <tr><td>Pressure transducer</td><td class="mono">signal</td><td class="mono">10</td><td class="dim">VIN side</td><td class="warn">through the 2:1 divider</td></tr>
+                <tr><td>RobotDyn dimmer</td><td class="mono">ZC · DIM</td><td class="mono">42 · 41</td><td class="dim">other</td><td class="dim">DIM must be low at boot</td></tr>
+                <tr><td>HX711</td><td class="mono">DT · SCK</td><td class="mono">40 · 39</td><td class="dim">other</td><td class="dim">low = data ready</td></tr>
+                <tr><td>Heater SSR</td><td class="mono">command</td><td class="mono">21</td><td class="dim">other</td><td class="dim">active high, must be low at boot</td></tr>
+                <tr><td class="dim">Native USB</td><td class="mono dim">D− · D+</td><td class="mono dim">19 · 20</td><td class="dim">other</td><td class="dim">reserved, leave alone</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="src"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg>The authoritative pin map is <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#pin-map">docs/01-hardware.md § Pin map</a>. If the two disagree, the doc wins.</p>
+        </section>
+
+        <section>
+          <h2 id="divider">Add a divider for the pressure transducer</h2>
+          <p>The transducer runs on 5 V and outputs up to 4.5 V, which would damage the GPIO. Two 10 kΩ resistors halve that to 0.25–2.25 V, and a 100 nF capacitor from the midpoint to ground steadies the reading. Mount the divider at the board end.</p>
+          <p>Use GPIO 10: it's on ADC1, and ADC2 reads fail intermittently while Wi-Fi is on.</p>
+          <aside class="callout warn" aria-label="Warning">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--warn-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>
+            <div><strong>Measure the midpoint before you connect it to GPIO 10.</strong><span>With the machine at rest, a meter should read about 0.23 V.</span></div>
+          </aside>
+          <div class="term">
+            <div class="term-head"><span class="lbl">Divider</span></div>
+<pre>sensor OUT ──┬── R1 10k ──┬── R2 10k ── GND
+             │            │
+          (0.5–4.5 V)     ├── GPIO10 (ADC1_CH9)
+                          └── 100 nF ── GND</pre>
+          </div>
+          <p class="src">Authoritative: <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#it-is-5-v-so-it-needs-a-divider">docs/01-hardware.md § It is 5 V, so it needs a divider</a></p>
+        </section>
+
+        <section>
+          <h2 id="scale">Mount the scale away from the chassis</h2>
+          <p>Mount the load cell on a support that straddles the drip tray without touching the machine. Bolted to the frame, it picks up pump vibration that no filter fully removes.</p>
+        </section>
+
+        <section>
+          <h2 id="mains-side">Keep the pump and heater on separate drivers</h2>
+          <ul>
+            <li>Connect only the pump to the dimmer. At 110 V the 850 W heater draws 7.7 A, essentially at the dimmer's 8 A limit.</li>
+            <li>Connect only the heater to the SSR, mounted on its heatsink with thermal paste.</li>
+            <li>Keep the thermal fuse and thermostat in series with the heater.</li>
+          </ul>
+        </section>
+      </article>
+
+      <!-- 6 ─────────────────────────────────────────────────────────────── -->
+      <article class="step" id="bring-up" data-title="Bring-up">
+        <header class="step-head">
+          <span class="lbl">Step 6 of 8</span>
+          <h1>Test one subsystem at a time</h1>
+          <p class="step-lead">Turn off the simulator so the firmware reads the real sensors, then test each subsystem before connecting the next. Connect mains last.</p>
+        </header>
+
+        <section>
+          <h2 id="sim-off">Turn off the simulator</h2>
+          <p>In <code>./pc menuconfig</code>, under Philcoino, clear <strong>Simulate hardware</strong>, then push the new build over Wi-Fi. The <span class="chip">SIMULATED</span> badge disappears from the panel once the firmware reads the real sensors.</p>
+          <div class="term">
+            <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
+<pre><span class="p">$ </span>./pc menuconfig
+<span class="p">$ </span>./pc ota</pre>
+          </div>
+        </section>
+
+        <aside class="callout bad" aria-label="Danger">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--bad-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>
+          <div><strong>Stay with the machine while it heats until every interlock has been tested.</strong><span>Trigger each firmware interlock from step 1 on purpose and confirm it latches a fault and turns the heater and pump off. Until then, stay with the machine whenever the heater has power.</span></div>
+        </aside>
+
+        <section>
+          <h2 id="order">Check each subsystem in order</h2>
+          <ul class="checks">
+            <li><label><input type="checkbox">Every peripheral's VCC reads 3.3 V on a meter, before any signal touches the board.</label></li>
+            <li><label><input type="checkbox">Board alone: it boots, the console works, it joins Wi-Fi and answers at philcoino-s3.local.</label></li>
+            <li><label><input type="checkbox">Thermocouples: both read room temperature, and unplugging one raises the open-thermocouple fault.</label></li>
+            <li><label><input type="checkbox">Scale: reads 0 g empty and responds to a known mass.</label></li>
+            <li><label><input type="checkbox">Dimmer, pump disconnected: a scope on the DIM output shows the zero-cross interrupt firing at 120 Hz on 60 Hz mains.</label></li>
+            <li><label><input type="checkbox">Heater on mains: thermal fuse confirmed in series, the boiler heats, and every interlock has been triggered and observed.</label></li>
+            <li><label><input type="checkbox">Pump on mains: runs at 50 %, and power rises roughly linearly up to 90 %.</label></li>
+          </ul>
+          <p class="src">Checkmarks reset when you leave the page. Authoritative: <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#bring-up-order">docs/01-hardware.md § Bring-up order</a></p>
+        </section>
+      </article>
+
+      <!-- 7 ─────────────────────────────────────────────────────────────── -->
+      <article class="step" id="first-shot" data-title="Calibration and first shot">
+        <header class="step-head">
+          <span class="lbl">Step 7 of 8</span>
+          <h1>Calibrate and pull a shot</h1>
+          <p class="step-lead">Calibrate the scale, the thermocouples and the pressure transducer from the panel. The machine saves each value.</p>
+        </header>
+
+        <section>
+          <h2 id="scale-cal">Calibrate the scale</h2>
+          <p>On the <strong>Scale</strong> screen, with the scale empty, press <strong>Tare</strong>. Then place a known mass, press <strong>Calibrate</strong> and enter its weight.</p>
+        </section>
+
+        <section>
+          <h2 id="offsets">Set the temperature offsets</h2>
+          <p>Both thermocouples measure the boiler wall, not the water. The bottom one lags the brew water; the top one, near the heater, reads high. Put a thermometer in the portafilter basket, let the temperature settle, and in Settings enter each thermocouple's difference as its offset. Offsets are limited to ±20 °C, so no offset can hide a real over-temperature.</p>
+          <p class="src">Authoritative: <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/05-control.md#per-sensor-offsets">docs/05-control.md § Per-sensor offsets</a></p>
+        </section>
+
+        <section>
+          <h2 id="pressure-cal">Set the pressure zero</h2>
+          <p>With the machine at rest and the steam valve open, set the pressure zero in Settings from the panel's own <strong>Reading now</strong> value. Don't use a multimeter: the ADC's small fixed error only cancels if both readings come from the ADC.</p>
+          <p>Then set the pressure offset to −1.0 bar. On this machine the transducer reads about 1 bar above the group: 6 bar at the transducer is 5 bar at the group.</p>
+          <p class="src">Authoritative: <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/05-control.md#pressure-calibration-at-the-group">docs/05-control.md § Pressure calibration at the group</a> · <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/05-control.md#calibrating-the-flow-model">§ Calibrating the flow model</a></p>
+        </section>
+
+        <section>
+          <h2 id="shot">Pull a shot</h2>
+          <ul>
+            <li>Choose <strong>Brew</strong> and wait for the boiler to reach temperature, about two minutes from cold.</li>
+            <li>Set a target weight, put the cup on the scale, and press <strong>START SHOT</strong>. The scale tares itself, and the pump stops just short of the target weight. To end it early, press <strong>STOP</strong>.</li>
+            <li>When it ends, save the shot as a CSV from the graph. The machine keeps no history.</li>
+          </ul>
+        </section>
+      </article>
+
+      <!-- 8 ─────────────────────────────────────────────────────────────── -->
+      <article class="step" id="journal" data-title="Journal">
+        <header class="step-head">
+          <span class="lbl">Step 8 of 8 · optional</span>
+          <h1>Set up the shot journal</h1>
+          <p class="step-lead">The journal is a separate server you run yourself. It stores shot history, beans, tasting notes and recipes. The machine doesn't need it.</p>
+        </header>
+
+        <section>
+          <h2 id="run-journal">Start the journal</h2>
+          <p>It runs as Docker containers (Bun, Hono, Postgres and React) on any computer you leave on.</p>
+          <div class="term">
+            <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copied"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div>
+<pre><span class="p">$ </span>cd journal
+<span class="p">$ </span>cp .env.example .env   <span class="c"># set JOURNAL_EMAIL, JOURNAL_PASSWORD and SESSION_SECRET</span>
+<span class="p">$ </span>cd .. &amp;&amp; ./pc journal up</pre>
+          </div>
+        </section>
+
+        <section>
+          <h2 id="link">Link the panel to the journal</h2>
+          <ul>
+            <li>In the journal, open Account → Devices and create a device token. Copy it now; it is shown only once.</li>
+            <li>In the machine's panel, open Settings → Journal, enter the journal's address and the token, and press Save.</li>
+            <li>The panel can now upload shots and load recipes from the journal. The panel in your browser calls the journal; the journal never calls the machine.</li>
+          </ul>
+          <p class="src">Authoritative: <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/07-journal.md">docs/07-journal.md</a> · <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/10-recipes.md">docs/10-recipes.md</a></p>
+        </section>
+      </article>
+
+      <nav class="pager" aria-label="Previous and next step" data-prev="← Previous" data-next="Next →"></nav>
+    </main>
+
+    <aside class="rail" aria-label="On this page">
+      <span class="lbl">On this page</span>
+      <div data-rail style="display: flex; flex-direction: column; gap: 10px"></div>
+      <hr>
+      <a class="edit" href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/site/en/guide/index.html">Edit this page<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
+    </aside>
+  </div>
+</div>
+</body>
+</html>
