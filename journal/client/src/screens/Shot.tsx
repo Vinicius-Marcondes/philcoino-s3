@@ -197,23 +197,16 @@ export function Shot({ id }: { id: string }) {
         </Callout>
       ))}
 
-      {/* The rabbit hole, in order of depth: what you thought of it, what the
-          machine measured, and everything the file carried. ALL THREE STAY
-          MOUNTED and only the inactive ones are hidden — unmounting Notes
-          would silently drop an unsaved write-up and take ⌘S with it, and the
-          chart keeps its zoom across a tab switch. */}
+      {/* Two tabs. Shot is the page: the trace, then the notes it prompts, then
+          the derived figures folded away under them. Raw is everything else the
+          file carried. BOTH STAY MOUNTED and only the inactive one is hidden —
+          unmounting Shot would silently drop an unsaved write-up and take ⌘S
+          with it, and the chart keeps its zoom across a switch. (A first cut
+          had Notes and Numbers apart; in use the chart and the notes belong in
+          one view, because the notes are written while reading the curve.) */}
       <ShotTabs tab={tab} onTab={setTab} />
 
-      <div role="tabpanel" id="panel-notes" aria-labelledby="tab-notes" hidden={tab !== "notes"}>
-        <Journal
-          shot={shot}
-          coffees={coffees}
-          onSaved={setShot}
-          onNext={near.older === null ? undefined : () => navigate(`/shots/${near.older}`)}
-        />
-      </div>
-
-      <div role="tabpanel" id="panel-numbers" aria-labelledby="tab-numbers" hidden={tab !== "numbers"} className="flex flex-col gap-5">
+      <div role="tabpanel" id="panel-shot" aria-labelledby="tab-shot" hidden={tab !== "shot"} className="flex flex-col gap-5">
         <section
           aria-label="Shot trace"
           className="rounded-md border border-line bg-card shadow-raised"
@@ -247,7 +240,18 @@ export function Shot({ id }: { id: string }) {
             )}
           </div>
         </section>
-        <Figures shot={shot} />
+        <Journal
+          shot={shot}
+          coffees={coffees}
+          onSaved={setShot}
+          onNext={near.older === null ? undefined : () => navigate(`/shots/${near.older}`)}
+        />
+        {/* Folded by default: the sentence at the top of the page already states
+            the headline figures, and the summary line repeats them while shut,
+            so opening it is only for the evidence behind them. */}
+        <Fold title="What happened" summary={<FiguresLine shot={shot} />}>
+          <Figures shot={shot} bare />
+        </Fold>
       </div>
 
       <div role="tabpanel" id="panel-raw" aria-labelledby="tab-raw" hidden={tab !== "raw"} className="flex flex-col gap-5">
@@ -336,25 +340,23 @@ function Summary({ shot }: { shot: ShotDetail }) {
   );
 }
 
-type Tab = "notes" | "numbers" | "raw";
+type Tab = "shot" | "raw";
 const TABS: { key: Tab; label: string; hint?: string }[] = [
-  { key: "notes", label: "Notes" },
-  { key: "numbers", label: "Numbers" },
+  { key: "shot", label: "Shot" },
   { key: "raw", label: "Raw", hint: "csv" },
 ];
 
 /** Which tab, kept in the URL hash so a reload — or a shared link — lands on
- *  it. replaceState rather than pushState: switching tabs is not a navigation,
+ *  it. Only `#raw` means anything; every other hash, including the `#notes`
+ *  and `#numbers` of the short-lived three-tab version, lands on Shot.
+ *  replaceState rather than pushState: switching tabs is not a navigation,
  *  and Back should leave the shot, not step through its tabs. */
 function useTab(): [Tab, (t: Tab) => void] {
-  const read = (): Tab => {
-    const h = window.location.hash.slice(1);
-    return h === "numbers" || h === "raw" ? h : "notes";
-  };
+  const read = (): Tab => (window.location.hash === "#raw" ? "raw" : "shot");
   const [tab, set] = useState<Tab>(read);
   const choose = useCallback((t: Tab) => {
     set(t);
-    window.history.replaceState(window.history.state, "", t === "notes" ? window.location.pathname + window.location.search : `#${t}`);
+    window.history.replaceState(window.history.state, "", t === "shot" ? window.location.pathname + window.location.search : `#${t}`);
   }, []);
   return [tab, choose];
 }
@@ -466,21 +468,31 @@ function NeighbourLink({
 
 /* --------------------------------------------------------------- figures -- */
 
-function Figures({ shot }: { shot: ShotDetail }) {
-  return (
-    <section className="min-w-0 flex-[2_1_340px] rounded-md border border-line bg-card shadow-raised">
-      <header className="border-b border-line px-5 py-3.5">
-        <h2 className="text-[15px] font-semibold">What happened</h2>
-      </header>
+/** The fold's one-line summary while shut: the three headline figures, each
+ *  only if the record has it. */
+function FiguresLine({ shot }: { shot: ShotDetail }) {
+  const parts = [
+    shot.duration_s === null ? null : `${shot.duration_s.toFixed(1)} s`,
+    shot.yield_g === null ? null : `${shot.yield_g.toFixed(1)} g`,
+    shot.peak_bar === null ? null : `peak ${shot.peak_bar.toFixed(1)} bar`,
+  ].filter((p) => p !== null);
+  return parts.length === 0 ? null : <span className="font-mono">{parts.join(" · ")}</span>;
+}
+
+/** The derived figures. `bare` drops the card and heading, for when a Fold
+ *  around it already supplies both. */
+function Figures({ shot, bare }: { shot: ShotDetail; bare?: boolean }) {
+  const body = (
+    <>
       <Readout
-        className="mx-5 mt-4"
+        className={bare === true ? "" : "mx-5 mt-4"}
         items={[
           { label: "Time", v: shot.duration_s, dp: 1, unit: "s" },
           { label: "Yield", v: shot.yield_g, dp: 1, unit: "g" },
           { label: "Peak", v: shot.peak_bar, dp: 2, unit: "bar" },
         ]}
       />
-      <dl className="px-5 pb-2 pt-1">
+      <dl className={bare === true ? "pt-1" : "px-5 pb-2 pt-1"}>
         {/* Both kept in view, because this is the screen where the difference
           * should be legible: `delivered` is the weight at the cut, `net` is
           * what the scale read. */}
@@ -511,10 +523,24 @@ function Figures({ shot }: { shot: ShotDetail }) {
           <Num v={shot.sample_count} dp={0} />
         </FigureRow>
       </dl>
-      <p className="border-t border-line px-5 py-3 text-xs leading-relaxed text-dim">
+      <p
+        className={cx(
+          "border-t border-line text-xs leading-relaxed text-dim",
+          bare === true ? "mt-2 pt-3" : "px-5 py-3",
+        )}
+      >
         Pressure and flow figures cover the extraction only — the soak runs with the pump off on
         purpose, and including it describes no part of the shot.
       </p>
+    </>
+  );
+  if (bare === true) return body;
+  return (
+    <section className="min-w-0 rounded-md border border-line bg-card shadow-raised">
+      <header className="border-b border-line px-5 py-3.5">
+        <h2 className="text-[17px] font-semibold tracking-[-0.01em]">What happened</h2>
+      </header>
+      {body}
     </section>
   );
 }
@@ -789,7 +815,7 @@ function Fold({
         <span className="text-dim transition-transform group-open:rotate-90">
           <I.ChevronRight size={14} />
         </span>
-        <span className="text-[15px] font-semibold">{title}</span>
+        <span className="text-[17px] font-semibold tracking-[-0.01em]">{title}</span>
         <span className="text-[13px] text-dim">{summary}</span>
         {right !== undefined && <span className="ml-auto">{right}</span>}
       </summary>
