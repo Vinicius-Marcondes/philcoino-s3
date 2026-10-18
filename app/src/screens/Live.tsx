@@ -719,6 +719,19 @@ export function Live() {
     <Chip tone="dim">{mode === "manual" ? "Manual" : "Idle"}</Chip>
   );
 
+  /* The one shot control, rendered in whichever slot the layout shows (see
+   * the md block in the right column and the phone's Pinned bar). */
+  const shotControl = (
+    <Button
+      big
+      label={active ? "STOP" : "START SHOT"}
+      tone={active ? "danger" : "go"}
+      disabled={!active && mode !== "brew"}
+      reason={barista ? "switch to brew" : "choose Coffee first"}
+      onClick={() => void (active ? stopShot() : startShot())}
+    />
+  );
+
   const temp = steam ? tel?.steam_c : tel?.brew_c;
   const setpoint = tel?.setpoint_c ?? (steam ? cfg?.steam_setpoint_c : cfg?.brew_setpoint_c);
 
@@ -913,7 +926,9 @@ export function Live() {
             </div>
           ) : null}
           </div>
-          <div className="contents md:flex md:w-[360px] md:shrink-0 md:flex-col md:gap-4">
+          {/* Sticky from md up, so the controls — and the START/STOP slot at
+              their foot — stay in view while the readouts on the left scroll. */}
+          <div className="contents md:sticky md:top-0 md:flex md:w-[360px] md:shrink-0 md:flex-col md:gap-4 md:self-start">
           <div className="order-6 md:order-none">
             <ShotResult barista={barista} />
           </div>
@@ -961,6 +976,12 @@ export function Live() {
               disabled={busy}
             />
           </div>
+          {/* From md up, the shot slot lives HERE, under the mode it depends
+              on, in the sticky column — and the bottom bar is gone. Same one
+              control as the phone's pinned slot below (shotControl), same size
+              and the same disabled-with-a-reason shape; only its place moves
+              with the layout, never with the machine's state. */}
+          <div className="hidden md:block">{shotControl}</div>
           {mode === "cooldown" ? (
             <Card className="order-10 md:order-none">
               <p className="text-sm">
@@ -982,32 +1003,27 @@ export function Live() {
         </div>
       </Body>
 
-      {/* START / STOP, pinned below the scrolling column so it is in the same
-          place whatever the screen above it holds — never scrolled away, never
-          moved by a card appearing, and identical at both depths. Disabled, it
-          keeps its size and says why inside itself rather than vanishing, in
-          the words the mode control is using. */}
-      <Pinned>
-        <Button
-          big
-          label={active ? "STOP" : "START SHOT"}
-          tone={active ? "danger" : "go"}
-          disabled={!active && mode !== "brew"}
-          reason={barista ? "switch to brew" : "choose Coffee first"}
-          onClick={() => void (active ? stopShot() : startShot())}
-        />
-      </Pinned>
+      {/* START / STOP on a phone: pinned below the scrolling column so it is in
+          the same place whatever the screen above it holds — never scrolled
+          away, never moved by a card appearing, and identical at both depths.
+          From md up it moves under the mode control in the sticky right column
+          instead (above), because a full-width bar under two columns read as
+          detached from everything it acts on. Disabled, it keeps its size and
+          says why inside itself rather than vanishing, in the words the mode
+          control is using. */}
+      <Pinned phoneOnly>{shotControl}</Pinned>
 
       {graphOn && expanded ? <ShotChartOverlay onClose={() => setExpanded(false)} /> : null}
     </Screen>
   );
 }
 
-/** The bottom slot the shot control lives in. On a wide screen it sits under
- *  the right-hand column, where the hand already is after setting the mode. */
-function Pinned({ children }: { children: React.ReactNode }) {
+/** The bottom slot the shot control lives in. `phoneOnly` hides it from md up,
+ *  where Live puts the control under the mode instead; the fault screen keeps
+ *  it at every width, since Clear fault has no column to live in. */
+function Pinned({ children, phoneOnly }: { children: React.ReactNode; phoneOnly?: boolean }) {
   return (
-    <div className="shrink-0 border-t border-line bg-bg/90 px-4 py-3 backdrop-blur">
+    <div className={cx("shrink-0 border-t border-line bg-bg/90 px-4 py-3 backdrop-blur", phoneOnly === true && "md:hidden")}>
       <div className="mx-auto flex max-w-lg md:max-w-5xl md:justify-end">
         <div className="w-full md:w-[360px]">{children}</div>
       </div>

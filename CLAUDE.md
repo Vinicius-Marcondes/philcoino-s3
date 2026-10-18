@@ -265,7 +265,7 @@ For both, the design is the reference and the stylesheets are the values. `app/s
 `journal/client/src/index.css` hold the tokens, and the "no hex in a `.ts`/`.tsx`" rule in
 `app/AGENTS.md` and `journal/AGENTS.md` still holds — match the canvas *through* those tokens,
 never by pasting its hex codes into a component. Where code and design disagree on purpose (the
-machine's glance-sized readouts, `hot` / `go` / `stop`, START/STOP pinned in one slot), the
+machine's glance-sized readouts, `hot` / `go` / `stop`, START/STOP in one slot that is never scrolled away), the
 reason is written in `docs/04-app.md` "The look" and wins; a disagreement with no written reason
 is drift, and the design wins.
 
