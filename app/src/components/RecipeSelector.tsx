@@ -5,8 +5,12 @@ import { useDepth } from "../depth";
 import { useMachine } from "../store/machine";
 import { useRecipes } from "../store/recipes";
 
-/* Recipes as cards you pick with a thumb, in a horizontal rail that snaps, with
- * the next card always peeking so it is obvious there are more.
+/* Recipes as cards you pick with a thumb, two to a row, wrapping.
+ *
+ * A first cut put them in a horizontal snap rail with the next card peeking.
+ * In use, the peeking card read as a card CUT OFF rather than as "there are
+ * more", worst in the laptop's 360 px column. A wrapping grid shows every card
+ * whole, and with a handful of recipes it is barely taller.
  *
  * Each card says what a beginner needs (the name, the first line of the
  * recipe's own notes) and then what an expert reads (temperature and yield).
@@ -42,7 +46,7 @@ function Pick({
       disabled={disabled}
       onClick={onClick}
       className={cx(
-        "flex min-w-0 snap-start flex-col gap-2 rounded-md border p-3.5 text-left transition-colors",
+        "flex min-w-0 flex-col gap-2 rounded-md border p-3.5 text-left transition-colors",
         "disabled:cursor-not-allowed disabled:opacity-50",
         on
           ? "border-accent bg-accent-soft shadow-[inset_0_0_0_1px_var(--pc-accent)]"
@@ -50,7 +54,9 @@ function Pick({
       )}
     >
       <span className="text-[16px] font-semibold leading-snug">{name}</span>
-      {sub ? <span className="text-[13px] leading-[18px] text-dim">{sub}</span> : null}
+      {/* Two lines at most, so a long note cannot make one card tower over
+          its neighbour in the row. */}
+      {sub ? <span className="line-clamp-2 text-[13px] leading-[18px] text-dim">{sub}</span> : null}
       <span className="mt-auto flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[12px] tabular-nums text-dim">
         {figs.map((f) => (
           <span key={f} className="whitespace-nowrap">
@@ -118,25 +124,11 @@ export function RecipeSelector() {
   };
   const locked = busy || tel?.shot.active === true;
 
-  /* Bring the chosen card into view — on arrival and whenever the choice
-   * changes. scrollLeft on the rail rather than scrollIntoView(), which would
-   * also scroll the PAGE to it and yank the screen away from the dial. */
-  const rail = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = rail.current;
-    const card = el?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (el && card) el.scrollLeft = card.offsetLeft - el.offsetLeft - 16;
-  }, [r?.id]);
 
   return (
     <section className="flex flex-col gap-3">
       <h2 className="label">Recipe</h2>
-      <div
-        ref={rail}
-        role="group"
-        aria-label="Recipe"
-        className="-mx-4 grid scroll-px-4 [scrollbar-width:none] auto-cols-[minmax(200px,72%)] grid-flow-col gap-3 overflow-x-auto px-4 pb-1 snap-x snap-mandatory md:mx-0 md:px-0"
-      >
+      <div role="group" aria-label="Recipe" className="grid grid-cols-2 gap-3">
         <Pick
           name="Machine settings"
           sub="The temperature and shot set in Settings."

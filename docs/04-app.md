@@ -224,9 +224,11 @@ The sketch is the Barista layout:
   only when it is switched on. It used to be a card here and two passes went into making that
   card readable on a phone; see below for why it left.
 - Mode is a segmented control; changing it posts `/api/mode`.
-- Recipes are a horizontal rail of cards: the name, the first line of the recipe's notes, the
-  temperature and the yield. **There is no line drawing of the profile on them.** That keeps the
-  "no chart on Live" rule to the letter; the shape lives on the Recipes tab.
+- Recipes are cards, two to a row and wrapping. Each shows the name, the first two lines of the
+  recipe's notes, the temperature and the yield. A first cut used a horizontal snap rail with the
+  next card peeking, and in use the peeking card read as a card cut off. **There is no line
+  drawing of the profile on them.** That keeps the "no chart on Live" rule to the letter; the
+  shape lives on the Recipes tab.
 - The big button is Start when idle and Stop during a shot. It is the largest touch target on
   the screen, because it is the one you reach for with a cup in the other hand.
 - When a fault is latched, the whole screen is replaced by the fault code, an explanation, and
@@ -335,9 +337,15 @@ Brass is never a state: amber already means warn, and the two must not be confus
 
 What the redesigns did **not** change, because none of it is style:
 
-- **START / STOP sits in one pinned slot** under the scrolling column, never scrolled away and
-  never moved by a card appearing above it. Disabled, it keeps its size and says why inside
-  itself ("START SHOT · switch to brew"). A latched fault puts Clear fault in the same slot.
+- **START / STOP is never scrolled away and never moved by a card appearing above it.**
+  - On a phone it sits in one slot pinned under the scrolling column.
+  - From `md` up, it sits under the mode control at the foot of the right-hand column. That column
+    is sticky, so it stays in view while the readouts scroll. The full-width bar under two columns
+    read as detached from everything it acts on.
+  - It is one control in whichever slot the layout shows. Its place follows the width, never the
+    machine's state.
+  - Disabled, it keeps its size and says why inside itself ("START SHOT · switch to brew").
+  - A latched fault puts Clear fault in the pinned slot, at every width.
 - **No chart on Live**, on any width. The laptop layout has room for one and still does not —
   see `app/AGENTS.md`.
 - The connection dot, "machine off", SIMULATED, and a silent transducer reading "—" behave as
