@@ -130,7 +130,12 @@ the same switch.
   - a sentence saying what the machine is doing and what to do next ("Ready for coffee.",
     "Warming up.", "Pulling your shot · 24 g so far"), built by `statusFor()` in
     `screens/Live.tsx` from the same telemetry as everything else;
-  - the temperature on a VU-style dial;
+  - the temperature on a VU-style dial, with **pressure as a thinner inner arc** in the shot
+    graph's pressure colour and a small "Pressure 8.6 bar → 9.0" caption under the reading. The
+    arc has the same sweep as the bar, scaled to the transducer's full scale like the Barista bar,
+    so the two never disagree. The target is a mark across the arc. A silent sensor draws the track
+    alone and reads "—". It is shown at both depths, and not in steam, where the pump line's
+    pressure means nothing;
   - the recipe cards;
   - the mode, worded **Rest · Coffee · Steam milk**;
   - START.

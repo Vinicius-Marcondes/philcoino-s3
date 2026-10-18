@@ -10,6 +10,10 @@ import { cx } from "../cx";
  * beyond the ticks. Every colour is a class — stroke-* / fill-* over the tokens
  * in index.css — so this file names no colour, per app/AGENTS.md.
  *
+ * An optional INNER arc carries a second gauge — pressure, on Live — on a
+ * thinner track inside the first, in the shot graph's pressure colour so the
+ * two read as the same quantity. Same sweep, its own scale.
+ *
  * It decorates a number; it never replaces one. The figure laid over it is the
  * reading, and a null value draws no fill and no needle rather than parking the
  * needle at the bottom of the scale, which would read as "cold" when the truth
@@ -47,6 +51,7 @@ export function Dial({
   step = 5,
   major = 4,
   hot,
+  inner,
   label,
   children,
 }: {
@@ -59,6 +64,9 @@ export function Dial({
   major?: number;
   /** Steam: the fill is heat-coloured, never red. */
   hot?: boolean;
+  /** A second, thinner gauge inside the first. `value` null draws the track
+   *  alone — unknown, never zero. */
+  inner?: { value: number | null; max: number; target?: number | null };
   /** Accessible reading, e.g. "Brew temperature 93.0 °C, setpoint 93". */
   label: string;
   /** The figure itself, laid over the arc's hollow. */
@@ -113,11 +121,41 @@ export function Dial({
     );
   }
 
+  let innerArc: ReactNode = null;
+  if (inner !== undefined) {
+    const IR = R - 30;
+    const known = typeof inner.value === "number" && Number.isFinite(inner.value) && inner.value > 0.05;
+    const d = known ? angle(inner.value as number, 0, inner.max) : A0;
+    let mark: ReactNode = null;
+    if (typeof inner.target === "number" && inner.target > 0) {
+      const td = angle(inner.target, 0, inner.max);
+      const [ax, ay] = pt(td, IR - 7);
+      const [bx, by] = pt(td, IR + 7);
+      mark = <line x1={f(ax)} y1={f(ay)} x2={f(bx)} y2={f(by)} strokeWidth={2.5} strokeLinecap="round" className="stroke-text" />;
+    }
+    innerArc = (
+      <>
+        <path d={arc(A0, A1, IR)} fill="none" strokeWidth={4} strokeLinecap="round" className="stroke-sunken" />
+        {known ? (
+          <path
+            d={arc(A0, d, IR)}
+            fill="none"
+            strokeWidth={4}
+            strokeLinecap="round"
+            className="stroke-[var(--pc-chart-pressure)]"
+          />
+        ) : null}
+        {mark}
+      </>
+    );
+  }
+
   return (
     <div className="relative mx-auto w-full max-w-[320px]">
       <svg viewBox="0 0 320 176" role="img" aria-label={label} className="block w-full overflow-visible">
         <path d={arc(A0, A1, R)} fill="none" strokeWidth={14} strokeLinecap="round" className="stroke-sunken" />
         {fill}
+        {innerArc}
         {ticks}
         {set}
         {needle}
