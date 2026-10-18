@@ -770,10 +770,26 @@ export function Live() {
               major={steam ? 2 : 4}
               setpoint={setpoint}
               hot={steam}
-              label={`${steam ? "Steam" : "Brew"} temperature ${n(temp, 1)} °C, setpoint ${n(setpoint, 0)} °C`}
+              /* Pressure rides inside the temperature arc at both depths: the
+                 two numbers a shot is made of, on one instrument. Not in
+                 steam, where the pump line's pressure means nothing. Scaled
+                 to the transducer's full scale, the same as the Barista bar,
+                 so the two never disagree about how far along it is. */
+              inner={steam ? undefined : { value: bar, max: PRESSURE_FULL_SCALE_BAR, target: target > 0 ? target : null }}
+              label={`${steam ? "Steam" : "Brew"} temperature ${n(temp, 1)} °C, setpoint ${n(setpoint, 0)} °C${steam ? "" : `, pressure ${bar === null ? "unknown" : `${n(bar, 1)} bar`}`}`}
             >
               <HeroFigure value={n(temp, 1)} unit="°C" hot={steam} />
             </Dial>
+            {!steam ? (
+              <span className="flex items-baseline gap-2" aria-hidden="true">
+                <span className="label">Pressure</span>
+                <span className="font-mono text-[15px] tabular-nums">
+                  {bar === null ? "—" : n(bar, 1)}
+                  <span className="ml-1 text-[12px] text-dim">bar</span>
+                  {target > 0 ? <span className="ml-1.5 text-[12px] text-faint">→ {n(target, 1)}</span> : null}
+                </span>
+              </span>
+            ) : null}
             {barista ? (
               <div className="grid w-full grid-cols-2 border-t border-line pt-3">
                 <div>
