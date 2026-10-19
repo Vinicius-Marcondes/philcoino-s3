@@ -21,6 +21,7 @@ import {
 
 import { db } from "./db.js";
 import { shots, shotSamples } from "./schema.js";
+import { SHOT_TZ } from "./zone.js";
 
 /** Postgres will take far more in one statement, but a 400-sample shot is one
  *  round trip at this size and a pathological file stays bounded. */
@@ -77,7 +78,7 @@ export async function ingestFile(input: IngestInput): Promise<UploadResult> {
     return { filename, outcome: "error", id: null, message, warnings: [] };
   }
 
-  const facts = parseShotFilename(filename);
+  const facts = parseShotFilename(filename, SHOT_TZ);
   const warnings = [...parsed.warnings];
 
   /* THE FILENAME IS THE ONLY CLOCK — see shared/src/filename.ts. Which source

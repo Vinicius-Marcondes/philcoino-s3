@@ -27,6 +27,7 @@ import { parseShotCsv, parseShotFilename, shotMetrics, ShotCsvError, stepIndexOf
 import { db } from "./db.js";
 import { shots, shotSamples } from "./schema.js";
 import { sampleRows } from "./ingest.js";
+import { SHOT_TZ } from "./zone.js";
 
 const dry = process.argv.includes("--dry");
 
@@ -59,7 +60,7 @@ for (const row of rows) {
     continue;
   }
 
-  const facts = parseShotFilename(row.filename);
+  const facts = parseShotFilename(row.filename, SHOT_TZ);
   const metrics = shotMetrics(parsed.samples, parsed.recipe?.extraction_step, stepIndexOf(parsed));
 
   /* A hand-set date is the operator's, not the file's. See the header. */
@@ -88,6 +89,11 @@ for (const row of rows) {
   }
   if (row.pulledAtSource !== pulledAtSource) {
     notes.push(`date ${row.pulledAtSource ?? "none"} → ${pulledAtSource ?? "none"}`);
+  } else if ((row.pulledAt?.getTime() ?? null) !== (pulledAt?.getTime() ?? null)) {
+    /* Same source, different instant: the parser read the same stamp
+     * differently. The UTC-container fix moved every filename date by three
+     * hours, and without this a dry run reported all of them as "same". */
+    notes.push(`date ${row.pulledAt?.toISOString() ?? "none"} → ${pulledAt?.toISOString() ?? "none"}`);
   }
   if (row.firstDropS !== metrics.first_drop_s) {
     notes.push(`first_drop ${row.firstDropS ?? "—"} → ${metrics.first_drop_s ?? "—"}`);

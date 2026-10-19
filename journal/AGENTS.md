@@ -92,8 +92,10 @@ tidied the reader back into a strict match.
 - **The filename is the only clock.** `t_ms` is milliseconds since boot and resets when the
   machine does; `t_s` is relative to the shot. Nothing inside a philcoino export says when it was
   pulled. `shotFilename()` in `app/src/shotCsv.ts` stamps it, and `shared/src/filename.ts` reads
-  it back **as local time**, matching the writer's local getters — parsing it as UTC would shift
-  the whole archive by the operator's offset, invisibly, because every shot would shift together.
+  it back as wall time **in `JOURNAL_TZ`** (default `America/Sao_Paulo`), matching the writer's
+  local getters — never in the server's own zone. It used to read the process's local time, the
+  container is UTC, and every shot was stored three hours early; it never showed on a laptop in São
+  Paulo, and the whole archive shifted together. Tests assert ISO instants, never local getters.
   A renamed file falls back to mtime and records `pulled_at_source` saying so. **Never present an
   mtime as a pull time without that flag**: a file copied between machines carries a today that is
   a lie, and a lie on a time axis cannot be seen.

@@ -187,9 +187,12 @@ header's, and the null rule above. `shared/test/leniency.test.ts` tests each of 
 Nothing inside an export says when it was pulled: `t_ms` is milliseconds since boot and resets when
 the machine does, `t_s` is relative to the shot. `shotFilename()` stamps the wall clock into the
 name — `shot-2026-09-06-1637-19s-15.3g-target.csv` — and that is the only date this archive will
-ever have. It is read back **as local time**, matching the writer's local getters; parsing it as
-UTC would shift the whole archive by the operator's offset, invisibly, because every shot would
-shift together.
+ever have. The name carries no offset, so it is read back as wall time **in `JOURNAL_TZ`**
+(default `America/Sao_Paulo`), matching the writer's local getters. Not in the server's own zone:
+it once was, the container runs in UTC, and every shot was stored three hours early — invisibly,
+because the whole archive shifted together and a laptop in São Paulo never showed it. Shots
+imported before the fix are corrected by `bun run reingest`, which reports each moved date; a
+hand-set date is left alone.
 
 A renamed file falls back to the filesystem mtime and records `pulled_at_source` saying so, and the
 shot screen says it out loud. **A wrong date is invisible on a time axis** — a file copied between
