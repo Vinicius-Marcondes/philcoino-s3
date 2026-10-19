@@ -158,12 +158,10 @@ describe("the 19 s shot, figure by figure", () => {
     expect(f.durationS).toBe(19);
     expect(f.netG).toBe(15.3);
     expect(f.ended).toBe("target");
-    /* Local time, matching the writer's own local getters. */
-    expect(f.pulledAt!.getFullYear()).toBe(2026);
-    expect(f.pulledAt!.getMonth()).toBe(8);
-    expect(f.pulledAt!.getDate()).toBe(6);
-    expect(f.pulledAt!.getHours()).toBe(16);
-    expect(f.pulledAt!.getMinutes()).toBe(37);
+    /* São Paulo wall time, as the writer stamped it. An ISO instant, never a
+     * local getter: those agree with a local-time parse in any zone, which is
+     * how this test once passed on a parser that was three hours wrong. */
+    expect(f.pulledAt!.toISOString()).toBe("2026-09-06T19:37:00.000Z");
   });
 
   test("metrics", () => {
@@ -188,11 +186,7 @@ describe("the filename, when the figures are odd", () => {
   test("a negative net weight does not cost the date", () => {
     const f = parseShotFilename("shot-2026-09-08-0926-57s--296.5g-target.csv");
     expect(f.pulledAt).not.toBeNull();
-    expect(f.pulledAt!.getFullYear()).toBe(2026);
-    expect(f.pulledAt!.getMonth()).toBe(8);
-    expect(f.pulledAt!.getDate()).toBe(8);
-    expect(f.pulledAt!.getHours()).toBe(9);
-    expect(f.pulledAt!.getMinutes()).toBe(26);
+    expect(f.pulledAt!.toISOString()).toBe("2026-09-08T12:26:00.000Z");
     expect(f.netG).toBe(-296.5);
     expect(f.durationS).toBe(57);
     expect(f.ended).toBe("target");

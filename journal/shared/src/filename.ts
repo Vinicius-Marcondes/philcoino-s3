@@ -67,7 +67,47 @@ const numberFrom = (re: RegExp, s: string): number | null => {
   return Number.isFinite(v) ? v : null;
 };
 
-export function parseShotFilename(name: string): FilenameFacts {
+/* The zone the stamp was written in. São Paulo because that is where the
+ * machine and its operator are; the server takes it from JOURNAL_TZ so a
+ * machine elsewhere does not need a code change. */
+export const DEFAULT_SHOT_TZ = "America/Sao_Paulo";
+
+/* The instant at which the wall clock in `timeZone` read y-mo-d hh:mm.
+ *
+ * Intl can format an instant into a zone but not parse a wall time out of one,
+ * so: guess that the wall time is UTC, see what the zone's clock read at that
+ * instant, and move by the difference. Twice, because the offset at the guess
+ * and at the answer can differ across a DST change. Brazil has had none since
+ * 2019; the second pass costs nothing and keeps JOURNAL_TZ honest elsewhere. */
+function wallTimeIn(
+  y: number,
+  mo: number,
+  d: number,
+  hh: number,
+  mm: number,
+  timeZone: string,
+): Date {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+  });
+  const wall = Date.UTC(y, mo - 1, d, hh, mm);
+  const read = (t: number): number => {
+    const p: Record<string, number> = {};
+    for (const part of fmt.formatToParts(t)) p[part.type] = Number(part.value);
+    return Date.UTC(p["year"]!, p["month"]! - 1, p["day"]!, p["hour"]!, p["minute"]!);
+  };
+  let t = wall;
+  for (let i = 0; i < 2; i++) t += wall - read(t);
+  return new Date(t);
+}
+
+export function parseShotFilename(name: string, timeZone = DEFAULT_SHOT_TZ): FilenameFacts {
   const base = name.replace(/^.*[/\\]/, "");
   const stamp = STAMP.exec(base);
 
@@ -77,18 +117,24 @@ export function parseShotFilename(name: string): FilenameFacts {
 
   const [, sim, y, mo, d, hh, mm] = stamp;
 
-  /* LOCAL time, matching the writer. shotFilename() builds the stamp from
-   * new Date()'s local getters, so reading it back as UTC would shift every
-   * shot in the archive by the operator's offset — three hours here, and
-   * invisible because they would all shift together. */
-  const pulledAt = new Date(
+  /* The OPERATOR'S wall time, in a zone that is passed in — never the zone of
+   * whatever process happens to run this.
+   *
+   * shotFilename() builds the stamp from new Date()'s local getters in the
+   * machine's page, so it is São Paulo time with no offset written anywhere.
+   * This used to read it back with new Date(y, mo, d, hh, mm), the local time
+   * of the PARSER — on the assumption that the parser runs where the operator
+   * is. It does not: it runs in the journal's container, whose zone is UTC, so
+   * a shot pulled at 16:37 was stored as 16:37Z and every screen showed 13:37.
+   * `bun run dev` on the operator's laptop is in São Paulo, so it never showed
+   * there, and the whole archive shifted together, so it never looked wrong. */
+  const pulledAt = wallTimeIn(
     Number(y),
-    Number(mo) - 1,
+    Number(mo),
     Number(d),
     Number(hh),
     Number(mm),
-    0,
-    0,
+    timeZone,
   );
 
   /* Only the part after the stamp, so a digit in the date cannot be read as a
