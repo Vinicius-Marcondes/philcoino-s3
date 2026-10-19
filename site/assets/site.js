@@ -20,16 +20,41 @@
 
   // ---- theme ----------------------------------------------------------------
 
+  // Three choices, as on the machine and the journal: light, dark, or the OS.
+  // One button cycles them, its icon and label saying which is in force.
+  // "System" is the absence of a saved choice, so the inline script in <head>
+  // needs no change: no key means follow the OS.
+  var media = window.matchMedia("(prefers-color-scheme: dark)");
+  var ICONS = {
+    light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    dark: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+    system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'
+  };
+  function themePref() {
+    var t = savedTheme();
+    return t === "light" || t === "dark" ? t : "system";
+  }
+  function showTheme(btn) {
+    var p = themePref();
+    var svg = btn.querySelector("svg");
+    if (svg) svg.innerHTML = ICONS[p];
+    var label = btn.getAttribute("data-label-" + p);
+    if (label) { btn.setAttribute("aria-label", label); btn.setAttribute("title", label); }
+  }
   document.querySelectorAll("[data-theme-toggle]").forEach(function (btn) {
+    showTheme(btn);
     btn.addEventListener("click", function () {
-      var next = root.dataset.theme === "dark" ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* keep it for this page only */ }
+      var next = { system: "light", light: "dark", dark: "system" }[themePref()];
+      try {
+        if (next === "system") localStorage.removeItem(THEME_KEY);
+        else localStorage.setItem(THEME_KEY, next);
+      } catch (e) { /* keep it for this page only */ }
+      root.dataset.theme = next === "system" ? (media.matches ? "dark" : "light") : next;
+      showTheme(btn);
     });
   });
 
-  // Follow the OS until the visitor picks — then their pick wins.
-  var media = window.matchMedia("(prefers-color-scheme: dark)");
+  // On System, the OS flipping mid-visit flips the page with it.
   media.addEventListener("change", function (e) {
     if (!savedTheme()) root.dataset.theme = e.matches ? "dark" : "light";
   });

@@ -2,52 +2,73 @@
  * Pages from the gh-pages branch (./pc site publish). Nothing here reaches the
  * machine: scripts/build-web.sh packs firmware/web/ and never looks at site/.
  *
- * The design is the "Philcoino Site" canvas
- * (https://claude.ai/artifact/Fux4yD4DNgexprWvmemEM1), which was composed from
- * the Rebrand canvas's Components and MachineFoundations boards. The values
- * below are COPIED from app/src/index.css, which copied them from the journal —
- * same names minus the --pc- prefix. Change a colour there, change it here.
- * This is the only file in site/ that holds a colour value, bar the favicon,
- * which is an image and cannot read a custom property.
+ * The design is the Philcoino design system, "a well-kept hi-fi in a warm
+ * kitchen", palette Walnut & Brass
+ * (https://claude.ai/artifact/FruVmP5KtHuYstNnp4oyR7) — the same one the
+ * machine panel (app/src/index.css) and the journal (journal/client/src/
+ * index.css) wear. The values below are COPIED from app/src/index.css, same
+ * names minus the --pc- prefix (`card` there is `surface` here). Change a value
+ * there, change it here. This is the only file in site/ that holds a colour
+ * value, bar the favicon, which is an image and cannot read a custom property.
  *
  * Plain CSS and no build step on purpose: the site is four pages, and a
  * toolchain for four pages is a second thing to keep running. */
 
 :root {
-  --bg: #f3f4f6;
-  --surface: #ffffff;
-  --surface-2: #f8f9fb;
-  --sunken: #eef0f3;
-  --line: #e3e6eb;
-  --line-strong: #cbd0d8;
-  --text: #0d1117;
-  --dim: #59616e;
-  --faint: #8b929e;
-  --accent: #3355e0;
-  --accent-hover: #2846c4;
+  /* Linen and walnut. text on bg 13.7:1, dim on surface 6.4:1, accent on
+   * surface 6.1:1; line-strong 3.6:1, what a control border needs. */
+  --bg: #f3ece0;
+  --surface: #fcf8f1;
+  --surface-2: #f8f2e8;
+  --sunken: #ebe2d3;
+  --line: #e0d5c3;
+  --line-strong: #957e65;
+  --text: #2a1f17;
+  --dim: #6a584a;
+  --faint: #958270;
+  --accent: #1d6870;
+  --accent-hover: #15545b;
   --accent-ink: #ffffff;
-  --accent-soft: rgb(51 85 224 / 9%);
+  --accent-soft: rgb(29 104 112 / 10%);
 
-  --ok: #1f9d6b;
-  --ok-ink: #137350;
-  --ok-soft: rgb(31 157 107 / 10%);
-  --warn: #d98a0b;
-  --warn-ink: #8f5a00;
-  --warn-soft: rgb(217 138 11 / 11%);
-  --bad: #d9443a;
-  --bad-ink: #b0302a;
-  --bad-soft: rgb(217 68 58 / 9%);
+  /* Brass is identity, never state: the steam in the mark, the product label,
+   * step numbers, the dial's needle. Amber already means warn. */
+  --brass: #a97f2e;
+  --brass-ink: #7a5a1c;
+  --brass-soft: rgb(169 127 46 / 14%);
 
-  --hot: #e8590c;
-  --hot-ink: #b54106;
-  --stop: #c93a30;
+  --ok: #2f7d55;
+  --ok-ink: #1f6544;
+  --ok-soft: rgb(47 125 85 / 12%);
+  --warn: #c07d0a;
+  --warn-ink: #7f5100;
+  --warn-soft: rgb(192 125 10 / 14%);
+  --bad: #c4432f;
+  --bad-ink: #a3321f;
+  --bad-soft: rgb(196 67 47 / 11%);
+
+  --hot: #d95d12;
+  --hot-ink: #a3440a;
+  --stop: #b3372a;
   --stop-ink: #ffffff;
 
-  --shadow: 0 1px 2px rgb(13 17 23 / 5%), 0 0 0 1px rgb(13 17 23 / 2%);
-  --shadow-pop: 0 12px 32px -8px rgb(13 17 23 / 18%), 0 2px 6px rgb(13 17 23 / 6%);
+  /* The machine's pressure series, for the panel illustration's inner arc —
+   * the same colour the shot graph draws pressure in. */
+  --chart-pressure: #2f5fb3;
 
-  --sans: "Geist", ui-sans-serif, system-ui, sans-serif;
-  --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --shadow: 0 1px 2px rgb(42 31 23 / 7%), 0 0 0 1px rgb(42 31 23 / 3%);
+  --shadow-pop: 0 16px 36px -12px rgb(42 31 23 / 26%), 0 2px 6px rgb(42 31 23 / 8%);
+  /* The machined feel: sunken things are wells, filled keys carry a faint
+   * top highlight like an enamel button. */
+  --shadow-well: inset 0 1px 2px rgb(42 31 23 / 10%);
+  --shadow-key: inset 0 1px 0 rgb(255 255 255 / 22%), 0 1px 0 rgb(42 31 23 / 18%);
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+
+  --sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   color-scheme: light;
 }
@@ -56,37 +77,46 @@
  * sets data-theme before first paint, from the saved choice or the OS. One
  * copy of the dark values, because the attribute is always present. */
 :root[data-theme="dark"] {
-  --bg: #0a0c0f;
-  --surface: #121519;
-  --surface-2: #171b20;
-  --sunken: #0e1114;
-  --line: #22272e;
-  --line-strong: #323944;
-  --text: #e7eaef;
-  --dim: #949ca9;
-  --faint: #6a7280;
-  --accent: #7c93ff;
-  --accent-hover: #97a9ff;
-  --accent-ink: #0a0c0f;
-  --accent-soft: rgb(124 147 255 / 12%);
+  /* Smoked walnut. text on bg 15.6:1, dim on surface 7.4:1, accent 8.0:1. */
+  --bg: #17110d;
+  --surface: #201914;
+  --surface-2: #271f19;
+  --sunken: #110c09;
+  --line: #352a21;
+  --line-strong: #7d6a56;
+  --text: #f3e9db;
+  --dim: #b8a692;
+  --faint: #8c7b69;
+  --accent: #66bec3;
+  --accent-hover: #84cfd3;
+  --accent-ink: #0d1d1e;
+  --accent-soft: rgb(102 190 195 / 13%);
 
-  --ok: #3cc48c;
-  --ok-ink: #5bd6a2;
-  --ok-soft: rgb(60 196 140 / 12%);
-  --warn: #e8a23a;
-  --warn-ink: #f0b85e;
-  --warn-soft: rgb(232 162 58 / 12%);
-  --bad: #f0645a;
-  --bad-ink: #ff8279;
-  --bad-soft: rgb(240 100 90 / 12%);
+  --brass: #d8b064;
+  --brass-ink: #e6c47f;
+  --brass-soft: rgb(216 176 100 / 14%);
 
-  --hot: #ff7a3d;
-  --hot-ink: #ff9a68;
-  --stop: #f0645a;
-  --stop-ink: #0a0c0f;
+  --ok: #5bbf8c;
+  --ok-ink: #7fd3a6;
+  --ok-soft: rgb(91 191 140 / 14%);
+  --warn: #e6a945;
+  --warn-ink: #f2c072;
+  --warn-soft: rgb(230 169 69 / 14%);
+  --bad: #ec6b56;
+  --bad-ink: #ff8f7c;
+  --bad-soft: rgb(236 107 86 / 14%);
 
-  --shadow: 0 0 0 1px rgb(255 255 255 / 2%);
-  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 60%), 0 0 0 1px rgb(255 255 255 / 4%);
+  --hot: #ff8a4c;
+  --hot-ink: #ffa775;
+  --stop: #ec6b56;
+  --stop-ink: #1a0b08;
+
+  --chart-pressure: #86a8ea;
+
+  --shadow: inset 0 1px 0 rgb(255 240 220 / 4%), 0 0 0 1px rgb(255 240 220 / 3%);
+  --shadow-pop: 0 18px 40px -10px rgb(0 0 0 / 70%), 0 0 0 1px rgb(255 240 220 / 6%);
+  --shadow-well: inset 0 1px 3px rgb(0 0 0 / 55%);
+  --shadow-key: inset 0 1px 0 rgb(255 255 255 / 14%), 0 1px 0 rgb(0 0 0 / 50%);
 
   color-scheme: dark;
 }
@@ -121,7 +151,8 @@ svg { flex: none; }
   font-family: var(--mono);
   font-size: 11px;
   line-height: 1.4;
-  letter-spacing: 0.08em;
+  font-weight: 500;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--dim);
 }
@@ -136,15 +167,16 @@ svg { flex: none; }
 .bar {
   display: flex; align-items: center; gap: 4px;
   height: 60px; padding: 0 16px 0 20px;
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface) 86%, transparent);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   box-shadow: var(--shadow); outline: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: 20px; color: var(--text); }
 .brand:hover { color: var(--text); }
-.brand-name { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
-.brand .lbl { font-size: 10px; }
+.brand-name { font-size: 16px; font-weight: 650; letter-spacing: -0.02em; }
+/* The product name in the lockup is brass, as on the machine and the journal. */
+.brand .lbl { font-size: 10px; color: var(--brass-ink); }
 .navlink {
   position: relative; display: flex; align-items: center;
   height: 60px; padding: 0 12px; font-size: 14px; color: var(--dim);
@@ -170,7 +202,7 @@ svg { flex: none; }
 }
 .menu {
   display: none; flex-direction: column; gap: 2px; margin-top: 8px; padding: 8px;
-  border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-pop); outline: 1px solid var(--line);
+  border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-pop); outline: 1px solid var(--line);
 }
 .menu a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; color: var(--text); font-size: 15px; }
 .menu a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
@@ -179,7 +211,7 @@ svg { flex: none; }
 
 /* Segmented control — the language switch. Links, not buttons: each side is
  * another page. */
-.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--sunken); outline: 1px solid var(--line); }
+.seg { display: inline-flex; padding: 3px; border-radius: var(--radius-sm); background: var(--sunken); box-shadow: var(--shadow-well); }
 .seg a {
   display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 7px;
   font-family: var(--mono); font-size: 12px; color: var(--dim);
@@ -190,22 +222,23 @@ svg { flex: none; }
 /* ---- shared parts ----------------------------------------------------------- */
 
 .card {
-  padding: 24px; border-radius: 14px;
+  padding: 24px; border-radius: var(--radius-md);
   background: var(--surface); box-shadow: var(--shadow); outline: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 10px;
 }
-.card h3 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.card h3 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .card p { font-size: 14px; line-height: 1.6; color: var(--dim); }
 
 .btn {
   display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 20px;
-  border-radius: 12px; font-size: 15px; font-weight: 500;
+  border-radius: var(--radius-sm); font-size: 15px; font-weight: 500;
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--text);
 }
-.btn:hover { color: var(--text); border-color: var(--dim); }
-.btn-primary { border: 0; background: var(--accent); color: var(--accent-ink); }
+.btn:hover { color: var(--text); background: var(--surface-2); }
+.btn:active { transform: translateY(1px); }
+.btn-primary { border: 0; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow-key); }
 .btn-primary:hover { background: var(--accent-hover); color: var(--accent-ink); }
-.btn-sm { height: 44px; padding: 0 18px; border-radius: 10px; font-size: 14px; }
+.btn-sm { height: 44px; padding: 0 18px; border-radius: var(--radius-sm); font-size: 14px; }
 
 .chip {
   padding: 3px 8px; border-radius: 6px; background: var(--sunken); outline: 1px solid var(--line);
@@ -223,7 +256,7 @@ svg { flex: none; }
 
 /* Callouts. Red is mains and nothing else; amber is a mistake that costs parts. */
 .callout {
-  display: flex; gap: 14px; align-items: flex-start; padding: 16px 20px; border-radius: 12px;
+  display: flex; gap: 14px; align-items: flex-start; padding: 16px 20px; border-radius: var(--radius-md);
   font-size: 14px; line-height: 1.6;
 }
 .callout > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -234,11 +267,11 @@ svg { flex: none; }
 .callout.warn strong { color: var(--warn-ink); }
 .callout.info { background: var(--accent-soft); outline: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); }
 .callout.info strong { color: var(--accent); }
-.callout.big { padding: 20px 24px; border-radius: 14px; }
+.callout.big { padding: 20px 24px; border-radius: var(--radius-md); }
 .callout.big strong { font-size: 15px; }
 
 /* Terminal block. */
-.term { border-radius: 12px; background: var(--sunken); outline: 1px solid var(--line); overflow: hidden; min-width: 0; }
+.term { border-radius: var(--radius-md); background: var(--sunken); box-shadow: var(--shadow-well); overflow: hidden; min-width: 0; }
 .term-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
 .term-head .lbl { font-size: 10px; }
 .copy {
@@ -256,7 +289,7 @@ pre code { padding: 0; background: none; outline: 0; font-size: inherit; }
 
 /* Tables scroll inside their own box, never the page. */
 .table {
-  border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); outline: 1px solid var(--line);
+  border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow); outline: 1px solid var(--line);
   overflow-x: auto;
 }
 .table table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 14px; }
@@ -273,47 +306,55 @@ pre code { padding: 0; background: none; outline: 0; font-size: inherit; }
 
 .hero { display: flex; flex-wrap: wrap; gap: 48px; align-items: center; }
 .hero-copy { flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
-.hero h1 { font-size: 56px; font-weight: 600; letter-spacing: -0.035em; line-height: 1.05; }
+.hero h1 { font-size: 56px; font-weight: 650; letter-spacing: -0.035em; line-height: 1.05; }
 .hero-sub { max-width: 560px; font-size: 18px; line-height: 1.6; color: var(--dim); }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .row-sm { gap: 8px; }
 
-/* The live-panel illustration, built from MachineFoundations parts. */
+/* The live-panel illustration: the machine's Live screen at Simple depth
+ * mid-shot, drawn from the same parts — the status sentence, the VU dial with
+ * pressure as its inner arc, and the pinned STOP. The dial is a static SVG
+ * with the geometry of app/src/components/Dial.tsx. */
 .panel-fig { flex: 1 1 380px; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .panel {
-  padding: 24px; border-radius: 20px; background: var(--surface);
+  padding: 24px; border-radius: var(--radius-lg); background: var(--surface);
   box-shadow: var(--shadow-pop); outline: 1px solid var(--line);
-  display: flex; flex-direction: column; gap: 20px;
+  display: flex; flex-direction: column; gap: 18px;
 }
 .panel figcaption, .panel-fig figcaption { font-size: 12px; color: var(--faint); text-align: center; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.pill { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; outline: 1px solid var(--line); font-size: 13px; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
-.state { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 500; }
-.state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.readouts { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.readout { display: flex; flex-direction: column; gap: 6px; }
-.readout.end { align-items: flex-end; }
-.hero-num { font-family: var(--mono); font-size: 64px; font-weight: 300; letter-spacing: -0.04em; line-height: 1; }
-.hero-num small, .mid-num small { font-size: 24px; color: var(--dim); margin-left: 4px; }
-.mid-num { font-family: var(--mono); font-size: 32px; letter-spacing: -0.03em; }
-.mid-num small { font-size: 15px; margin-left: 3px; }
-.mid-num .of { color: var(--dim); }
-.clock { font-family: var(--mono); font-size: 20px; color: var(--accent); }
-.bars { display: flex; flex-direction: column; gap: 14px; }
-.meter { display: flex; flex-direction: column; gap: 8px; }
-.meter-head { display: flex; justify-content: space-between; font-size: 14px; }
-.meter-head span:first-child { color: var(--dim); }
-.meter-head .tgt { font-family: var(--mono); color: var(--faint); }
-.track { position: relative; height: 8px; border-radius: 4px; background: var(--sunken); }
-.fill { height: 8px; border-radius: 4px; background: var(--accent); }
-.fill.hot { background: var(--hot); }
-.mark { position: absolute; top: -4px; width: 2px; height: 16px; border-radius: 1px; background: var(--text); }
+.pill { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--surface); outline: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft), 0 0 8px var(--ok); }
+.depth { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--sunken); box-shadow: var(--shadow-well); font-size: 12px; }
+.depth span { padding: 4px 10px; border-radius: 999px; color: var(--dim); }
+.depth span.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
+.say { font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; }
+.say small { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--dim); }
+.gauge { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 16px 14px; border-radius: var(--radius-md); background: var(--surface); outline: 1px solid var(--line); box-shadow: var(--shadow); }
+.gauge-face { position: relative; width: 100%; max-width: 300px; }
+.dial { display: block; width: 100%; overflow: visible; }
+.dial .dt { fill: none; stroke: var(--sunken); stroke-width: 14; stroke-linecap: round; }
+.dial .df { fill: none; stroke: var(--accent); stroke-width: 14; stroke-linecap: round; }
+.dial .tk { stroke: var(--line-strong); stroke-width: 1.5; stroke-linecap: round; }
+.dial .tk.m { stroke: var(--dim); stroke-width: 2; }
+.dial .sp { fill: var(--text); }
+.dial .pt { fill: none; stroke: var(--sunken); stroke-width: 4; stroke-linecap: round; }
+.dial .pf { fill: none; stroke: var(--chart-pressure); stroke-width: 4; stroke-linecap: round; }
+.dial .pm { stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; }
+.dial .nd { stroke: var(--brass); stroke-width: 3; stroke-linecap: round; }
+.gauge-read { position: absolute; left: 0; right: 0; bottom: 2%; text-align: center; }
+.hero-num { font-family: var(--mono); font-size: 60px; font-weight: 300; letter-spacing: -0.04em; line-height: 1; }
+.hero-num small { font-family: var(--sans); font-size: 22px; color: var(--dim); margin-left: 4px; letter-spacing: 0; }
+.press { display: flex; align-items: baseline; gap: 8px; font-family: var(--mono); font-size: 14px; }
+.press .lbl { font-size: 10px; }
+.press small { font-size: 12px; color: var(--dim); }
+.press .tgt { color: var(--faint); font-size: 12px; }
 .stop {
-  height: 56px; border-radius: 16px; border: 0; background: var(--stop); color: var(--stop-ink);
-  font-size: 16px; font-weight: 600; letter-spacing: .04em; box-shadow: 0 0 0 4px var(--bad-soft);
-  display: flex; align-items: center; justify-content: center;
+  height: 56px; border-radius: var(--radius-md); border: 0; background: var(--stop); color: var(--stop-ink);
+  font-size: 16px; font-weight: 650; letter-spacing: .04em; box-shadow: var(--shadow-key), 0 0 0 4px var(--bad-soft);
+  display: flex; align-items: center; justify-content: center; gap: 10px;
 }
+.stop small { font-family: var(--mono); font-size: 13px; font-weight: 400; letter-spacing: 0; opacity: .85; }
 
 .feature svg { stroke: var(--accent); }
 .feature.hot svg { stroke: var(--hot); }
@@ -335,17 +376,18 @@ pre code { padding: 0; background: none; outline: 0; font-size: inherit; }
 .flow .note { font-size: 12px; color: var(--dim); }
 .flow-arrow { flex: none; align-self: center; color: var(--faint); }
 
-.parts { display: flex; flex-wrap: wrap; gap: 40px; padding: 32px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); outline: 1px solid var(--line); }
+.parts { display: flex; flex-wrap: wrap; gap: 40px; padding: 32px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); outline: 1px solid var(--line); }
 .parts-copy { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .parts-copy p { font-size: 14px; line-height: 1.6; color: var(--dim); }
 .parts-grid { flex: 2 1 480px; min-width: 0; --min: 200px; gap: 10px; }
-.part { padding: 14px 16px; border-radius: 10px; background: var(--surface-2); outline: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.part { padding: 14px 16px; border-radius: var(--radius-sm); background: var(--surface-2); outline: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
 .part b { font-size: 14px; font-weight: 500; }
 .part span { font-size: 12px; color: var(--dim); }
 
 .steps { margin: 0; padding: 0; list-style: none; --min: 220px; }
 .steps li { padding: 20px; gap: 8px; }
-.steps .n { font-family: var(--mono); font-size: 13px; color: var(--accent); }
+/* Step numbers are brass: they are the guide's own markings, not actions. */
+.steps .n { font-family: var(--mono); font-size: 13px; color: var(--brass-ink); }
 .steps .n.bad { color: var(--bad-ink); }
 .steps .n.ok { color: var(--ok-ink); }
 .steps b { font-size: 15px; font-weight: 600; }
@@ -358,7 +400,7 @@ pre code { padding: 0; background: none; outline: 0; font-size: inherit; }
 .nots { flex: 1 1 420px; min-width: 0; margin: 0; padding: 0; list-style: none; --min: 190px; gap: 10px; align-content: start; }
 .nots li {
   display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px;
-  border-radius: 10px; border: 1px dashed var(--line-strong); font-size: 14px; color: var(--dim);
+  border-radius: var(--radius-sm); border: 1px dashed var(--line-strong); font-size: 14px; color: var(--dim);
 }
 .pair { --min: 320px; }
 .pair .card { padding: 28px; gap: 12px; }
@@ -379,11 +421,11 @@ pre code { padding: 0; background: none; outline: 0; font-size: inherit; }
 .guide { padding: 40px 0 64px; display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start; }
 
 .stepbtn {
-  display: none; width: 100%; min-height: 52px; padding: 0 16px; border-radius: 12px;
+  display: none; width: 100%; min-height: 52px; padding: 0 16px; border-radius: var(--radius-md);
   border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow);
   color: var(--text); align-items: center; gap: 12px; text-align: left;
 }
-.stepbtn .mono { font-size: 12px; color: var(--accent); }
+.stepbtn .mono { font-size: 12px; color: var(--brass-ink); }
 .stepbtn .t { flex: 1; font-size: 15px; font-weight: 500; }
 
 .side { flex: 0 0 248px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 100px; }
@@ -413,8 +455,8 @@ pre code { padding: 0; background: none; outline: 0; font-size: inherit; }
  * a link straight to a step opens with both in view. */
 .step { scroll-margin-top: 120px; }
 .step-head { display: flex; flex-direction: column; gap: 12px; }
-.step-head .lbl { color: var(--accent); }
-.step h1 { font-size: 40px; font-weight: 600; line-height: 1.1; }
+.step-head .lbl { color: var(--brass-ink); }
+.step h1 { font-size: 40px; font-weight: 650; line-height: 1.1; }
 .step-lead { max-width: 680px; font-size: 17px; line-height: 1.6; color: var(--dim); }
 .step section { display: flex; flex-direction: column; gap: 12px; }
 .step h2 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
@@ -427,13 +469,13 @@ pre code { padding: 0; background: none; outline: 0; font-size: inherit; }
 .checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .checks label {
   display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px;
-  border-radius: 10px; background: var(--surface); outline: 1px solid var(--line); font-size: 14px; line-height: 1.4;
+  border-radius: var(--radius-sm); background: var(--surface); outline: 1px solid var(--line); font-size: 14px; line-height: 1.4;
 }
 .checks input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; margin: 0; }
 
 .pager { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .pager a {
-  display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: 12px;
+  display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: var(--radius-md);
   background: var(--surface); outline: 1px solid var(--line); color: var(--text);
 }
 .pager a:hover { outline-color: var(--line-strong); color: var(--text); }
@@ -467,7 +509,7 @@ pre code { padding: 0; background: none; outline: 0; font-size: inherit; }
   .navlink, .bar .seg, .extlink { display: none; }
   .menubtn { display: inline-flex; }
   .hero h1 { font-size: 38px; }
-  .hero-num { font-size: 52px; }
+  .hero-num { font-size: 48px; }
   .section-title, .section-title.sm { font-size: 26px; }
   .home-main { gap: 72px; padding-top: 48px; }
   .flow { flex-direction: column; }
