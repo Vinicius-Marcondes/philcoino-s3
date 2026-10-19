@@ -187,8 +187,8 @@ order, the `./pc` flashing commands or a menuconfig option updates `site/guide/`
 default) and `site/en/guide/` in the same commit** — both languages, step and section ids identical between
 them, because the language switch carries the hash across. Plain HTML and one stylesheet, no
 build step and no workflow: `./pc site dev` serves it, `./pc site publish` pushes the committed
-tree to `gh-pages` and asks first. Its design is the "Philcoino Site" canvas,
-**https://claude.ai/artifact/Fux4yD4DNgexprWvmemEM1**, composed from the Rebrand canvas below.
+tree to `gh-pages` and asks first. Its design is the Philcoino design system below, the same as
+the machine's and the journal's; `site/assets/site.css` holds the values.
 
 ## Git
 
@@ -230,24 +230,23 @@ Several docs carry explicit "not yet run on hardware" markers; keep them honest.
 "a well-kept hi-fi in a warm kitchen", palette **Walnut & Brass**. It is the design for all three
 surfaces and is being rolled out one at a time:
 
-- **The machine panel (`app/`) and the journal (`journal/client/`) follow it now.** Read its
-  README and the section for the surface (`03-machine.md` or `04-journal.md`) and the component
-  cards before touching either. The tokens are in `app/src/index.css` and
-  `journal/client/src/index.css`. `docs/04-app.md` "The look" and `docs/07-journal.md` "The
-  screens" record the choices that are each surface's own.
-- **The site still follows its own canvas, composed from the Rebrand canvas below**, until its
-  rollout. When it moves, update this section in the same change.
+- **All three follow it: the machine panel (`app/`), the journal (`journal/client/`) and the
+  site (`site/`).** Read its README and the section for the surface (`03-machine.md`,
+  `04-journal.md` or `05-site.md`) and the component cards before touching any of them. The
+  tokens are in `app/src/index.css`, `journal/client/src/index.css` and `site/assets/site.css`,
+  copied rather than shared. `docs/04-app.md` "The look" and `docs/07-journal.md` "The screens"
+  record the choices that are each surface's own.
 
 Read it with the Artifact tool (`action: "read"`, `path: "project/README.md"`), never with
 WebFetch or curl. Three alternative palettes (Aluminium & Cobalt, Oat & Plum, Valve & Dial) are
 recorded in its Palettes section for a possible future theme picker, and are not in use.
 
-### The Rebrand canvas (the site, until it moves)
+### The Rebrand canvas (history)
 
 **https://claude.ai/artifact/7rJ58Ynd85txCHFVyqrnWm** — the "Philcoino Rebrand" Design canvas.
-It is the design both UIs were rebuilt from. It remains the reference for `site/`, through the site
-canvas. Its `Machine*` and journal boards are superseded by the design system above and are kept
-only as history. Read it with the Artifact tool (`action: "read"`, `path:
+It is the design both UIs were rebuilt from before the design system, and with the site's own
+"Philcoino Site" canvas (https://claude.ai/artifact/Fux4yD4DNgexprWvmemEM1), which was composed
+from it, it is now **superseded on every surface** and kept only as history. Read it with the Artifact tool (`action: "read"`, `path:
 "project/<board>.dc.html"`), never with WebFetch or curl.
 
 | Boards | What they are |
