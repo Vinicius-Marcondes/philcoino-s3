@@ -100,8 +100,8 @@ describe("ingest", () => {
 
     /* From the filename, and it says so. */
     expect(shot!.pulledAtSource).toBe("filename");
-    expect(shot!.pulledAt!.getFullYear()).toBe(2026);
-    expect(shot!.pulledAt!.getHours()).toBe(16);
+    /* 16:37 São Paulo, whatever zone this test runs in. */
+    expect(shot!.pulledAt!.toISOString()).toBe("2026-09-06T19:37:00.000Z");
   });
 
   test("raw_csv round-trips byte for byte", async () => {
@@ -147,11 +147,7 @@ describe("ingest", () => {
     expect(r.outcome).toBe("imported");
     const [shot] = await db.select().from(shots).where(eq(shots.id, r.id!));
     expect(shot!.pulledAtSource).toBe("filename");
-    expect(shot!.pulledAt!.getFullYear()).toBe(2026);
-    expect(shot!.pulledAt!.getMonth()).toBe(8);
-    expect(shot!.pulledAt!.getDate()).toBe(8);
-    expect(shot!.pulledAt!.getHours()).toBe(9);
-    expect(shot!.pulledAt!.getMinutes()).toBe(26);
+    expect(shot!.pulledAt!.toISOString()).toBe("2026-09-08T12:26:00.000Z");
   });
 
   test("a date the operator must supply carries no stored warning about it", async () => {

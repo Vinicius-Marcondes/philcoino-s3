@@ -66,6 +66,9 @@ services:
       # Origins the machine's panel is served from, comma-separated. Only these
       # may call the device-token routes cross-origin. Empty allows none.
       MACHINE_ORIGINS: ${MACHINE_ORIGINS:-}
+      # The zone the machine's page stamps shot filenames in. The name carries
+      # no offset and this container runs in UTC. See shared/src/filename.ts.
+      JOURNAL_TZ: ${JOURNAL_TZ:-America/Sao_Paulo}
     depends_on:
       db:
         condition: service_healthy
