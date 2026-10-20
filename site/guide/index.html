@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guia de instalação · Philcoino</title>
-<meta name="description" content="Monte o controlador Philcoino numa máquina de espresso single-boiler: segurança, peças, toolchain, gravação, fiação, bring-up e a primeira extração.">
+<meta name="description" content="Instalação do controlador Philcoino em uma máquina de espresso single-boiler: segurança, peças, toolchain, gravação, fiação, bring-up e primeira extração.">
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <link rel="alternate" hreflang="pt-BR" href="./">
 <link rel="alternate" hreflang="en" href="../en/guide/">
@@ -63,7 +63,7 @@
         <li><a class="s" href="#wiring"><span class="num">5</span>Fiação</a></li>
         <li><a class="s" href="#bring-up"><span class="num">6</span>Bring-up</a></li>
         <li><a class="s" href="#first-shot"><span class="num">7</span>Calibração e extração</a></li>
-        <li><a class="s opt" href="#journal"><span class="num">8</span>O diário <span class="lbl">opcional</span></a></li>
+        <li><a class="s opt" href="#journal"><span class="num">8</span>Diário <span class="lbl">opcional</span></a></li>
       </ol>
       <div class="ref">
         <span class="lbl">Documentação (em inglês)</span>
@@ -81,57 +81,57 @@
         <header class="step-head">
           <span class="lbl">Etapa 1 de 8</span>
           <h1>Leia as regras de segurança</h1>
-          <p class="step-lead">Esta montagem chaveia 127 V numa caldeira de metal cheia de água. Leia esta etapa antes de comprar as peças, e releia antes de ligar a máquina na tomada pela primeira vez.</p>
+          <p class="step-lead">Esta montagem comuta 127 V em uma caldeira metálica cheia de água. Leia esta etapa antes de comprar as peças e novamente antes de ligar a máquina à tomada pela primeira vez.</p>
         </header>
 
         <aside class="callout bad" aria-label="Perigo">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--bad-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>
-          <div><strong>Firmware não é dispositivo de segurança.</strong><span>Ele pode dar crash, travar ou ser gravado com bug. Quando isso acontece, só as proteções de hardware abaixo continuam funcionando. Não retire nenhuma delas.</span></div>
+          <div><strong>O firmware não é um dispositivo de segurança.</strong><span>Ele pode travar, reiniciar ou conter erros. Nesses casos, somente as proteções de hardware abaixo continuam ativas. Não remova nenhuma delas.</span></div>
         </aside>
 
         <section>
-          <h2 id="backstops">O que não sai do circuito</h2>
+          <h2 id="backstops">Proteções de hardware obrigatórias</h2>
           <ul>
-            <li><strong>Mantenha o fusível térmico e o termostato de segurança originais em série com a resistência.</strong> SSR costuma falhar em curto, conduzindo direto, e aí a resistência fica ligada sem parar. Nessa hora, só o termostato e o fusível cortam a energia.</li>
-            <li>Ponha um fusível na entrada de força, dimensionado para a resistência mais a bomba.</li>
-            <li>Aterre a caldeira e o chassi no terra de proteção e confira a continuidade com o multímetro.</li>
-            <li>Passe a fiação de força longe da de baixa tensão. Os cabos dos termopares e da célula de carga levam sinais na casa dos microvolts.</li>
-            <li>Monte o SSR num dissipador. Em 100 % de duty ele dissipa uns 11 W, e um Fotek falsificado é um componente de 12–16 A com etiqueta de 40 A.</li>
+            <li><strong>Mantenha o fusível térmico e o termostato de segurança originais em série com a resistência.</strong> O modo de falha típico de um SSR é em curto: o SSR conduz continuamente e a resistência permanece energizada. Nessa condição, somente o termostato e o fusível cortam a energia.</li>
+            <li>Instale um fusível na entrada de alimentação, dimensionado para a corrente da resistência somada à da bomba.</li>
+            <li>Aterre a caldeira e o chassi ao terra de proteção e confira a continuidade com o multímetro.</li>
+            <li>Passe a fiação de rede afastada da fiação de baixa tensão. Os cabos dos termopares e da célula de carga conduzem sinais da ordem de microvolts.</li>
+            <li>Monte o SSR em um dissipador. Com 100% de duty, o SSR dissipa cerca de 11 W. Um Fotek falsificado é um componente de 12–16 A com etiqueta de 40 A.</li>
             <li>Preserve a isolação por optoacoplador da saída zero-cross do dimmer.</li>
           </ul>
         </section>
 
         <section>
           <h2 id="working">Antes de abrir a máquina</h2>
-          <p>Tire da tomada. Máquina de espresso guarda água quente sob pressão e capacitores carregados, então descarregue e despressurize antes de abrir. Se você não tem segurança para mexer na parte de força, deixe esse lado com um eletricista e fique só com a baixa tensão.</p>
+          <p>Desconecte a máquina da tomada. Máquinas de espresso retêm água quente sob pressão e capacitores carregados. Descarregue e despressurize antes de abrir. Sem experiência com instalações elétricas de rede, delegue a parte de força a um eletricista e trabalhe somente na baixa tensão.</p>
         </section>
 
         <section>
           <h2 id="logic">Alimente os módulos em 3,3 V</h2>
-          <p>O ESP32-S3 não tolera 5 V: o máximo absoluto em qualquer GPIO é uns 3,6 V. Os módulos MAX6675 e o dimmer funcionam numa boa em 5 V, mas aí devolvem 5 V nos pinos do ESP32 e danificam esses pinos. Alimente todos em 3,3 V.</p>
+          <p>O ESP32-S3 não tolera 5 V. O máximo absoluto em qualquer GPIO é de cerca de 3,6 V. Os módulos MAX6675 e o dimmer operam em 5 V, mas nessa condição devolvem 5 V aos pinos do ESP32 e danificam esses pinos. Alimente todos em 3,3 V.</p>
           <div class="table">
             <table>
-              <thead><tr><th class="lbl">Módulo</th><th class="lbl">Alimentação</th><th class="lbl">Se ligar em 5 V</th></tr></thead>
+              <thead><tr><th class="lbl">Módulo</th><th class="lbl">Alimentação</th><th class="lbl">Se alimentado em 5 V</th></tr></thead>
               <tbody>
-                <tr><td>Módulos MAX6675 (×2)</td><td class="mono">3,3 V</td><td class="dim">o SO manda 5 V nos GPIO 5 e 8</td></tr>
-                <tr><td>Dimmer, lado lógico</td><td class="mono">3,3 V</td><td class="dim">o ZC manda 5 V no GPIO 42</td></tr>
-                <tr><td>Transdutor de pressão</td><td class="mono">5 V</td><td class="warn">só pelo divisor da etapa 5</td></tr>
+                <tr><td>Módulos MAX6675 (×2)</td><td class="mono">3,3 V</td><td class="dim">o SO aplica 5 V aos GPIO 5 e 8</td></tr>
+                <tr><td>Dimmer, lado lógico</td><td class="mono">3,3 V</td><td class="dim">o ZC aplica 5 V ao GPIO 42</td></tr>
+                <tr><td>Transdutor de pressão</td><td class="mono">5 V</td><td class="warn">sinal somente através do divisor da etapa 5</td></tr>
               </tbody>
             </table>
           </div>
         </section>
 
         <section>
-          <h2 id="interlocks">As proteções do firmware</h2>
-          <p>Cada proteção abaixo corta a resistência e a bomba e deixa a máquina em falha até você resetar pelo painel. Elas são uma segunda camada: as proteções de hardware continuam valendo.</p>
+          <h2 id="interlocks">Proteções do firmware</h2>
+          <p>Cada proteção abaixo desliga a resistência e a bomba e mantém a máquina em falha até o reset pelo painel. Essas proteções são uma segunda camada. As proteções de hardware continuam obrigatórias.</p>
           <ul>
-            <li>Sobretemperatura: termopar de baixo acima de 100 °C extraindo, acima de 140 °C com a caldeira quente; termopar de cima acima de 140 °C.</li>
-            <li>Termopar aberto, leitura implausível, ou mais de 2 s sem leitura válida.</li>
-            <li>Thermal runaway: mais de 95 % de duty na resistência por mais de 2 minutos, com menos de 5 °C de subida.</li>
-            <li>Modo vapor esquecido ligado por 15 minutos.</li>
+            <li>Sobretemperatura: termopar inferior acima de 100 °C durante a extração; acima de 140 °C durante o vapor, o cooldown e até a caldeira voltar a menos de 95 °C; termopar superior acima de 140 °C em qualquer modo.</li>
+            <li>Termopar aberto, leitura implausível ou mais de 2 s sem leitura válida.</li>
+            <li>Thermal runaway: duty da resistência acima de 95% por mais de 2 minutos, com elevação de temperatura inferior a 5 °C.</li>
+            <li>Modo vapor ativo por mais de 15 minutos.</li>
             <li>Mais de 20 ms sem zero-cross da rede.</li>
-            <li>A task de controle para de responder ao watchdog.</li>
-            <li>No boot, SSR e bomba vão para nível baixo antes de o Wi-Fi subir.</li>
+            <li>Task de controle sem resposta ao watchdog.</li>
+            <li>No boot, SSR e bomba em nível baixo antes da inicialização do Wi-Fi.</li>
           </ul>
           <p class="src">Fonte oficial (em inglês): <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md">docs/01-hardware.md</a> · <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/02-firmware.md#safety-interlocks">docs/02-firmware.md § Safety interlocks</a></p>
         </section>
@@ -142,24 +142,24 @@
         <header class="step-head">
           <span class="lbl">Etapa 2 de 8</span>
           <h1>Compre as peças</h1>
-          <p class="step-lead">Este guia documenta uma máquina só: a Philco Coffee Express 15 Bar (código 53901026), em rede de 127 V e 60 Hz. Outra single-boiler deve servir, mas todos os valores aqui foram medidos nesta.</p>
+          <p class="step-lead">Este guia documenta uma única máquina: a Philco Coffee Express 15 Bar (código 53901026), em rede de 127 V e 60 Hz. Outras máquinas single-boiler podem ser compatíveis. Todos os valores deste guia, porém, foram medidos nesta máquina.</p>
         </header>
 
         <section>
-          <h2 id="bom">O que comprar</h2>
+          <h2 id="bom">Lista de materiais</h2>
           <div class="table">
             <table>
               <thead><tr><th class="lbl">Peça</th><th class="lbl">Função</th><th class="lbl">Observações</th></tr></thead>
               <tbody>
-                <tr><td>Placa ESP32-S3-N16R8, 44 pinos</td><td class="dim">o controlador</td><td class="dim">16 MB de flash, 8 MB de PSRAM octal, duas portas USB-C</td></tr>
+                <tr><td>Placa ESP32-S3-N16R8, 44 pinos</td><td class="dim">controlador</td><td class="dim">16 MB de flash, 8 MB de PSRAM octal, duas portas USB-C</td></tr>
                 <tr><td>2× módulo MAX6675 + sonda FTARB03-K</td><td class="dim">temperatura de extração e de vapor</td><td class="dim">tipo K, junção isolada, cabo para até 250 °C</td></tr>
-                <tr><td>Transdutor de pressão G1/4</td><td class="dim">pressão</td><td><span class="warn">0,5–4,5 V para 0–200 psi.</span> <span class="dim">Não compre a versão 0–5 V: é o zero vivo de 0,5 V que denuncia um sensor desconectado.</span></td></tr>
-                <tr><td>2× resistor de 10 kΩ, capacitor de 100 nF</td><td class="dim">divisor do transdutor</td><td class="dim">a tolerância não importa, a escala é configurável</td></tr>
-                <tr><td>Módulo HX711 + célula de carga</td><td class="dim">a balança da xícara</td><td class="dim">a versão de 10 amostras/s serve</td></tr>
-                <tr><td>Dimmer AC RobotDyn, 8 A, 4 pinos</td><td class="dim">a bomba</td><td class="dim">VCC, GND, ZC e DIM, com isolação por optoacoplador</td></tr>
-                <tr><td>Fotek SSR-40DA ou clone</td><td class="dim">a resistência</td><td class="dim">com dissipador aletado e pasta térmica. Conte com 12 A, não 40.</td></tr>
-                <tr><td>Fonte de 5 V</td><td class="dim">a placa</td><td class="dim">também alimenta o transdutor, pelo pino de 5 V da placa</td></tr>
-                <tr><td>Fusível de entrada, fio terra</td><td class="dim">segurança</td><td class="dim">veja a etapa 1</td></tr>
+                <tr><td>Transdutor de pressão G1/4</td><td class="dim">pressão</td><td><span class="warn">0,5–4,5 V para 0–200 psi.</span> <span class="dim">Não use a versão 0–5 V: o zero ativo de 0,5 V permite detectar um sensor desconectado.</span></td></tr>
+                <tr><td>2× resistor de 10 kΩ, capacitor de 100 nF</td><td class="dim">divisor do transdutor</td><td class="dim">tolerância irrelevante: a escala é configurável</td></tr>
+                <tr><td>Módulo HX711 + célula de carga</td><td class="dim">balança da xícara</td><td class="dim">a versão de 10 amostras/s é suficiente</td></tr>
+                <tr><td>Dimmer AC RobotDyn, 8 A, 4 pinos</td><td class="dim">bomba</td><td class="dim">VCC, GND, ZC e DIM, com isolação por optoacoplador</td></tr>
+                <tr><td>Fotek SSR-40DA ou clone</td><td class="dim">resistência</td><td class="dim">com dissipador aletado e pasta térmica. Considere 12 A de capacidade, não 40 A.</td></tr>
+                <tr><td>Fonte de 5 V</td><td class="dim">placa</td><td class="dim">alimenta também o transdutor, pelo pino de 5 V da placa</td></tr>
+                <tr><td>Fusível de entrada, fio terra</td><td class="dim">segurança</td><td class="dim">ver etapa 1</td></tr>
               </tbody>
             </table>
           </div>
@@ -174,12 +174,12 @@
                 <tr><td>Resistência</td><td class="mono">850 W</td></tr>
                 <tr><td>Caldeira</td><td>aço inox</td></tr>
                 <tr><td>Bomba</td><td>ULKA 48 W, 110 V, carga de meia onda</td></tr>
-                <tr><td>Menor potência útil da bomba</td><td class="mono">50 %</td></tr>
-                <tr><td>Mola do chuveiro</td><td>uns 5 bar: abaixo disso não sai nada do grupo</td></tr>
+                <tr><td>Menor potência útil da bomba</td><td class="mono">50%</td></tr>
+                <tr><td>Válvula do chuveiro</td><td>mola de cerca de 5 bar; abaixo dessa pressão, não há saída de água pelo grupo</td></tr>
               </tbody>
             </table>
           </div>
-          <p>Muita gente já pôs PID, dimmer e manômetro nessa máquina. Antes de começar, vale ler o tópico <a href="https://forum.clubedocafe.net/topic/8492-philco-coffee-express-15-bar-troca-de-informa%C3%A7%C3%B5es/">Philco Coffee Express 15 bar, troca de informações</a> no Clube do Café e ver os suportes para impressão 3D no <a href="https://www.thingiverse.com/thing:6167309">Thingiverse</a>.</p>
+          <p>Existem modificações documentadas desta máquina com PID, dimmer e manômetro. Referências da comunidade: o tópico <a href="https://forum.clubedocafe.net/topic/8492-philco-coffee-express-15-bar-troca-de-informa%C3%A7%C3%B5es/">Philco Coffee Express 15 bar, troca de informações</a> no Clube do Café e os suportes para impressão 3D no <a href="https://www.thingiverse.com/thing:6167309">Thingiverse</a>.</p>
           <p class="src">Fonte oficial (em inglês): <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#machine-parameters">docs/01-hardware.md § Machine parameters</a></p>
         </section>
       </article>
@@ -189,19 +189,19 @@
         <header class="step-head">
           <span class="lbl">Etapa 3 de 8</span>
           <h1>Prepare o ambiente</h1>
-          <p class="step-lead">Instale o ESP-IDF para o firmware e o Bun para o painel. O script <code>./pc</code> cuida dos dois. Esta etapa não precisa de nenhum fio.</p>
+          <p class="step-lead">Instale o ESP-IDF para o firmware e o Bun para o painel. O script <code>./pc</code> gerencia ambos. Esta etapa não envolve fiação.</p>
         </header>
 
         <aside class="callout info" aria-label="Observação">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
-          <div><strong>Só testado no macOS.</strong><span>O <code>./pc</code> procura a placa em <code>/dev/cu.*</code>. No Linux, passe a porta com <code>--port</code>; ninguém testou ainda.</span></div>
+          <div><strong>Testado somente no macOS.</strong><span>O <code>./pc</code> procura a placa em <code>/dev/cu.*</code>. No Linux, informe a porta com <code>--port</code>. Esse uso ainda não foi testado.</span></div>
         </aside>
 
         <section>
           <h2 id="prereqs">Instale as ferramentas</h2>
           <ul>
-            <li><strong>ESP-IDF v6.0.2</strong>, exatamente essa versão, pelo <a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/">instalador da Espressif</a>. O <code>./pc</code> espera o script de ativação em <code>~/.espressif/tools/activate_idf_v6.0.2.sh</code>. Se o seu estiver em outro lugar, defina <code>IDF_ACTIVATE</code> com o caminho dele.</li>
-            <li><strong><a href="https://bun.sh">Bun</a></strong>, que instala os pacotes do painel e roda o Vite.</li>
+            <li><strong>ESP-IDF v6.0.2</strong>, exatamente esta versão, pelo <a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/">instalador da Espressif</a>. O <code>./pc</code> espera o script de ativação em <code>~/.espressif/tools/activate_idf_v6.0.2.sh</code>. Para outro local, defina <code>IDF_ACTIVATE</code> com o caminho do script.</li>
+            <li><strong><a href="https://bun.sh">Bun</a></strong>, para instalar os pacotes do painel e executar o Vite.</li>
             <li><strong>git</strong>.</li>
           </ul>
         </section>
@@ -214,13 +214,13 @@
 <span class="p">$ </span>cd philcoino-s3
 <span class="p">$ </span>(cd app &amp;&amp; bun install)     <span class="c"># pacotes do painel</span>
 <span class="p">$ </span>./pc idf set-target esp32s3  <span class="c"># uma vez por clone</span>
-<span class="p">$ </span>./pc help                    <span class="c"># todos os outros comandos</span></pre>
+<span class="p">$ </span>./pc help                    <span class="c"># lista dos demais comandos</span></pre>
           </div>
         </section>
 
         <section>
-          <h2 id="config">Configure o Wi-Fi e ligue o simulador</h2>
-          <p>Abra o menu de configuração e vá até a seção <strong>Philcoino</strong>:</p>
+          <h2 id="config">Configure o Wi-Fi e ative o simulador</h2>
+          <p>Abra o menu de configuração e acesse a seção <strong>Philcoino</strong>:</p>
           <div class="term">
             <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copiado"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copiar</span></button></div>
 <pre><span class="p">$ </span>./pc menuconfig</pre>
@@ -229,13 +229,13 @@
             <table>
               <thead><tr><th class="lbl">Opção</th><th class="lbl">Valor</th></tr></thead>
               <tbody>
-                <tr><td lang="en">Wi-Fi SSID, Wi-Fi password</td><td class="dim">a sua rede</td></tr>
-                <tr><td lang="en">mDNS hostname</td><td class="dim"><code>philcoino-s3</code>, a não ser que outro aparelho da rede já use esse nome. Se der conflito, a placa é renomeada sem aviso.</td></tr>
-                <tr><td lang="en">Simulate hardware</td><td><strong>ligado</strong> <span class="dim">por enquanto (você desliga na etapa 6)</span></td></tr>
+                <tr><td lang="en">Wi-Fi SSID, Wi-Fi password</td><td class="dim">SSID e senha da rede local</td></tr>
+                <tr><td lang="en">mDNS hostname</td><td class="dim"><code>philcoino-s3</code>, exceto se outro dispositivo da rede já usar esse nome. Em caso de conflito, a placa é renomeada sem aviso.</td></tr>
+                <tr><td lang="en">Simulate hardware</td><td><strong>ligado</strong> <span class="dim">por enquanto (desativado na etapa 6)</span></td></tr>
               </tbody>
             </table>
           </div>
-          <p>O menuconfig grava esses valores em <code>firmware/sdkconfig</code>, que o git ignora. Não coloque a senha do Wi-Fi em <code>sdkconfig.defaults</code>: esse arquivo vai para o repositório.</p>
+          <p>O menuconfig grava esses valores em <code>firmware/sdkconfig</code>, arquivo ignorado pelo git. Não coloque a senha do Wi-Fi em <code>sdkconfig.defaults</code>: esse arquivo é versionado no repositório.</p>
         </section>
       </article>
 
@@ -243,23 +243,23 @@
       <article class="step" id="flash" data-title="Primeira gravação">
         <header class="step-head">
           <span class="lbl">Etapa 4 de 8</span>
-          <h1>Grave a placa ainda solta</h1>
-          <p class="step-lead">Grave a placa por cabo USB, sem nada ligado nela. É a única gravação que precisa de cabo. Com o simulador ligado, a placa já serve o painel de verdade com caldeira e balança simuladas, e dá para testar todo o software antes de mexer no hardware.</p>
+          <h1>Grave a placa antes da montagem</h1>
+          <p class="step-lead">Grave a placa por cabo USB, sem nenhum periférico conectado. Esta é a única gravação por cabo. Com o simulador ativo, a placa serve o painel real, com caldeira e balança simuladas. Todo o software pode ser testado antes da instalação do hardware.</p>
         </header>
 
         <section>
-          <h2 id="port">Ligue o cabo na porta UART</h2>
-          <p>Use a porta UART da placa, não a USB nativa. No macOS, qualquer reset pela porta nativa cai no modo de download, e a gravação não sai direito.</p>
+          <h2 id="port">Conecte o cabo à porta UART</h2>
+          <p>Use a porta UART da placa, não a USB nativa. No macOS, qualquer reset pela porta nativa coloca a placa em modo de download, e a gravação não é concluída corretamente.</p>
           <div class="table">
             <table>
-              <thead><tr><th class="lbl">Porta</th><th class="lbl">O que é</th><th class="lbl">Use para</th></tr></thead>
+              <thead><tr><th class="lbl">Porta</th><th class="lbl">Descrição</th><th class="lbl">Uso</th></tr></thead>
               <tbody>
-                <tr><td><strong>UART</strong></td><td class="dim">conversor USB-serial ligado na UART0</td><td><strong>gravar e monitorar</strong></td></tr>
-                <tr><td>USB nativa</td><td class="dim">a USB do próprio ESP32-S3, GPIO 19 e 20</td><td class="dim">segunda saída de log, opcional</td></tr>
+                <tr><td><strong>UART</strong></td><td class="dim">conversor USB-serial ligado à UART0</td><td><strong>gravação e monitoramento</strong></td></tr>
+                <tr><td>USB nativa</td><td class="dim">USB do próprio ESP32-S3, GPIO 19 e 20</td><td class="dim">segunda saída de log, opcional</td></tr>
               </tbody>
             </table>
           </div>
-          <p>Para reiniciar a placa, aperte RESET em vez de tirar o cabo.</p>
+          <p>Para reiniciar a placa, pressione RESET. Não desconecte o cabo.</p>
           <p class="src">Fonte oficial (em inglês): <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#which-usb-c-port-to-use">docs/01-hardware.md § Which USB-C port to use</a></p>
         </section>
 
@@ -267,31 +267,31 @@
           <h2 id="deploy">Compile e grave</h2>
           <div class="term">
             <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copiado"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copiar</span></button></div>
-<pre><span class="p">$ </span>./pc deploy     <span class="c"># compila painel e firmware e grava os dois</span>
-<span class="p">$ </span>./pc monitor    <span class="c"># acompanhe o boot e a conexão ao Wi-Fi</span></pre>
+<pre><span class="p">$ </span>./pc deploy     <span class="c"># compila painel e firmware e grava ambos</span>
+<span class="p">$ </span>./pc monitor    <span class="c"># acompanha o boot e a conexão ao Wi-Fi</span></pre>
           </div>
-          <p>O <code>./pc</code> encontra a porta sozinho. Se ele pegar a errada, passe a certa: <code>./pc deploy --port /dev/cu.usbserial-…</code>.</p>
+          <p>O <code>./pc</code> detecta a porta automaticamente. Se a porta detectada estiver errada, informe a correta: <code>./pc deploy --port /dev/cu.usbserial-…</code>.</p>
         </section>
 
         <section>
           <h2 id="open">Abra o painel</h2>
-          <p>Em qualquer celular ou notebook no mesmo Wi-Fi, abra <a class="mono" href="http://philcoino-s3.local/">http://philcoino-s3.local/</a>. Se aparecer o selo <span class="chip" lang="en">SIMULATED</span>, quem está respondendo é o simulador. Se o nome não resolver nesse aparelho, use o IP que aparece no log de boot.</p>
+          <p>Em qualquer celular ou notebook na mesma rede Wi-Fi, abra <a class="mono" href="http://philcoino-s3.local/">http://philcoino-s3.local/</a>. O selo <span class="chip" lang="en">SIMULATED</span> indica que o simulador está respondendo. Se o nome não resolver no dispositivo, use o endereço IP exibido no log de boot.</p>
         </section>
 
         <section>
-          <h2 id="ota">Daqui pra frente, atualize por OTA</h2>
-          <p>Depois desta primeira gravação por cabo, toda atualização vai pelo Wi-Fi com <code>./pc ota</code>, firmware e painel, com a placa já montada dentro da máquina. Guarde o cabo para recuperação.</p>
+          <h2 id="ota">Atualize por OTA</h2>
+          <p>Após a primeira gravação por cabo, todas as atualizações de firmware e painel são feitas por Wi-Fi com <code>./pc ota</code>, com a placa já instalada na máquina. Guarde o cabo para recuperação.</p>
           <div class="term">
             <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copiado"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copiar</span></button></div>
-<pre><span class="p">$ </span>./pc ota              <span class="c"># firmware, e o painel se ele mudou</span>
-<span class="p">$ </span>./pc ota --web-only   <span class="c"># só o painel, sem reiniciar</span></pre>
+<pre><span class="p">$ </span>./pc ota              <span class="c"># firmware, e o painel se houver alteração</span>
+<span class="p">$ </span>./pc ota --web-only   <span class="c"># somente o painel, sem reiniciar</span></pre>
           </div>
-          <p>A máquina precisa estar ociosa: sem extração, sem vapor, sem cooldown, sem falha e fora do modo manual. O firmware novo vai para a partição reserva e só vale no próximo boot; se ele não der boot, o bootloader volta para a versão anterior. O painel não tem cópia reserva: se um envio falhar, a placa responde com uma página de erro (HTTP 503) até você mandar de novo.</p>
+          <p>A máquina precisa estar ociosa: sem extração, vapor, cooldown ou falha, e fora do modo manual. O firmware novo é gravado na partição reserva e entra em vigor no próximo boot. Se ele falhar no boot, o bootloader retorna à versão anterior. O painel não tem cópia reserva. Se um envio falhar, a placa responde com uma página de erro (HTTP 503) até um novo envio.</p>
         </section>
 
         <aside class="callout info" aria-label="Observação">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
-          <div><strong>Liga no USB mas não na fonte externa de 5 V?</strong><span>Nesta montagem, ligando a frio pela fonte, a placa não iniciava o firmware até o GPIO 0 ser ligado ao 3,3 V. A solução definitiva proposta é um pull-up de 10 kΩ do GPIO 0 para o 3,3 V, ainda não validada. Não ligue o GPIO 0 direto no 3,3 V: ao apertar BOOT, isso põe o 3,3 V em curto com o GND. <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#external-psu-cold-start-failure--gpio0-2026-10-13">Detalhes (em inglês).</a></span></div>
+          <div><strong>Funciona pelo USB, mas não pela fonte externa de 5 V?</strong><span>Nesta montagem, na partida a frio pela fonte, a placa não iniciava o firmware até que o GPIO 0 fosse ligado ao 3,3 V. A correção definitiva proposta é um pull-up de 10 kΩ do GPIO 0 para o 3,3 V, ainda não validada. Não ligue o GPIO 0 diretamente ao 3,3 V: ao pressionar BOOT, essa ligação coloca o 3,3 V em curto com o GND. <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#external-psu-cold-start-failure--gpio0-2026-10-13">Detalhes (em inglês).</a></span></div>
         </aside>
       </article>
 
@@ -299,18 +299,18 @@
       <article class="step" id="wiring" data-title="Fiação">
         <header class="step-head">
           <span class="lbl">Etapa 5 de 8</span>
-          <h1>Ligue a parte de baixa tensão</h1>
-          <p class="step-lead">Ligue os sensores, a balança e os dois drivers ao ESP32-S3. Os sensores vão no header do lado do VIN e os drivers no outro, o que mantém os fios separados.</p>
+          <h1>Faça a fiação de baixa tensão</h1>
+          <p class="step-lead">Ligue os sensores, a balança e os dois drivers ao ESP32-S3. Os sensores ficam no header do lado do VIN e os drivers no header oposto, com fiação separada.</p>
         </header>
 
         <aside class="callout bad" aria-label="Perigo">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--bad-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>
-          <div><strong>Máquina fora da tomada durante toda esta etapa.</strong><span>Descarregue e despressurize antes de abrir. Resistência e bomba só vão para a rede na etapa 6, quando a baixa tensão já estiver lendo valores que fazem sentido.</span></div>
+          <div><strong>Mantenha a máquina fora da tomada durante toda esta etapa.</strong><span>Descarregue e despressurize antes de abrir. A resistência e a bomba só são ligadas à rede na etapa 6, depois que a baixa tensão apresentar leituras coerentes.</span></div>
         </aside>
 
         <aside class="callout warn" aria-label="Atenção">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--warn-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>
-          <div><strong>Confira se todo VCC está em 3,3 V antes de ligar os sinais.</strong><span>Meça o VCC de cada periférico com o multímetro antes de qualquer fio de sinal encostar na placa. Com 5 V, o GPIO queima sem dar sinal nenhum.</span></div>
+          <div><strong>Confirme que todo VCC está em 3,3 V antes de ligar os sinais.</strong><span>Meça o VCC de cada periférico com o multímetro antes de conectar qualquer fio de sinal à placa. Com 5 V, o GPIO queima sem qualquer indicação.</span></div>
         </aside>
 
         <section>
@@ -319,26 +319,26 @@
             <table>
               <thead><tr><th class="lbl">Módulo</th><th class="lbl">Sinal</th><th class="lbl">GPIO</th><th class="lbl">Header</th><th class="lbl">Observações</th></tr></thead>
               <tbody>
-                <tr><td>MAX6675 de extração (embaixo)</td><td class="mono">SCK · SO · CS</td><td class="mono">4 · 5 · 7</td><td class="dim">lado do VIN</td><td class="dim">clock compartilhado com o de vapor</td></tr>
-                <tr><td>MAX6675 de vapor (em cima)</td><td class="mono">SCK · SO · CS</td><td class="mono">4 · 8 · 9</td><td class="dim">lado do VIN</td><td class="dim">SO com pull-up</td></tr>
+                <tr><td>MAX6675 de extração (inferior)</td><td class="mono">SCK · SO · CS</td><td class="mono">4 · 5 · 7</td><td class="dim">lado do VIN</td><td class="dim">clock compartilhado com o de vapor</td></tr>
+                <tr><td>MAX6675 de vapor (superior)</td><td class="mono">SCK · SO · CS</td><td class="mono">4 · 8 · 9</td><td class="dim">lado do VIN</td><td class="dim">SO com pull-up</td></tr>
                 <tr><td>Transdutor de pressão</td><td class="mono">sinal</td><td class="mono">10</td><td class="dim">lado do VIN</td><td class="warn">pelo divisor 2:1</td></tr>
-                <tr><td>Dimmer RobotDyn</td><td class="mono">ZC · DIM</td><td class="mono">42 · 41</td><td class="dim">o outro</td><td class="dim">DIM precisa ficar em nível baixo no boot</td></tr>
-                <tr><td>HX711</td><td class="mono">DT · SCK</td><td class="mono">40 · 39</td><td class="dim">o outro</td><td class="dim">nível baixo = dado pronto</td></tr>
-                <tr><td>SSR da resistência</td><td class="mono">comando</td><td class="mono">21</td><td class="dim">o outro</td><td class="dim">ativo em alto, precisa ficar em nível baixo no boot</td></tr>
-                <tr><td class="dim">USB nativa</td><td class="mono dim">D− · D+</td><td class="mono dim">19 · 20</td><td class="dim">o outro</td><td class="dim">reservados, não mexa</td></tr>
+                <tr><td>Dimmer RobotDyn</td><td class="mono">ZC · DIM</td><td class="mono">42 · 41</td><td class="dim">oposto</td><td class="dim">DIM deve estar em nível baixo no boot</td></tr>
+                <tr><td>HX711</td><td class="mono">DT · SCK</td><td class="mono">40 · 39</td><td class="dim">oposto</td><td class="dim">nível baixo = dado pronto</td></tr>
+                <tr><td>SSR da resistência</td><td class="mono">comando</td><td class="mono">21</td><td class="dim">oposto</td><td class="dim">ativo em nível alto; deve estar em nível baixo no boot</td></tr>
+                <tr><td class="dim">USB nativa</td><td class="mono dim">D− · D+</td><td class="mono dim">19 · 20</td><td class="dim">oposto</td><td class="dim">reservados, não utilizar</td></tr>
               </tbody>
             </table>
           </div>
-          <p class="src"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg>A pinagem oficial está em <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#pin-map">docs/01-hardware.md § Pin map</a>. Se as duas discordarem, vale o documento.</p>
+          <p class="src"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg>A pinagem oficial está em <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#pin-map">docs/01-hardware.md § Pin map</a>. Em caso de divergência, prevalece o documento.</p>
         </section>
 
         <section>
           <h2 id="divider">Monte o divisor do transdutor</h2>
-          <p>O transdutor trabalha em 5 V e a saída vai até 4,5 V, o que queimaria o GPIO. Dois resistores de 10 kΩ dividem pela metade, para 0,25–2,25 V, e um capacitor de 100 nF do ponto médio para o GND estabiliza a leitura. Monte o divisor perto da placa.</p>
-          <p>Use o GPIO 10: ele está no ADC1, e o ADC2 falha de vez em quando com o Wi-Fi ligado.</p>
+          <p>O transdutor opera em 5 V, com saída de até 4,5 V, tensão que queimaria o GPIO. Dois resistores de 10 kΩ dividem o sinal pela metade, para 0,25–2,25 V. Um capacitor de 100 nF entre o ponto médio e o GND estabiliza a leitura. Monte o divisor próximo à placa.</p>
+          <p>Use o GPIO 10, que pertence ao ADC1. O ADC2 apresenta falhas intermitentes com o Wi-Fi ativo.</p>
           <aside class="callout warn" aria-label="Atenção">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--warn-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>
-            <div><strong>Meça o ponto médio antes de ligar no GPIO 10.</strong><span>Com a máquina em repouso, o multímetro deve marcar uns 0,23 V.</span></div>
+            <div><strong>Meça o ponto médio antes de ligá-lo ao GPIO 10.</strong><span>Com a máquina em repouso, o multímetro deve indicar cerca de 0,23 V.</span></div>
           </aside>
           <div class="term">
             <div class="term-head"><span class="lbl">Divisor</span></div>
@@ -351,15 +351,15 @@
         </section>
 
         <section>
-          <h2 id="scale">Monte a balança longe do chassi</h2>
-          <p>Monte a célula de carga num suporte que passa por cima da bandeja sem encostar na máquina. Presa no chassi, ela pega a vibração da bomba, e nenhum filtro tira isso por completo.</p>
+          <h2 id="scale">Isole a balança do chassi</h2>
+          <p>Monte a célula de carga em um suporte que passe sobre a bandeja sem tocar a máquina. Fixada ao chassi, a célula capta a vibração da bomba, e nenhum filtro elimina essa vibração por completo.</p>
         </section>
 
         <section>
-          <h2 id="mains-side">Bomba e resistência em drivers separados</h2>
+          <h2 id="mains-side">Ligue cada carga ao seu driver</h2>
           <ul>
-            <li>Ligue só a bomba no dimmer. A 110 V, a resistência de 850 W puxa 7,7 A, quase no limite de 8 A do dimmer.</li>
-            <li>Ligue só a resistência no SSR, montado no dissipador com pasta térmica.</li>
+            <li>Ligue somente a bomba ao dimmer. Em 110 V, a resistência de 850 W consome 7,7 A, próximo ao limite de 8 A do dimmer.</li>
+            <li>Ligue somente a resistência ao SSR, montado no dissipador com pasta térmica.</li>
             <li>Mantenha o fusível térmico e o termostato em série com a resistência.</li>
           </ul>
         </section>
@@ -369,13 +369,13 @@
       <article class="step" id="bring-up" data-title="Bring-up">
         <header class="step-head">
           <span class="lbl">Etapa 6 de 8</span>
-          <h1>Teste uma parte de cada vez</h1>
-          <p class="step-lead">Desligue o simulador para o firmware ler os sensores reais, e valide cada subsistema antes de ligar o próximo. A parte de força fica por último.</p>
+          <h1>Teste um subsistema por vez</h1>
+          <p class="step-lead">Desative o simulador para que o firmware leia os sensores reais. Valide cada subsistema antes de ligar o seguinte. A parte de força fica por último.</p>
         </header>
 
         <section>
-          <h2 id="sim-off">Desligue o simulador</h2>
-          <p>No <code>./pc menuconfig</code>, em Philcoino, desmarque <strong lang="en">Simulate hardware</strong> e mande o build novo por OTA. O selo <span class="chip" lang="en">SIMULATED</span> some do painel quando o firmware passa a ler os sensores de verdade.</p>
+          <h2 id="sim-off">Desative o simulador</h2>
+          <p>Em <code>./pc menuconfig</code>, seção Philcoino, desmarque <strong lang="en">Simulate hardware</strong> e envie o novo build por OTA. O selo <span class="chip" lang="en">SIMULATED</span> desaparece do painel quando o firmware passa a ler os sensores reais.</p>
           <div class="term">
             <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copiado"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copiar</span></button></div>
 <pre><span class="p">$ </span>./pc menuconfig
@@ -385,21 +385,21 @@
 
         <aside class="callout bad" aria-label="Perigo">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--bad-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3L2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>
-          <div><strong>Não deixe a máquina esquentando sozinha até testar todas as proteções.</strong><span>Force cada proteção do firmware da etapa 1 a disparar, de propósito, e confira que ela deixa a máquina em falha e corta resistência e bomba. Até lá, fique perto da máquina sempre que a resistência estiver energizada.</span></div>
+          <div><strong>Não deixe a máquina aquecendo sem supervisão até testar todas as proteções.</strong><span>Force o disparo de cada proteção do firmware listada na etapa 1 e confirme que a máquina entra em falha e desliga a resistência e a bomba. Até a conclusão desses testes, permaneça junto à máquina sempre que a resistência estiver energizada.</span></div>
         </aside>
 
         <section>
           <h2 id="order">Valide nesta ordem</h2>
           <ul class="checks">
-            <li><label><input type="checkbox">O VCC de cada periférico marca 3,3 V no multímetro, antes de qualquer sinal encostar na placa.</label></li>
-            <li><label><input type="checkbox">Só a placa: dá boot, o console funciona, conecta no Wi-Fi e responde em philcoino-s3.local.</label></li>
-            <li><label><input type="checkbox">Termopares: os dois marcam a temperatura ambiente, e desconectar um gera a falha de termopar aberto.</label></li>
-            <li><label><input type="checkbox">Balança: marca 0 g vazia e reage a um peso conhecido.</label></li>
-            <li><label><input type="checkbox">Dimmer, com a bomba desconectada: o osciloscópio na saída DIM mostra a interrupção de zero-cross em 120 Hz, numa rede de 60 Hz.</label></li>
-            <li><label><input type="checkbox">Resistência na rede: fusível térmico confirmado em série, a caldeira esquenta, e cada proteção foi disparada e observada.</label></li>
-            <li><label><input type="checkbox">Bomba na rede: funciona a 50 %, e a potência sobe de forma mais ou menos linear até 90 %.</label></li>
+            <li><label><input type="checkbox">VCC de cada periférico em 3,3 V no multímetro, antes de qualquer sinal tocar a placa.</label></li>
+            <li><label><input type="checkbox">Somente a placa: boot, console funcional, conexão ao Wi-Fi e resposta em philcoino-s3.local.</label></li>
+            <li><label><input type="checkbox">Termopares: ambos indicam a temperatura ambiente. A desconexão de um deles gera a falha de termopar aberto.</label></li>
+            <li><label><input type="checkbox">Balança: indica 0 g sem carga e responde a um peso conhecido.</label></li>
+            <li><label><input type="checkbox">Dimmer, com a bomba desconectada: o osciloscópio na saída DIM mostra a interrupção de zero-cross a 120 Hz, em rede de 60 Hz.</label></li>
+            <li><label><input type="checkbox">Resistência na rede: fusível térmico confirmado em série, aquecimento da caldeira e disparo observado de cada proteção.</label></li>
+            <li><label><input type="checkbox">Bomba na rede: funcionamento a 50% e aumento de potência aproximadamente linear até 90%.</label></li>
           </ul>
-          <p class="src">As marcações se perdem quando você sai da página. Fonte oficial (em inglês): <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#bring-up-order">docs/01-hardware.md § Bring-up order</a></p>
+          <p class="src">As marcações não são salvas ao sair da página. Fonte oficial (em inglês): <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/01-hardware.md#bring-up-order">docs/01-hardware.md § Bring-up order</a></p>
         </section>
       </article>
 
@@ -408,33 +408,33 @@
         <header class="step-head">
           <span class="lbl">Etapa 7 de 8</span>
           <h1>Calibre e faça a primeira extração</h1>
-          <p class="step-lead">Calibre a balança, os termopares e o transdutor de pressão pelo painel. Cada valor fica salvo na máquina.</p>
+          <p class="step-lead">Calibre a balança, os termopares e o transdutor de pressão pelo painel. Todos os valores ficam salvos na máquina.</p>
         </header>
 
         <section>
           <h2 id="scale-cal">Calibre a balança</h2>
-          <p>Na tela <span lang="en">Scale</span>, com a balança vazia, aperte <strong lang="en">Tare</strong>. Depois coloque um peso conhecido, aperte <strong lang="en">Calibrate</strong> e digite o valor.</p>
+          <p>Na tela <span lang="en">Scale</span>, com a balança vazia, pressione <strong lang="en">Tare</strong>. Em seguida, coloque um peso conhecido, pressione <strong lang="en">Calibrate</strong> e digite o valor.</p>
         </section>
 
         <section>
           <h2 id="offsets">Ajuste os offsets de temperatura</h2>
-          <p>Os dois termopares leem o metal da caldeira, não a água. O de baixo reage com atraso em relação à água de extração, e o de cima, perto da resistência, marca mais alto. Coloque um termômetro na cesta do porta-filtro, espere a temperatura estabilizar e, em <span lang="en">Settings</span>, ajuste o offset de cada termopar com a diferença. Os offsets são limitados a ±20 °C, então nenhum deles consegue esconder uma sobretemperatura de verdade.</p>
+          <p>Os dois termopares medem a temperatura do metal da caldeira, não a da água. O inferior responde com atraso em relação à água de extração. O superior, próximo à resistência, indica valores mais altos. Coloque um termômetro na cesta do porta-filtro, aguarde a estabilização da temperatura e, em <span lang="en">Settings</span>, ajuste o offset de cada termopar com a diferença medida. Os offsets são limitados a ±20 °C. Nenhum offset, portanto, mascara uma sobretemperatura real.</p>
           <p class="src">Fonte oficial (em inglês): <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/05-control.md#per-sensor-offsets">docs/05-control.md § Per-sensor offsets</a></p>
         </section>
 
         <section>
           <h2 id="pressure-cal">Ajuste o zero da pressão</h2>
-          <p>Com a máquina em repouso e a válvula de vapor aberta, ajuste o zero da pressão em <span lang="en">Settings</span> pelo <strong lang="en">Reading now</strong> do próprio painel. Não use o multímetro: o pequeno erro fixo do ADC só se cancela se as duas leituras vierem dele.</p>
-          <p>Depois, ajuste o offset de pressão para −1,0 bar. Nesta máquina, o transdutor marca cerca de 1 bar a mais que o grupo: 6 bar no transdutor são 5 bar no grupo.</p>
+          <p>Com a máquina em repouso e a válvula de vapor aberta, ajuste o zero da pressão em <span lang="en">Settings</span> pelo valor de <strong lang="en">Reading now</strong> do painel. Não use o multímetro: o pequeno erro fixo do ADC só se cancela quando as duas leituras vêm do próprio ADC.</p>
+          <p>Em seguida, ajuste o offset de pressão para −1,0 bar. Nesta máquina, o transdutor indica cerca de 1 bar a mais que o grupo: 6 bar no transdutor correspondem a 5 bar no grupo.</p>
           <p class="src">Fonte oficial (em inglês): <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/05-control.md#pressure-calibration-at-the-group">docs/05-control.md § Pressure calibration at the group</a> · <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/05-control.md#calibrating-the-flow-model">§ Calibrating the flow model</a></p>
         </section>
 
         <section>
           <h2 id="shot">Faça a extração</h2>
           <ul>
-            <li>Escolha <strong lang="en">Brew</strong> e espere a caldeira chegar na temperatura: uns dois minutos a frio.</li>
-            <li>Defina o peso alvo, coloque a xícara na balança e aperte <strong lang="en">START SHOT</strong>. A balança zera sozinha, e a bomba para um pouco antes do peso alvo. Para parar antes, aperte <strong lang="en">STOP</strong>.</li>
-            <li>Quando terminar, baixe o CSV da extração pelo gráfico. A máquina não guarda histórico.</li>
+            <li>Selecione <strong lang="en">Brew</strong> e aguarde a caldeira atingir a temperatura: cerca de dois minutos a frio.</li>
+            <li>Defina o peso alvo, coloque a xícara na balança e pressione <strong lang="en">START SHOT</strong>. A tara da balança é automática, e a bomba para pouco antes do peso alvo. Para interromper antes, pressione <strong lang="en">STOP</strong>.</li>
+            <li>Ao final, baixe o CSV da extração pelo gráfico. A máquina não armazena histórico.</li>
           </ul>
         </section>
       </article>
@@ -444,12 +444,12 @@
         <header class="step-head">
           <span class="lbl">Etapa 8 de 8 · opcional</span>
           <h1>Monte o diário de extrações</h1>
-          <p class="step-lead">O diário é um servidor à parte que você mesmo hospeda. Ele guarda o histórico de extrações, cafés, notas de degustação e receitas. A máquina funciona normalmente sem ele.</p>
+          <p class="step-lead">O diário é um servidor separado, hospedado pelo próprio usuário. Armazena o histórico de extrações, cafés, notas de degustação e receitas. A máquina funciona normalmente sem ele.</p>
         </header>
 
         <section>
-          <h2 id="run-journal">Suba o diário</h2>
-          <p>Ele roda em containers Docker (Bun, Hono, Postgres e React) em qualquer computador que fique ligado.</p>
+          <h2 id="run-journal">Inicie o diário</h2>
+          <p>O diário roda em containers Docker (Bun, Hono, Postgres e React), em qualquer computador que permaneça ligado.</p>
           <div class="term">
             <div class="term-head"><span class="lbl">Terminal</span><button class="copy" type="button" data-done="Copiado"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copiar</span></button></div>
 <pre><span class="p">$ </span>cd journal
@@ -461,9 +461,9 @@
         <section>
           <h2 id="link">Conecte o painel ao diário</h2>
           <ul>
-            <li>No diário, abra <span lang="en">Account → Devices</span> e gere um token de dispositivo. Copie na hora: ele só aparece uma vez.</li>
-            <li>No painel da máquina, abra <span lang="en">Settings → Journal</span>, preencha o endereço do diário e o token, e aperte <span lang="en">Save</span>.</li>
-            <li>A partir daí, o painel envia as extrações e usa a biblioteca de receitas do diário. O painel no navegador chama o diário; o diário nunca chama a máquina.</li>
+            <li>No diário, abra <span lang="en">Account → Devices</span> e gere um token de dispositivo. Copie o token imediatamente: ele é exibido uma única vez.</li>
+            <li>No painel da máquina, abra <span lang="en">Settings → Journal</span>, preencha o endereço do diário e o token e pressione <span lang="en">Save</span>.</li>
+            <li>A partir desse ponto, o painel envia as extrações e usa a biblioteca de receitas do diário. O painel, no navegador, chama o diário. O diário nunca chama a máquina.</li>
           </ul>
           <p class="src">Fonte oficial (em inglês): <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/07-journal.md">docs/07-journal.md</a> · <a href="https://github.com/Vinicius-Marcondes/philcoino-s3/blob/main/docs/10-recipes.md">docs/10-recipes.md</a></p>
         </section>
